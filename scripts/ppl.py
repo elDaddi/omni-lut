@@ -27,7 +27,10 @@ def load_model(name: str, dtype: str, device: str):
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(name)
     torch_dtype = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}[dtype]
-    model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch_dtype)
+    try:
+        model = AutoModelForCausalLM.from_pretrained(name, dtype=torch_dtype)
+    except TypeError:  # transformers < 4.56 only knows torch_dtype
+        model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch_dtype)
     model.to(device).eval()
     return model, tok
 

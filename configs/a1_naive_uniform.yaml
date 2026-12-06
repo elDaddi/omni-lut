@@ -1,0 +1,14 @@
+# Step A1: FP baseline, identity hook (must equal FP exactly), and naive
+# asymmetric uniform K/V quantization (keys per channel, values per token).
+models:
+  - facebook/opt-125m
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/a1_naive_uniform.jsonl
+kv_configs:
+  - {mode: none}
+  - {mode: identity}
+  - {mode: uniform, k_bits: 8, v_bits: 8}
+  - {mode: uniform, k_bits: 4, v_bits: 4}
+  - {mode: uniform, k_bits: 3, v_bits: 3}
+  - {mode: uniform, k_bits: 2, v_bits: 2}

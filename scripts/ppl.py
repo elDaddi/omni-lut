@@ -101,7 +101,7 @@ def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
                    device=device, hooked_blocks=h.n_blocks,
                    seconds=round(time.time() - t0, 1))
         if cfg.mode == "omni":
-            row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant,
+            row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
                        k_encoder=cfg.k_encoder if cfg.needs_calibration else None,
                        as_bit_frac=cfg.as_bit_frac, as_bit_score=cfg.as_bit_score,
                        avg_k_bits=avg_k_bits,
@@ -136,10 +136,11 @@ def main():
     p.add_argument("--v-bits", type=int, default=16)
     p.add_argument("--k-group-size", type=int, default=None)
     p.add_argument("--v-group-size", type=int, default=None)
-    p.add_argument("--k-quant", default="bcq", choices=["uniform", "bcuq_dyn", "bcuq", "bcq"])
+    p.add_argument("--k-quant", default="bcq", choices=["uniform", "bcuq_dyn", "bcuq", "bcq", "bcq_range"])
     p.add_argument("--v-quant", default="bcuq", choices=["uniform", "bcuq"])
     p.add_argument("--k-encoder", default="greedy", choices=["greedy", "optimal"])
     p.add_argument("--bcq-rounds", type=int, default=20)
+    p.add_argument("--bcq-init", default="greedy", choices=["greedy", "uniform", "best"])
     p.add_argument("--as-bit-frac", type=float, default=0.0)
     p.add_argument("--as-bit-high", type=int, default=None)
     p.add_argument("--as-bit-score", default="attention", choices=["attention", "mse"])
@@ -168,7 +169,7 @@ def main():
     else:
         cfgs = [KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
                               k_quant=a.k_quant, v_quant=a.v_quant, k_encoder=a.k_encoder,
-                              bcq_rounds=a.bcq_rounds, as_bit_frac=a.as_bit_frac,
+                              bcq_rounds=a.bcq_rounds, bcq_init=a.bcq_init, as_bit_frac=a.as_bit_frac,
                               as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score)]
         models, seqlen, out = [a.model], a.seqlen, a.out
     calib = CalibConfig(**y.get("calib", {}))

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import torch
 
-from .bcq import bcq_fit
+from .bcq import bcq_fit, bcq_fit_range
 from .bcuq import bcuq_params
 from .binary_coding import decode, greedy_encode, optimal_encode
 
@@ -75,13 +75,16 @@ def _pad(alpha: torch.Tensor, b_max: int) -> torch.Tensor:
     return torch.cat([alpha, pad], -1)
 
 
-def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int = 20):
+def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int = 20,
+                       bcq_init: str = "greedy"):
     """Calibrate (zp, alpha) for every channel at one bit width.
 
     k_cal: (N, C) calibration keys (tokens x channels).
     method "bcuq": per-channel min/max over the calibration tokens, power-of-two
                    basis (paper Eq. 2).
     method "bcq":  Algorithm 1.
+    method "bcq_range": Algorithm 1 with the outer levels pinned to the
+                   calibration min/max (variant, see bcq.bcq_fit_range).
     Returns (zp (C,), alpha (C, bits)).
     """
     k = k_cal.float()
@@ -89,7 +92,10 @@ def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int 
         zp, alpha = bcuq_params(k.amin(0), k.amax(0), bits)
         return zp, alpha
     if method == "bcq":
-        fit = bcq_fit(k.T.contiguous(), bits, rounds)
+        fit = bcq_fit(k.T.contiguous(), bits, rounds, init=bcq_init)
+        return fit["zp"], fit["alpha"]
+    if method == "bcq_range":
+        fit = bcq_fit_range(k.T.contiguous(), bits, rounds)
         return fit["zp"], fit["alpha"]
     raise ValueError(f"unknown key method {method!r}")
 
@@ -129,7 +135,7 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
                             q_energy: torch.Tensor | None = None,
                             as_bit_score: str = "attention",
                             fit_cache: dict | None = None,
-                            cache_key=None) -> ChannelBCQuant:
+                            cache_key=None, bcq_init: str = "greedy") -> ChannelBCQuant:
     """Build one layer's Key quantizer from calibration keys k_cal (N, C).
 
     With as_bit_frac > 0, channels chosen by AS-Bit use as_bit_high bits
@@ -140,10 +146,11 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
     """
     def fit(b):
         if fit_cache is None:
-            return fit_channel_params(k_cal, b, method, rounds)
-        key = (cache_key, method, b, rounds if method == "bcq" else None)
+            return fit_channel_params(k_cal, b, method, rounds, bcq_init)
+        key = (cache_key, method, b, rounds if method != "bcuq" else None,
+               bcq_init if method == "bcq" else None)
         if key not in fit_cache:
-            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds)
+            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds, bcq_init)
         return fit_cache[key]
 
     zp, alpha = fit(bits)

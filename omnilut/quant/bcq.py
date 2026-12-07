@@ -62,15 +62,43 @@ def least_squares(k: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
     return sol[:, 0], sol[:, 1:]
 
 
-def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False):
+def uniform_init(k: torch.Tensor, bits: int):
+    """BC-UQ starting point: min/max range, power-of-two basis, nearest codes."""
+    from .bcuq import pow2_basis
+    kmin, kmax = k.amin(1), k.amax(1)
+    zp = (kmax + kmin) / 2
+    delta = (kmax - kmin).clamp(min=1e-8) / (2 ** bits - 1)
+    alpha = delta[:, None] * pow2_basis(bits, k.device)[None, :]
+    return zp, alpha, optimal_encode(k, zp, alpha)
+
+
+def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
+            init: str = "greedy"):
     """Algorithm 1 on calibration data k of shape (R, N) (rows = channels).
+
+    init "greedy" is the paper's GREEDY_INIT. Alternating minimisation only
+    finds a local optimum, so "uniform" starts from the BC-UQ solution instead
+    and "best" runs both and keeps, per channel, the one with lower MSE.
 
     Returns dict(zp (R,), alpha (R, b) non-negative and sorted largest first,
     rounds_run, mse (R,) of the final optimal encoding).
     The normal equations are solved in float64.
     """
     k = k.float()
-    zp, alpha, signs = greedy_init(k, bits)
+    if init == "best":
+        a = bcq_fit(k, bits, rounds, verbose, "greedy")
+        b = bcq_fit(k, bits, rounds, verbose, "uniform")
+        pick_b = b["mse"] < a["mse"]
+        return dict(zp=torch.where(pick_b, b["zp"], a["zp"]),
+                    alpha=torch.where(pick_b[:, None], b["alpha"], a["alpha"]),
+                    rounds_run=max(a["rounds_run"], b["rounds_run"]),
+                    mse=torch.minimum(a["mse"], b["mse"]))
+    if init == "greedy":
+        zp, alpha, signs = greedy_init(k, bits)
+    elif init == "uniform":
+        zp, alpha, signs = uniform_init(k, bits)
+    else:
+        raise ValueError(f"unknown init {init!r}")
     alpha, signs = normalize_alpha(alpha, signs)
     ran = 0
     for ran in range(1, rounds + 1):
@@ -89,3 +117,48 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False)
     alpha, signs = normalize_alpha(alpha, signs)
     mse = (k - decode(signs, zp[:, None], alpha[:, None, :])).pow(2).mean(1)
     return dict(zp=zp.float(), alpha=alpha.float(), rounds_run=ran, mse=mse.float())
+
+
+def bcq_fit_range(k: torch.Tensor, bits: int, rounds: int = 20, ridge: float = 1e-6):
+    """Range-preserving BCQ variant (not in the paper; an option for study).
+
+    Like Algorithm 1, but the outermost levels are pinned to the calibration
+    min and max: zp = (max + min)/2 and sum(alpha) = (max - min)/2, so no
+    calibration key is clipped. Only the inner levels move. Starts from the
+    BC-UQ (power-of-two) basis. The alpha step is least squares with the
+    linear constraint 1^T alpha = R (closed form via a Lagrange multiplier).
+
+    k: (R_rows, N). Returns the same dict as bcq_fit.
+    """
+    from .bcuq import pow2_basis
+
+    k = k.float()
+    kmin, kmax = k.amin(1), k.amax(1)
+    zp = (kmax + kmin) / 2
+    half = ((kmax - kmin) / 2).clamp(min=1e-8).double()
+    delta = (kmax - kmin).clamp(min=1e-8) / (2 ** bits - 1)
+    alpha = delta[:, None] * pow2_basis(bits, k.device)[None, :]
+    signs = optimal_encode(k, zp, alpha)
+    y = (k - zp[:, None]).double()
+    ones = torch.ones(bits, dtype=torch.float64, device=k.device)
+    ran = 0
+    for ran in range(1, rounds + 1):
+        S = signs.double()
+        G = S.transpose(1, 2) @ S + ridge * k.shape[1] * torch.eye(bits, dtype=torch.float64)
+        b = (S.transpose(1, 2) @ y.unsqueeze(-1)).squeeze(-1)           # (R, b)
+        Gi_b = torch.linalg.solve(G, b.unsqueeze(-1)).squeeze(-1)
+        Gi_1 = torch.linalg.solve(G, ones.expand_as(b).unsqueeze(-1)).squeeze(-1)
+        lam = (Gi_b.sum(-1) - half) / Gi_1.sum(-1)
+        a = (Gi_b - lam[:, None] * Gi_1).float()
+        # Keep alpha valid (non-negative, sorted); if the solve went negative,
+        # fall back to the previous alpha for that row.
+        bad = (a < 0).any(-1)
+        a[bad] = alpha[bad]
+        alpha, _ = normalize_alpha(a)
+        new = optimal_encode(k, zp, alpha)
+        changed = (new != signs).any(-1).sum().item()
+        signs = new
+        if changed == 0:
+            break
+    mse = (k - decode(signs, zp[:, None], alpha[:, None, :])).pow(2).mean(1)
+    return dict(zp=zp, alpha=alpha, rounds_run=ran, mse=mse)

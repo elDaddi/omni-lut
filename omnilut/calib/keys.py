@@ -21,7 +21,8 @@ def build_key_quantizers(stats: CalibStats, cfg: KVQuantConfig, verbose: bool = 
             k_cal, cfg.k_bits, cfg.k_quant, encoder=cfg.k_encoder,
             rounds=cfg.bcq_rounds, as_bit_frac=cfg.as_bit_frac,
             as_bit_high=cfg.as_bit_high, q_energy=stats.q_energy.get(name),
-            as_bit_score=cfg.as_bit_score, fit_cache=fit_cache, cache_key=name)
+            as_bit_score=cfg.as_bit_score, fit_cache=fit_cache, cache_key=name,
+            bcq_init=cfg.bcq_init)
     if verbose:
         avg = sum(q.avg_bits() for q in out.values()) / max(len(out), 1)
         print(f"  key quantizers ({cfg.k_quant}, {len(out)} layers): "

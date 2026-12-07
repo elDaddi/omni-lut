@@ -99,8 +99,9 @@ def main():
     if a.layers:
         names = [names[int(i)] for i in a.layers.split(",")]
 
-    methods = [("uniform-dyn", None, None), ("bcuq", "bcuq", "greedy"),
-               ("bcq-greedy", "bcq", "greedy"), ("bcq-optimal", "bcq", "optimal")]
+    methods = [("uniform-dyn", None, None, None), ("bcuq", "bcuq", "greedy", None),
+               ("bcq-greedy", "bcq", "greedy", "greedy"), ("bcq-optimal", "bcq", "optimal", "greedy"),
+               ("bcq-best", "bcq", "greedy", "best"), ("bcq_range", "bcq_range", "greedy", None)]
     cols = ["mse_cal", "mse_test", "clip", "mse_pos0", "logit", "logit_p0"]
     for b in a.bits:
         print(f"\n=== {b} bits ===", flush=True)
@@ -111,13 +112,13 @@ def main():
             if a.per_layer:
                 print(f"-- layer {li} {name}  (calib tokens {k_cal.shape[0]}, "
                   f"test |k| max {k.abs().max():.2f}, calib |k| max {k_cal.abs().max():.2f})")
-            for label, meth, enc in methods:
+            for label, meth, enc, init in methods:
                 if meth is None:
                     kh = fake_quant_asym(k, b, dim=1)
                     mse_cal = float("nan")
                     clip = 0.0
                 else:
-                    qz = calibrate_key_quantizer(k_cal, b, meth, encoder=enc)
+                    qz = calibrate_key_quantizer(k_cal, b, meth, encoder=enc, bcq_init=init or "greedy")
                     kh = qz(k)
                     mse_cal = (qz(k_cal) - k_cal).pow(2).mean().item()
                     top = qz.zp + qz.alpha.sum(-1)

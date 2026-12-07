@@ -20,6 +20,8 @@ Omni-LUT (mode "omni", steps A2-A4) picks each path separately:
            "bcuq_dyn"  the same grid in binary-coded form (A2 equality check)
            "bcuq"      per-channel BC-UQ, range calibrated offline (paper KV-BCUQ)
            "bcq"       per-channel BCQ, Algorithm 1 offline (paper KV-BCQ)
+           "bcq_range" BCQ with outer levels pinned to the calibrated min/max
+                       (variant for study, not in the paper)
   v_quant  "uniform"   A1 per-token min/max
            "bcuq"      online per-token BC-UQ (TSE + greedy BEA)
 The calibrated key paths need per-layer parameters: pass key_quantizers
@@ -36,7 +38,7 @@ import torch.nn as nn
 from omnilut.quant.bcuq import fake_quant_bcuq
 from omnilut.quant.uniform import fake_quant_asym
 
-CALIBRATED_K = ("bcuq", "bcq")
+CALIBRATED_K = ("bcuq", "bcq", "bcq_range")
 
 
 @dataclass
@@ -51,6 +53,7 @@ class KVQuantConfig:
     v_quant: str = "bcuq"         # "uniform" | "bcuq"
     k_encoder: str = "greedy"     # calibrated keys: "greedy" (BEA) | "optimal"
     bcq_rounds: int = 20          # Algorithm 1 iteration cap
+    bcq_init: str = "greedy"      # "greedy" (paper) | "uniform" | "best" (both, keep lower MSE)
     as_bit_frac: float = 0.0      # A4 AS-Bit: fraction of key channels at high bits
     as_bit_high: int | None = None    # high bit width (default k_bits + 1)
     as_bit_score: str = "attention"   # "attention" (E[Q^2]-weighted) | "mse"
@@ -76,6 +79,8 @@ class KVQuantConfig:
         s += f"-k{self.k_quant}"
         if self.k_quant in CALIBRATED_K:
             s += f"-{self.k_encoder}"
+        if self.k_quant == "bcq" and self.bcq_init != "greedy":
+            s += f"-init{self.bcq_init}"
         if self.as_bit_frac:
             s += f"-as{round(self.as_bit_frac * 100)}"
             if self.as_bit_high and self.as_bit_high != self.k_bits + 1:

@@ -115,3 +115,24 @@ def test_state_dict_roundtrip():
     q2 = ChannelBCQuant.from_state_dict(q.state_dict())
     x = torch.randn(10, 48)
     assert torch.equal(q(x), q2(x))
+
+
+@pytest.mark.parametrize("bits", [2, 3, 4])
+def test_bcq_range_pins_outer_levels(bits):
+    k = _keys()
+    zp, alpha = fit_channel_params(k, bits, "bcq_range")
+    top, bot = zp + alpha.sum(-1), zp - alpha.sum(-1)
+    assert torch.allclose(top, k.amax(0), rtol=1e-4, atol=1e-4)
+    assert torch.allclose(bot, k.amin(0), rtol=1e-4, atol=1e-4)
+    # Between BC-UQ (same range, fixed basis) and free BCQ in calibration MSE.
+    zp_u, a_u = fit_channel_params(k, bits, "bcuq")
+    m_r = _mse(k, zp, alpha, "optimal").mean()
+    assert m_r <= _mse(k, zp_u, a_u, "optimal").mean() + 1e-6
+
+
+@pytest.mark.parametrize("bits", [3, 4])
+def test_bcq_best_init_not_worse(bits):
+    k = _keys().T.contiguous()
+    g = bcq_fit(k, bits, init="greedy")
+    b = bcq_fit(k, bits, init="best")
+    assert (b["mse"] <= g["mse"] + 1e-7).all()

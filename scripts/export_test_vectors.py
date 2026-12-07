@@ -1,0 +1,173 @@
+"""Write golden-model test vectors for the LUT datapath RTL (Track C).
+
+    python scripts/export_test_vectors.py                 # default cases
+    python scripts/export_test_vectors.py --lut fp16 --acc fp32 --out results/test_vectors
+
+Each case gets a folder results/test_vectors/<case>/ with:
+    meta.json     shapes, number formats, conventions, step list, stats
+    a.hex         activations as the array consumes them (padded, AS-Bit
+                  packed), M x Kp, row-major, one lut-format word per line
+    alpha.hex     scaling factors, Kp x b (row-major), lut format
+    zp.hex        zero points, Kp, lut format
+    bits.txt      bit-planes used by each row, Kp (decimal)
+    signs.hex     one hex digit per (step, column n): 4-bit pattern s0s1s2s3,
+                  s0 = MSB = first row of the group, 1 = +1
+    lut.hex       per (step, activation row m): the 8 half-LUT entries,
+                  index 0..7 left to right, lut format
+    z.hex         per (group, activation row m): zero-point term, lut format
+    acc.hex       per (step, m): the N partial sums after that step, acc format
+    out.hex       final outputs M x N, row-major, acc format (= last acc rows)
+    case.pt       the same tensors for Python
+Steps are listed in meta.json["steps"] as [group, plane] in execution order.
+
+Synthetic data only (no model download needed): keys with outlier channels
+calibrated through the real Key quantizer (BC-UQ / BCQ + AS-Bit), softmax
+probabilities and per-token BC-UQ values. Head dim 64, as in OPT.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import torch
+
+from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm
+from omnilut.lut.golden_model.golden import prepare
+from omnilut.lut.numerics import Numerics, dtype_name
+from omnilut.quant.key_channel import calibrate_key_quantizer
+
+
+def to_hex(x: torch.Tensor, dt: torch.dtype) -> list[str]:
+    x = x.to(dt).contiguous().reshape(-1)
+    if dt in (torch.float16, torch.bfloat16):
+        return [f"{v & 0xFFFF:04x}" for v in x.view(torch.int16).tolist()]
+    if dt == torch.float32:
+        return [f"{v & 0xFFFFFFFF:08x}" for v in x.view(torch.int32).tolist()]
+    if dt == torch.float64:
+        return [f"{v & 0xFFFFFFFFFFFFFFFF:016x}" for v in x.view(torch.int64).tolist()]
+    raise ValueError(dt)
+
+
+def write_lines(path, lines):
+    with open(path, "w", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def synth_keys(T, d, g):
+    scale = torch.ones(d)
+    scale[torch.randperm(d, generator=g)[:4]] = 8.0
+    return torch.randn(T, d, generator=g) * scale + torch.randn(d, generator=g)
+
+
+def make_cases(seed: int):
+    g = torch.Generator().manual_seed(seed)
+    d = 64
+    cases = {}
+
+    # 1. LGU / PE unit test: small random bit-planes, 4 planes, K not padded
+    K, N, b = 16, 8, 4
+    s = torch.randint(0, 2, (K, N, b), generator=g) * 2 - 1
+    alpha = torch.rand(K, b, generator=g) * 2.0 ** -torch.arange(b)
+    W = BitPlaneMatrix.from_pm1(s, alpha, torch.randn(K, generator=g))
+    cases["unit_k16_n8_b4"] = (torch.randn(4, K, generator=g), W, "random bit-planes")
+
+    # 2-4. Q·Kᵀ, decode (1 query) and prefill (8 queries)
+    keys_cal = synth_keys(1024, d, g)
+    q_cal = torch.randn(512, d, generator=g)
+    keys = synth_keys(64, d, g)
+    for name, bits, method, frac, M in [("qk_bcuq_k4_decode", 4, "bcuq", 0.0, 1),
+                                        ("qk_bcq_k3_as25_decode", 3, "bcq", 0.25, 1),
+                                        ("qk_bcuq_k3_as25_prefill", 3, "bcuq", 0.25, 8)]:
+        kq = calibrate_key_quantizer(keys_cal, bits, method, rounds=10, as_bit_frac=frac,
+                                     q_energy=q_cal.pow(2).mean(0))
+        q = torch.randn(M, d, generator=g)
+        cases[name] = (q, BitPlaneMatrix.from_keys(keys, kq),
+                       f"Q·Kᵀ, keys {method} {bits}-bit, AS-Bit {frac:.0%}")
+
+    # 5-6. P·V with online per-token BC-UQ values
+    T = 64
+    v = torch.randn(T, d, generator=g) * torch.rand(T, 1, generator=g) * 3
+    for name, bits, M in [("pv_bcuq_v4_decode", 4, 1), ("pv_bcuq_v3_prefill", 3, 8)]:
+        p = torch.softmax(torch.randn(M, T, generator=g) * 3, -1)
+        cases[name] = (p, BitPlaneMatrix.from_values_bcuq(v, bits),
+                       f"P·V, values per-token BC-UQ {bits}-bit")
+    return cases
+
+
+def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
+    d = os.path.join(out_dir, name)
+    os.makedirs(d, exist_ok=True)
+    L, A = num.lut_dtype, num.acc_dtype
+    out, st = lut_gemm(a, W, num, pack_as_bit=pack, trace=True)
+    ap, Wp, order = prepare(a, W, pack)
+    M, Kp = ap.shape
+    N, b = Wp.shape[1], Wp.b_max
+
+    write_lines(os.path.join(d, "a.hex"), to_hex(ap, L))
+    write_lines(os.path.join(d, "alpha.hex"), to_hex(Wp.alpha, L))
+    write_lines(os.path.join(d, "zp.hex"), to_hex(Wp.zp, L))
+    write_lines(os.path.join(d, "bits.txt"), [str(v) for v in Wp.bits.tolist()])
+    signs, luts, zs, accs = [], [], [], []
+    for t in st.trace:
+        signs += [f"{v:x}" for v in t["pattern"].tolist()]
+        h = to_hex(t["lut"], L)
+        luts += [" ".join(h[m * 8:(m + 1) * 8]) for m in range(M)]
+        if t["z"] is not None:
+            zs += to_hex(t["z"], L)
+        h = to_hex(t["acc"], A)
+        accs += [" ".join(h[m * N:(m + 1) * N]) for m in range(M)]
+    write_lines(os.path.join(d, "signs.hex"), signs)
+    write_lines(os.path.join(d, "lut.hex"), luts)
+    write_lines(os.path.join(d, "z.hex"), zs)
+    write_lines(os.path.join(d, "acc.hex"), accs)
+    write_lines(os.path.join(d, "out.hex"), to_hex(out, A))
+
+    ref = a.double() @ W.dequant()
+    meta = dict(
+        case=name, description=desc, M=M, K=W.shape[0], K_padded=Kp, N=N, b_max=b,
+        lut_format=dtype_name(L), acc_format=dtype_name(A), pack_as_bit=pack,
+        row_order=order.tolist(),
+        steps=[[t["group"], t["plane"]] for t in st.trace],
+        stats=dict(groups=st.groups, lut_steps=st.lut_steps, skipped_steps=st.skipped_steps,
+                   lookups=st.lookups),
+        rel_error_vs_float64=((out.double() - ref).norm() / ref.norm()).item(),
+        conventions=dict(
+            group="4 consecutive rows of the (padded, packed) K axis",
+            half_lut_index="k = (s1<<2)|(s2<<1)|s3, entry e[k] = c0 ±c1 ±c2 ±c3 (c0 always +)",
+            lut_build="p=c0+c1, m=c0-c1, P=c2+c3, Q=c2-c3; e=[m-P,m-Q,m+Q,m+P,p-P,p-Q,p+Q,p+P]",
+            scaling="c_j = a_j * alpha_j (lut format)",
+            zero_point="z = (a0*zp0 + a1*zp1) + (a2*zp2 + a3*zp3), added on plane 0 only",
+            read="s0=1: v=e[k]; s0=0: v=-e[~k&7]; plane 0: v=v+z (lut format)",
+            accumulate="acc = acc + v (acc format), acc starts at +0",
+            order="groups in order; planes 0..b-1 within a group; skipped steps omitted",
+        ),
+    )
+    with open(os.path.join(d, "meta.json"), "w") as f:
+        json.dump(meta, f, indent=1)
+    torch.save(dict(a=ap, signs=Wp.signs, alpha=Wp.alpha, zp=Wp.zp, bits=Wp.bits,
+                    order=order, out=out, trace=st.trace), os.path.join(d, "case.pt"))
+    return meta
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out", default="results/test_vectors")
+    ap.add_argument("--lut", default="fp16", choices=["fp16", "bf16", "fp32"])
+    ap.add_argument("--acc", default="fp32", choices=["fp16", "fp32"])
+    ap.add_argument("--no-pack", action="store_true", help="do not pack AS-Bit rows")
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+    num = Numerics.make(args.lut, args.acc)
+    for name, (a, W, desc) in make_cases(args.seed).items():
+        m = export_case(args.out, name, a, W, desc, num, not args.no_pack)
+        print(f"{name:28s} M={m['M']:2d} K={m['K']:3d} N={m['N']:3d} b={m['b_max']} "
+              f"steps={m['stats']['lut_steps']:3d} rel.err={m['rel_error_vs_float64']:.2e}")
+    print(f"written to {os.path.abspath(args.out)}")
+
+
+if __name__ == "__main__":
+    main()

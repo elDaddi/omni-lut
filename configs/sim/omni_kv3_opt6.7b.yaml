@@ -1,0 +1,5 @@
+# Same as omni_opt6.7b.yaml with KV3 (Omni-LUT-KV3 in Table I / VI).
+model: opt-6.7b
+energy: configs/sim/energy_pratyush.yaml
+workload: {input_tokens: 8192, output_tokens: 512}
+quant: {w_bits: 4, k_bits: 3, k_bits_high: 4, as_bit_frac: 0.25, v_bits: 3}

@@ -1,0 +1,174 @@
+"""Top level: prefill + all decode steps, per layer and per op.
+
+For every op:
+  compute cycles  from the array model (array.py)
+  memory cycles   = DRAM bytes / (51.2 GB/s / 500 MHz)
+  latency         = max(compute, memory)   (roofline, as in Sec. V-C)
+  energy          from energy.py
+All decoder layers are identical, so one layer is simulated and
+multiplied by n_layers. Decode steps differ only in attention length, so
+the linear layers are simulated once and the attention ops once per step.
+"""
+from dataclasses import dataclass, field, asdict
+
+from . import array, bqu
+from .config import load_config
+from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
+from .models import get_model
+from .workload import decode_layer_ops, prefill_layer_ops
+
+
+@dataclass
+class OpResult:
+    name: str
+    kind: str
+    phase: str
+    M: int
+    K: int
+    N: int
+    count: int
+    macs: float
+    compute_cycles: float
+    dram_bytes: float
+    memory_cycles: float
+    latency_cycles: float
+    utilization: float
+    energy_pj: dict
+
+    @property
+    def bound(self):
+        return "memory" if self.memory_cycles > self.compute_cycles else "compute"
+
+
+@dataclass
+class PhaseTotal:
+    macs: float = 0.0
+    compute_cycles: float = 0.0
+    latency_cycles: float = 0.0
+    dram_bytes: float = 0.0
+    energy_pj: dict = field(default_factory=lambda: dict.fromkeys(COMPONENTS, 0.0))
+
+    def add(self, r, times=1):
+        self.macs += r.macs * times
+        self.compute_cycles += r.compute_cycles * times
+        self.latency_cycles += r.latency_cycles * times
+        self.dram_bytes += r.dram_bytes * times
+        for k, v in r.energy_pj.items():
+            self.energy_pj[k] += v * times
+
+    def merge(self, o):
+        self.macs += o.macs
+        self.compute_cycles += o.compute_cycles
+        self.latency_cycles += o.latency_cycles
+        self.dram_bytes += o.dram_bytes
+        for k, v in o.energy_pj.items():
+            self.energy_pj[k] += v
+
+    @property
+    def energy_j(self):
+        return sum(self.energy_pj.values()) * 1e-12
+
+
+def simulate_op(op, model, cfg, etable, dataflow):
+    hw = cfg.hardware
+    cost = array.run_op(op, hw, dataflow)
+    bq = bqu.op_cost(op, model.head_dim, cfg.quant)
+    dram = op.dram_read + op.dram_write
+    mem_cycles = dram / hw.dram_bytes_per_cycle
+    latency = max(cost.cycles, mem_cycles)
+    e = op_energy_pj(cost, bq, op.dram_read, op.dram_write, etable, hw)
+    e["static"] = static_energy_pj(latency, etable, hw)
+    return OpResult(op.name, op.kind, op.phase, op.M, op.K, op.N, op.count, op.macs,
+                    cost.cycles, dram, mem_cycles, latency, cost.utilization, e)
+
+
+@dataclass
+class SimResult:
+    config: object
+    model: object
+    prefill_layer: list          # OpResult per op, one layer
+    decode_first_layer: list     # OpResult per op, one layer, first decode step
+    decode_last_layer: list      # ... last decode step
+    prefill: PhaseTotal          # all layers
+    decode: PhaseTotal           # all layers, all decode steps
+    energy_source: str = ""
+    energy_is_placeholder: bool = False
+
+    @property
+    def total(self):
+        t = PhaseTotal()
+        t.merge(self.prefill)
+        t.merge(self.decode)
+        return t
+
+    def to_dict(self):
+        def ops(rs):
+            return [dict(asdict(r), bound=r.bound) for r in rs]
+
+        def phase(p):
+            return dict(asdict(p), energy_j=p.energy_j)
+        return {
+            "model": asdict(self.model),
+            "config": asdict(self.config),
+            "energy_source": self.energy_source,
+            "energy_is_placeholder": self.energy_is_placeholder,
+            "prefill_layer": ops(self.prefill_layer),
+            "decode_first_layer": ops(self.decode_first_layer),
+            "decode_last_layer": ops(self.decode_last_layer),
+            "prefill": phase(self.prefill),
+            "decode": phase(self.decode),
+            "total": phase(self.total),
+        }
+
+
+def run(cfg, etable=None):
+    """cfg: SimConfig or path to a YAML. Returns SimResult."""
+    if not hasattr(cfg, "hardware"):
+        cfg = load_config(cfg)
+    if etable is None:
+        etable = load_energy_table(cfg.energy)
+    model = get_model(cfg.model)
+    hw, wl = cfg.hardware, cfg.workload
+    if wl.batch != 1:
+        raise NotImplementedError("only batch 1 is modelled (the paper's edge setting)")
+    L = model.n_layers
+    T_in, T_out = wl.input_tokens, wl.output_tokens
+
+    # Prefill: one layer, x n_layers.
+    pre = [simulate_op(op, model, cfg, etable, hw.prefill_dataflow)
+           for op in prefill_layer_ops(model, cfg.quant, hw, T_in)]
+    prefill = PhaseTotal()
+    for r in pre:
+        prefill.add(r, L)
+
+    # Decode: step s appends token T_in + s, so the cache holds T_in + s + 1 tokens.
+    decode = PhaseTotal()
+    first = last = []
+    for s in range(T_out):
+        ops = decode_layer_ops(model, cfg.quant, hw, T_in + s + 1)
+        if s == 0:
+            first = [simulate_op(op, model, cfg, etable, hw.decode_dataflow) for op in ops]
+            linear = [r for r in first if r.kind == "AW"]
+            for r in linear:                       # identical in every step
+                decode.add(r, L * T_out)
+            step = first
+        else:
+            step = linear + [simulate_op(op, model, cfg, etable, hw.decode_dataflow)
+                             for op in ops if op.kind == "AA"]
+        for r in step:
+            if r.kind == "AA":
+                decode.add(r, L)
+        if s == T_out - 1:
+            last = step
+    return SimResult(cfg, model, pre, first, last, prefill, decode,
+                     etable.source, etable.is_placeholder)
+
+
+def throughput_tops(phase_total, hw, use_latency=True):
+    cycles = phase_total.latency_cycles if use_latency else phase_total.compute_cycles
+    seconds = cycles / (hw.freq_mhz * 1e6)
+    return 2 * phase_total.macs / seconds / 1e12 if seconds else 0.0
+
+
+def compute_energy_j(p):
+    return sum(p.energy_pj[k] for k in COMPUTE) * 1e-12

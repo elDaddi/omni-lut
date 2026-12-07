@@ -1,4 +1,6 @@
-# Omni-LUT reimplementation — Track A code
+# Omni-LUT reimplementation
+
+Track A (quantization, below) and Track B (simulator, see sim/README.md).
 
 Step A1: WikiText-2 perplexity + K/V hook (identity and naive uniform quant).
 Steps A2-A4: Omni-LUT KV quantization in binary-coding (±1 bit-plane) form:
@@ -65,3 +67,9 @@ The identity row must equal the FP row exactly.
     scripts/ppl.py               CLI / YAML sweep driver
     configs/                     sweep configs
     tests/                       unit tests (tiny random OPT, no download)
+
+## Track B: simulator (sim/)
+Analytical cycle + energy model of the accelerator; needs only pyyaml.
+    python scripts/run_sim.py configs/sim/omni_opt6.7b.yaml
+    python scripts/sim_fig10.py
+Energy values: configs/sim/energy_pratyush.yaml (placeholders). Details in sim/README.md.

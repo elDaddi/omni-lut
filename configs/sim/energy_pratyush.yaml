@@ -1,0 +1,67 @@
+# Per-event energies for the Omni-LUT simulator.
+#
+# WHAT A NUMBER MEANS: energy in picojoules (pJ) for ONE occurrence of the
+# event, e.g. fp16_add: 0.40 = each FP16 addition costs 0.40 pJ;
+# dram_bit: 20.0 = each bit moved to/from DRAM costs 20 pJ.
+#
+# WHAT CHANGING IT DOES: the simulator counts each event and multiplies the
+# count by this number. So the effect is LINEAR and only on that event's
+# energy: doubling a value doubles its share, setting it to 0 removes it.
+# No value changes cycles / latency / throughput, only energy (in joules).
+#
+# "Share" below = how much of the TOTAL energy this value is responsible for
+# with the current numbers, for configs/sim/omni_opt6.7b.yaml
+# (OPT-6.7B, 8192 in / 512 out, KV4): total = 430 J.
+# Example: dram_bit share 86.5% -> doubling dram_bit raises the total by
+# ~86.5% (430 -> ~800 J); halving it lowers the total by ~43%.
+# The shares will shift once you put in your own values.
+#
+# Current numbers only make the code run: mostly M. Horowitz, "Computing's
+# energy problem", ISSCC 2014 (45 nm), plus rough guesses (GUESS).
+placeholder: true
+
+# --- Arithmetic ---------------------------------------------------------------
+fp16_add: 0.05          # PLACEHOLDER (Horowitz). Energy of one FP16 add or subtract.
+                        # Happens: once per PE lookup (accumulating the looked-up value), 12+ times
+                        # per LUT the LGU builds, in the BQU encoder, and in the output accumulator.
+                        # Share: 30.3 J = 7.1% of total. Doubling -> total +7.1%.
+fp16_mul: 0.15          # PLACEHOLDER (Horowitz). Energy of one FP16 multiply.
+                        # Happens: in the LGU, 4 per LUT (scaling the 4 activations by alpha),
+                        # plus 4 more for the zero-point term on a group's first bit-plane.
+                        # Share: 2.7 J = 0.6%. Doubling -> total +0.6%.
+compare: 0.005           # PLACEHOLDER (GUESS). Energy of one comparison in the BQU's min/max tree
+                        # (finding each value token's range). Share: ~0 J (< 0.01%). Hardly matters.
+
+# --- PE array -------------------------------------------------------------------
+lut_read: 0.02          # PLACEHOLDER (GUESS). Energy of one lookup: a RAC unit reads one 16-bit
+                        # entry of the half-LUT and flips its sign if needed. The most frequent
+                        # event (every GEMM does M x steps x N of them).
+                        # Share: 6.7 J = 1.6%. Doubling -> total +1.6%.
+lut_entry_move: 0.01    # PLACEHOLDER (GUESS). Energy to deliver one 16-bit LUT entry into one PE
+                        # (WS: passed along the row; OS-V: broadcast to every PE).
+                        # Share: 0.8 J = 0.2%.
+weight_reg_bit: 0.001   # PLACEHOLDER (GUESS). Energy to write one binary weight bit into a PE's
+                        # register (WS weight preload). Share: ~0 J (< 0.01%).
+fifo_bit: 0.002          # PLACEHOLDER (GUESS). Energy for one weight bit to pass through a row FIFO
+                        # (written + read) in OS-V decode mode. Share: 0.18 J = 0.04%.
+
+# --- On-chip SRAM (unified buffer + weight buffer) --------------------------------
+sram_read_bit: 0.02     # PLACEHOLDER (Horowitz: 64-bit read of an 8 KB SRAM = 10 pJ -> 0.16 pJ/bit).
+                        # Energy per bit read from on-chip SRAM (activations and alphas for the
+                        # LGU, weights into the array, data on its way to DRAM).
+                        # Share: 14.2 J = 3.3%. Doubling -> total +3.3%.
+sram_write_bit: 0.025    # PLACEHOLDER (same as read). Energy per bit written into SRAM (outputs,
+                        # everything fetched from DRAM). Share: 3.1 J = 0.7%.
+
+# --- Off-chip DRAM (paper: LPDDR5, 51.2 GB/s, DRAMPower) --------------------------
+dram_bit: 4.5          # PLACEHOLDER (Horowitz: 64-bit DRAM access 1.3-2.6 nJ -> ~20 pJ/bit; LPDDR5
+                        # is several x lower, ~4-6 pJ/bit). Energy per bit read from or written to
+                        # DRAM (weights every decode step, KV cache, activations).
+                        # Share: 371.7 J = 86.5%. THE value that sets the total. Doubling -> +86.5%.
+
+# --- Leakage ------------------------------------------------------------------------
+static_power_mw: 100.0   # Pratyush, 2026-12-07: 100 mW to model the paper's large always-on (clock + idle)
+                        # share (Table VI: 0.76 W average vs 1.65 W peak). Leakage power of the compute core in milliwatts, charged for
+                        # the whole run time (79 s here). Not per event: energy = power x time.
+                        # Each 100 mW adds ~7.9 J for Omni-LUT on OPT-6.7B 8192/512. 0 = leakage ignored.
+                        # Baselines (FPE, FIGLUT) get this x their Table I area / Omni's 0.53 mm2.

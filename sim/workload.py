@@ -1,0 +1,198 @@
+"""B1: workload generator.
+
+Turns (model shape, sequence lengths, bit widths) into the list of GEMMs
+one decoder layer runs, for prefill and for one decode step, together
+with the DRAM bytes each GEMM moves.
+
+Vocabulary used everywhere in sim/:
+  y[M x N] = a[M x K] @ w[K x N]
+  a  = FP16 activations: they go through the LGU and become LUTs
+  w  = binary-coded operand: weights (AW-GEMM), or K^T / V from the
+       KV cache (AA-GEMM). It is stored as bit-planes.
+  The reduction K is cut into groups of 4 (one LUT each). A group with
+  b bit-planes needs b LUTs, so the reduction costs
+      steps = sum over groups of (bit-planes of that group)
+  "steps" is the unit the PE array works in: one step = one LUT
+  consumed by a PE = 4 elements x 1 bit-plane.
+
+All layers of a model are identical, so ops are generated for one layer
+and the simulator multiplies by n_layers.
+"""
+from collections import Counter
+from dataclasses import dataclass
+from math import ceil
+
+
+@dataclass
+class GemmOp:
+    name: str          # q_proj, fc1, qk, av, ...
+    kind: str          # "AW" (activation x weight) or "AA" (activation x activation, i.e. attention)
+    phase: str         # "prefill" or "decode"
+    M: int             # activation rows (tokens; 1 in decode)
+    K: int             # reduction length in elements
+    N: int             # output columns
+    steps: int         # LUT steps along the reduction (see module docstring)
+    n_groups: int      # 4-element groups along K (= LUTs that need the zero-point term)
+    count: int = 1     # identical instances (heads x tile pairs)
+    dram_read: float = 0.0   # bytes, all instances together
+    dram_write: float = 0.0  # bytes, all instances together
+    bqu_key_vectors: int = 0   # head vectors the BQU quantizes on the key path
+    bqu_value_vectors: int = 0  # ... and on the value path
+
+    @property
+    def macs(self):
+        """Full-precision multiply-accumulates this op stands for (for TOPS)."""
+        return self.M * self.K * self.N * self.count
+
+
+# --- bit-plane bookkeeping --------------------------------------------------
+
+def key_high_channels(head_dim, quant):
+    return int(round(quant.as_bit_frac * head_dim))
+
+
+def key_steps(head_dim, quant, g=4):
+    """LUT steps for one q.k dot product over head_dim channels with AS-Bit."""
+    n_groups = ceil(head_dim / g)
+    n_high = key_high_channels(head_dim, quant)
+    if quant.as_bit_layout == "packed":
+        high_groups = ceil(n_high / g)
+    elif quant.as_bit_layout == "scattered":
+        high_groups = min(n_high, n_groups)
+    else:
+        raise ValueError(f"as_bit_layout must be packed or scattered, got {quant.as_bit_layout}")
+    return high_groups * quant.k_bits_high + (n_groups - high_groups) * quant.k_bits
+
+
+def key_bits_per_vector(head_dim, quant):
+    """Stored bits of one key head vector (storage does not depend on layout)."""
+    if quant.kv_fp16:
+        return head_dim * 16
+    n_high = key_high_channels(head_dim, quant)
+    return n_high * quant.k_bits_high + (head_dim - n_high) * quant.k_bits
+
+
+def value_bits_per_vector(head_dim, quant, scale_bits=16):
+    """One value head vector: bit-planes + per-token zero point and step size.
+    The alphas are delta x powers of two (Sec. IV-B), so only zp and delta are stored."""
+    if quant.kv_fp16:
+        return head_dim * 16
+    return head_dim * quant.v_bits + 2 * scale_bits
+
+
+def key_static_bits(head_dim, quant, scale_bits=16):
+    """Offline per-channel key parameters of one KV head: alpha per bit-plane + zero point."""
+    if quant.kv_fp16:
+        return 0
+    return head_dim * (quant.k_bits_high + 1) * scale_bits
+
+
+def weight_bytes(K, N, quant, scale_bits=16):
+    """BCQ weights: bit-planes + row-wise alpha per plane + zero point per row."""
+    return (K * N * quant.w_bits + K * (quant.w_bits + 1) * scale_bits) / 8
+
+
+# --- one decoder layer ------------------------------------------------------
+
+def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
+    g = hw.group_size
+    ops = []
+    for name, K, N in model.linear_layers():
+        op = GemmOp(name, "AW", phase, M, K, N,
+                    steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g))
+        op.dram_read = weight_bytes(K, N, quant, hw.weights_scale_bits)
+        if hw.activations_in_dram:
+            op.dram_read += M * K * hw.act_bits / 8
+        if name in ("k_proj", "v_proj") and quant.kv_fp16:
+            op.dram_write = kv_bytes_written[name]
+        elif name in ("k_proj", "v_proj"):
+            # Output goes through the BQU and is written to the KV cache quantized.
+            op.dram_write = kv_bytes_written[name]
+            vecs = M * model.n_kv_heads
+            if name == "k_proj":
+                op.bqu_key_vectors = vecs
+            else:
+                op.bqu_value_vectors = vecs
+        elif hw.activations_in_dram:
+            op.dram_write = M * N * hw.act_bits / 8
+        ops.append(op)
+    return ops
+
+
+def prefill_layer_ops(model, quant, hw, T):
+    """GEMMs of one decoder layer while prefilling T prompt tokens."""
+    g, hd = hw.group_size, model.head_dim
+    k_vec = key_bits_per_vector(hd, quant)
+    v_vec = value_bits_per_vector(hd, quant, hw.weights_scale_bits)
+    kv_written = {
+        "k_proj": T * model.n_kv_heads * k_vec / 8,
+        "v_proj": T * model.n_kv_heads * v_vec / 8,
+    }
+    ops = _linear_ops(model, quant, hw, "prefill", T, kv_written)
+
+    # FlashAttention: query tiles i x key/value tiles j, tile = 256 (Sec. V-C).
+    tile = hw.flash_tile
+    nt = ceil(T / tile)
+    sizes = [min(tile, T - i * tile) for i in range(nt)]
+    pairs = Counter()
+    for i in range(nt):
+        for j in range(nt):
+            if hw.causal and j > i:
+                continue
+            pairs[(sizes[i], sizes[j])] += 1
+    # Bytes of K and V the attention reads, per KV head (GQA: query heads of a
+    # group are processed together, so K/V are fetched once per KV head).
+    k_read = model.n_kv_heads * (key_static_bits(hd, quant, hw.weights_scale_bits) / 8)
+    v_read = 0.0
+    if hw.kv_tile_reuse_on_chip:
+        k_read += model.n_kv_heads * T * k_vec / 8
+        v_read += model.n_kv_heads * T * v_vec / 8
+    else:
+        for (mi, nj), c in pairs.items():
+            k_read += model.n_kv_heads * c * nj * k_vec / 8
+            v_read += model.n_kv_heads * c * nj * v_vec / 8
+
+    q_bytes = T * model.n_heads * hd * hw.act_bits / 8
+    first_qk = first_av = True
+    for (mi, nj), c in sorted(pairs.items()):
+        qk = GemmOp("qk", "AA", "prefill", mi, hd, nj,
+                    steps=key_steps(hd, quant, g), n_groups=ceil(hd / g),
+                    count=c * model.n_heads)
+        av = GemmOp("av", "AA", "prefill", mi, nj, hd,
+                    steps=ceil(nj / g) * quant.v_bits, n_groups=ceil(nj / g),
+                    count=c * model.n_heads)
+        if first_qk:  # attach the layer's attention traffic to the first op of each kind
+            qk.dram_read = k_read + (q_bytes if hw.activations_in_dram else 0)
+            first_qk = False
+        if first_av:
+            av.dram_read = v_read
+            av.dram_write = q_bytes if hw.activations_in_dram else 0  # attention output O
+            first_av = False
+        ops += [qk, av]
+    return ops
+
+
+def decode_layer_ops(model, quant, hw, T_ctx):
+    """GEMMs of one decoder layer for one decode step. T_ctx = tokens in the
+    KV cache after this step's token was appended."""
+    g, hd = hw.group_size, model.head_dim
+    k_vec = key_bits_per_vector(hd, quant)
+    v_vec = value_bits_per_vector(hd, quant, hw.weights_scale_bits)
+    kv_written = {
+        "k_proj": model.n_kv_heads * k_vec / 8,
+        "v_proj": model.n_kv_heads * v_vec / 8,
+    }
+    ops = _linear_ops(model, quant, hw, "decode", 1, kv_written)
+    q_bytes = model.n_heads * hd * hw.act_bits / 8
+    qk = GemmOp("qk", "AA", "decode", 1, hd, T_ctx,
+                steps=key_steps(hd, quant, g), n_groups=ceil(hd / g),
+                count=model.n_heads)
+    qk.dram_read = model.n_kv_heads * (T_ctx * k_vec + key_static_bits(hd, quant, hw.weights_scale_bits)) / 8
+    av = GemmOp("av", "AA", "decode", 1, T_ctx, hd,
+                steps=ceil(T_ctx / g) * quant.v_bits, n_groups=ceil(T_ctx / g),
+                count=model.n_heads)
+    av.dram_read = model.n_kv_heads * T_ctx * v_vec / 8
+    if hw.activations_in_dram:
+        qk.dram_read += q_bytes
+        av.dram_write = q_bytes
+    return ops + [qk, av]

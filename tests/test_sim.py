@@ -1,0 +1,217 @@
+"""Tests for the Track B simulator (sim/). Run: pytest tests/test_sim.py"""
+import os
+from math import ceil
+
+import pytest
+
+from sim import array
+from sim.config import HardwareConfig, QuantConfig, load_config
+from sim.energy import load_energy_table
+from sim.models import get_model
+from sim.simulate import run
+from sim.workload import (GemmOp, decode_layer_ops, key_bits_per_vector, key_steps,
+                          prefill_layer_ops, weight_bytes)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENERGY = os.path.join(ROOT, "configs", "sim", "energy_pratyush.yaml")
+
+
+def cfg(**over):
+    d = {"model": "opt-6.7b", "energy": ENERGY,
+         "workload": {"input_tokens": 1024, "output_tokens": 8}}
+    d.update(over)
+    return load_config(d)
+
+
+# --- peak throughput matches Table I ----------------------------------------
+
+def test_peak_tops_matches_table1():
+    hw = HardwareConfig()
+    tops = lambda b: 2 * array.peak_macs_per_cycle(hw, b) * hw.freq_mhz * 1e6 / 1e12
+    assert tops(4) == pytest.approx(4.1, abs=0.01)    # W4 / KV4
+    assert tops(3) == pytest.approx(5.46, abs=0.01)   # KV3 AA-GEMM
+
+
+# --- B1: op counts ------------------------------------------------------------
+
+def test_prefill_aw_macs_are_linear_in_T():
+    m, q, hw = get_model("opt-6.7b"), QuantConfig(), HardwareConfig()
+    T = 1024
+    aw = sum(op.macs for op in prefill_layer_ops(m, q, hw, T) if op.kind == "AW")
+    assert aw == T * sum(K * N for _, K, N in m.linear_layers())
+
+
+def test_prefill_aa_macs_are_quadratic_in_T():
+    m, q = get_model("opt-6.7b"), QuantConfig()
+    T = 1000  # not a multiple of the tile, to exercise the partial tile
+    hw = HardwareConfig(causal=False)
+    aa = sum(op.macs for op in prefill_layer_ops(m, q, hw, T) if op.kind == "AA")
+    assert aa == 2 * T * T * m.head_dim * m.n_heads          # QK^T + P.V
+    hw = HardwareConfig(causal=True)
+    T, t = 2048, hw.flash_tile
+    nt = T // t
+    aa = sum(op.macs for op in prefill_layer_ops(m, q, hw, T) if op.kind == "AA")
+    assert aa == 2 * (nt * (nt + 1) // 2) * t * t * m.head_dim * m.n_heads
+
+
+def test_key_steps_with_as_bit():
+    q = QuantConfig(k_bits=4, as_bit_frac=0.25)               # b_h = 5
+    assert key_steps(128, q) == 8 * 5 + 24 * 4                # 32 high channels fill 8 groups
+    assert key_bits_per_vector(128, q) == 32 * 5 + 96 * 4
+    assert key_steps(128, QuantConfig(k_bits=4, as_bit_frac=0.0)) == 32 * 4
+    q_sc = QuantConfig(k_bits=4, as_bit_frac=0.25, as_bit_layout="scattered")
+    assert key_steps(128, q_sc) == 32 * 5                     # every group has a high channel
+
+
+def test_decode_traffic():
+    m, q, hw = get_model("opt-6.7b"), QuantConfig(), HardwareConfig(activations_in_dram=False)
+    ops = {op.name: op for op in decode_layer_ops(m, q, hw, 100)}
+    assert ops["fc1"].dram_read == weight_bytes(4096, 16384, q)
+    assert ops["qk"].N == 100 and ops["av"].K == 100
+    k_bits = key_bits_per_vector(128, q)
+    assert ops["qk"].dram_read == pytest.approx(m.n_kv_heads * (100 * k_bits + 128 * 6 * 16) / 8)
+
+
+# --- B2: array model ----------------------------------------------------------
+
+def _op(M, K, N, bits=4):
+    return GemmOp("t", "AW", "prefill", M, K, N, steps=ceil(K / 4) * bits, n_groups=ceil(K / 4))
+
+
+def test_ws_is_near_full_utilization_for_large_gemm():
+    c = array.ws(_op(8192, 4096, 4096), HardwareConfig())
+    assert c.lookups == 8192 * 4096 * 4096                    # one lookup per (token, step, output)
+    assert c.utilization > 0.98
+
+
+def test_osv_fills_the_array_for_gemv_and_os_does_not():
+    hw = HardwareConfig()
+    gemv = _op(1, 4096, 4096)
+    assert array.osv(gemv, hw).utilization > 0.98
+    assert array.os_(gemv, hw).utilization < 1 / hw.rows
+    assert array.ws(gemv, hw).utilization < 0.05
+
+
+def test_lgu_one_lut_per_step_and_zero_point_once_per_group():
+    hw = HardwareConfig()
+    op = _op(1, 4096, 4096, bits=4)
+    c = array.osv(op, hw)
+    assert c.lut_builds == op.steps                          # one broadcast LUT per step
+    assert c.lut_builds_zp == op.n_groups                    # first bit-plane only
+
+
+def test_kv3_attention_is_cheaper_than_kv4():
+    r4 = run(cfg(quant={"k_bits": 4, "v_bits": 4}))
+    r3 = run(cfg(quant={"k_bits": 3, "v_bits": 3}))
+    cyc = lambda r: sum(x.compute_cycles for x in r.prefill_layer if x.kind == "AA")
+    assert cyc(r3) < cyc(r4)
+    assert r3.decode.dram_bytes < r4.decode.dram_bytes
+
+
+def test_bqu_adds_no_cycles():
+    r = run(cfg())
+    ops = {x.name: x for x in r.prefill_layer}
+    assert ops["k_proj"].compute_cycles == ops["q_proj"].compute_cycles   # same shape, k_proj also quantizes
+
+
+def test_per_row_heads_mapping_speeds_up_decode_attention():
+    a = run(cfg())
+    b = run(cfg(hardware={"osv_attention_mapping": "per_row_heads"}))
+    av = lambda r: [x for x in r.decode_last_layer if x.name == "av"][0].compute_cycles
+    assert av(b) < av(a)
+
+
+# --- B3: energy ----------------------------------------------------------------
+
+def test_energy_scales_with_table():
+    e = load_energy_table(ENERGY)
+    r1 = run(cfg(), e)
+    e2 = load_energy_table(ENERGY)
+    e2.values["dram_bit"] *= 2
+    r2 = run(cfg(), e2)
+    assert r2.total.energy_pj["dram"] == pytest.approx(2 * r1.total.energy_pj["dram"])
+    assert r2.total.energy_pj["pe_array"] == pytest.approx(r1.total.energy_pj["pe_array"])
+
+
+def test_all_zero_table_gives_zero_energy():
+    e = load_energy_table(ENERGY)
+    for k in list(e.values):
+        if isinstance(e.values[k], (int, float)) and not isinstance(e.values[k], bool):
+            e.values[k] = 0.0
+    assert run(cfg(), e).total.energy_j == 0.0
+
+
+# --- B2 calibration (Fig. 10) ------------------------------------------------
+
+def test_fold_pipelining_never_slower():
+    for op in [_op(8192, 4096, 4096), _op(1, 4096, 4096), _op(256, 128, 256)]:
+        for fn in (array.ws, array.os_, array.osv):
+            slow = fn(op, HardwareConfig(fold_pipelining=False)).cycles
+            fast = fn(op, HardwareConfig(fold_pipelining=True)).cycles
+            assert fast <= slow
+
+
+def test_slower_psum_drain_only_hurts_output_stationary():
+    op = _op(4096, 4096, 4096)
+    fast, slow = HardwareConfig(psum_drain_per_cycle=128), HardwareConfig(psum_drain_per_cycle=4)
+    assert array.ws(op, slow).cycles == array.ws(op, fast).cycles
+    assert array.os_(op, slow).cycles > array.os_(op, fast).cycles
+
+
+def test_calibrated_config_is_close_to_fig10():
+    """configs/sim/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
+    from sim.simulate import throughput_tops
+    import yaml
+    with open(os.path.join(ROOT, "configs", "sim", "omni_opt6.7b.yaml")) as f:
+        hw_cal = yaml.safe_load(f)["hardware"]
+    tput = {}
+    for df in ("ws", "os", "osv"):
+        c = cfg(workload={"input_tokens": 4096, "output_tokens": 512},
+                hardware={**hw_cal, "prefill_dataflow": df, "decode_dataflow": df})
+        r = run(c)
+        tput[df] = (throughput_tops(r.prefill, c.hardware), throughput_tops(r.decode, c.hardware))
+    assert tput["ws"][0] / tput["os"][0] == pytest.approx(1.30, rel=0.15)
+    assert tput["osv"][1] / tput["os"][1] == pytest.approx(1.49, rel=0.15)
+    assert tput["osv"][1] / tput["ws"][1] == pytest.approx(1.68, rel=0.15)
+
+
+# --- B4 baselines ---------------------------------------------------------------
+
+def test_fpe_peak_matches_table1():
+    hw = HardwareConfig()
+    assert 2 * hw.fpe_rows * hw.fpe_cols * hw.freq_mhz * 1e6 / 1e12 == pytest.approx(4.1, abs=0.01)
+
+
+def test_baselines_keep_kv_cache_in_fp16():
+    r = run(cfg(design="figlut"))
+    qk = [x for x in r.decode_last_layer if x.name == "qk"][0]
+    m = get_model("opt-6.7b")
+    T = 1024 + 8
+    assert qk.dram_bytes >= m.n_kv_heads * T * m.head_dim * 2      # 16-bit keys
+    assert sum(x.energy_pj["bqu"] for x in r.prefill_layer) == 0     # no online KV quantization
+
+
+def test_figlut_runs_aw_on_luts_and_aa_on_fp_backend():
+    from sim.simulate import op_cost
+    c = cfg(design="figlut")
+    c.quant.kv_fp16 = True
+    m, hw = get_model("opt-6.7b"), c.hardware
+    ops = {op.name: op for op in prefill_layer_ops(m, c.quant, hw, 1024)}
+    aw = op_cost(ops["fc1"], c, "prefill")
+    aa = op_cost(ops["qk"], c, "prefill")
+    assert aw.lookups > 0 and aw.fp_macs == 0 and aw.lut_builds == 0 and aw.lut_builds_unscaled > 0
+    assert aw.post_scale_muls > 0
+    assert aa.fp_macs == ops["qk"].macs and aa.lookups == 0
+
+
+def test_fpe_does_every_gemm_as_fp_macs():
+    r = run(cfg(design="fpe"))
+    assert all(x.energy_pj["lgu"] == 0 for x in r.prefill_layer)   # no LUTs anywhere
+    assert r.total.energy_pj["fp_array"] > 0
+
+
+def test_omni_beats_baselines_on_long_context():
+    hw = {"fold_pipelining": True, "psum_drain_per_cycle": 4}
+    wl = {"input_tokens": 8192, "output_tokens": 64}
+    e = {d: run(cfg(design=d, workload=wl, hardware=hw)).total.energy_j for d in ("omni", "figlut", "fpe")}
+    assert e["omni"] < e["figlut"] and e["omni"] < e["fpe"]

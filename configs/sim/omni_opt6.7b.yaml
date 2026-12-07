@@ -1,0 +1,24 @@
+# Omni-LUT simulator: the paper's main setting (Table VI / VII):
+# OPT-6.7B, 8192 input tokens, 512 output tokens, W4, KV4 with AS-Bit 25%.
+# Any field of sim/config.py can be overridden here.
+design: omni                 # omni | figlut | fpe (B4 baselines; sim_compare.py runs all)
+model: opt-6.7b              # preset name (sim/models.py) or a dict of ModelShape fields
+energy: configs/sim/energy_pratyush.yaml
+
+workload:
+  input_tokens: 8192
+  output_tokens: 512
+
+quant:                       # same names as the Track A configs
+  w_bits: 4
+  k_bits: 4                  # b
+  k_bits_high: 5             # b_h = b + 1 for the AS-Bit channels
+  as_bit_frac: 0.25          # 25% of key channels at b_h (paper)
+  v_bits: 4
+
+hardware:                    # defaults are the paper's values; see sim/config.py
+  prefill_dataflow: ws
+  decode_dataflow: osv
+  # B2 calibration against Fig. 10 (NOT stated in the paper; see sim/README.md):
+  fold_pipelining: true      # folds overlap (double-buffered weight / psum registers)
+  psum_drain_per_cycle: 4    # OS / OS-V psums leave one per column per cycle

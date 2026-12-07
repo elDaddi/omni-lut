@@ -14,6 +14,7 @@ python scripts/run_sim.py configs/sim/omni_opt6.7b.yaml       # per-layer tables
 python scripts/run_sim.py configs/sim/omni_kv3_opt6.7b.yaml   # KV3
 python scripts/sim_fig10.py                                   # WS vs OS vs OS-V (Fig. 10), calibrated
 python scripts/sim_fig10.py --uncalibrated                    # same with code defaults
+python scripts/sim_compare.py --all                           # B4: vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
 python -m pytest -q tests/test_sim.py
 ```
 
@@ -48,6 +49,7 @@ scripts/run_sim.py tables, totals, Table VII-style breakdown, JSON
 | `array.py` | B2. Cycles and events for the three dataflows. | Sec. IV-D, Fig. 9–10 |
 | `bqu.py` | BQU events: TSE min/max tree and BEA add/subs. | Sec. IV-B, Eq. 6–9 |
 | `energy.py` | B3. Prices the events; components follow Table VII (PE array, LGU, BQU, FIFOs) plus accumulator, SRAM, DRAM, leakage. | Table VII, Fig. 11 |
+| `fp_array.py` | B4. The 64×64 FP16 systolic array (FPE, and FIGLUT's FP backend for attention), and FIGLUT's LUT path. | Sec. V-D, Table I |
 | `simulate.py` | Runs prefill and all decode steps; sums per phase. | |
 
 ## The one idea to understand: "LUT steps"
@@ -124,6 +126,42 @@ OPT-6.7B, 8192 in / 512 out, W4 KV4 (AS-Bit 25 %), calibrated config:
 * Every decode op except `av` is DRAM-bound: decode reads 2.26 TB
   (weights every step + the growing KV cache).
 
+## B4: FPE and FIGLUT baselines
+
+`design:` in a config (or `scripts/sim_compare.py`, which runs all four)
+picks the accelerator. All share the same workload, DRAM, SRAM and energy
+table, so only ratios are meaningful.
+
+| Design | AW-GEMM (weights) | AA-GEMM (attention) | KV cache |
+|---|---|---|---|
+| `omni` | LUT array, scale-aware LGU | LUT array | 3/4-bit + AS-Bit |
+| `figlut` | same 32×4 LUT array, but LUT built from raw activations (14 adds, no multipliers) and each bit-plane's psum × alpha after the lookup, offset added at the end | 64×64 FP16 backend | FP16 |
+| `fpe` | 64×64 FP16 array, INT4 weights dequantized (1 mul + 1 add each) | same array | FP16 |
+
+FIGLUT details are from the FIGLUT paper (Park et al., HPCA 2025,
+arXiv 2503.06862): weight-stationary 2D array, 32 RACs per PE, half-LUT,
+14-addition LUT generator, alpha applied per bit-plane after the lookup.
+Not stated anywhere, so options: `baseline_decode_dataflow` (default `ws`,
+no OS-V for the baselines), and leakage scaled by Table I area
+(`area_mm2_*`: FPE 0.64, FIGLUT 1.03, Omni 0.53 mm²). Not modelled: FIGLUT's FP32 accumulation, Tender.
+
+First comparison (OPT-6.7B, 8192 in / 512 out, Pratyush's energy values of 7 Dec):
+
+| | Ours | Paper |
+|---|---|---|
+| compute energy FPE / Omni-KV4 | 2.47 | 2.55 (163.3 / 64 J) |
+| compute energy FIGLUT / Omni-KV4 | 1.21 | 1.46 (93.4 / 64 J) |
+| compute energy Omni-KV3 / KV4 | 0.96 | 0.94 |
+| total energy, Omni-KV4 vs FPE | −44 % | −50 % |
+| total energy, Omni-KV4 vs FIGLUT | −42 % | −38 % |
+
+Fig. 12 (TOPS/W, Omni-KV4 / FIGLUT, paper 1.25–1.91×): ours is 1.05–1.33×
+on compute energy. The gap shrinks with more time-proportional power:
+with `static_power_mw` 100 mW the total-energy ratio for OPT-6.7B is 1.25×
+at 1K input and 1.81× at 8K. The paper's average GEMM power (0.76 W vs
+1.65 W peak, Table VI) suggests a large clock/idle share, which a per-event
+model only captures through `static_power_mw`.
+
 ## Open questions (for the supervisor / the paper)
 
 1. **P·V in decode with OS-V.** With one broadcast LUT, P·V of one head has
@@ -146,5 +184,5 @@ OPT-6.7B, 8192 in / 512 out, W4 KV4 (AS-Bit 25 %), calibrated config:
   (mostly Horowitz ISSCC 2014, 45 nm) until you replace them with your values; then set `placeholder: false`.
 * **B2**: first calibration done (above). Remaining: the paper calibrates
   with gate-level runs; we can only check against Fig. 10 and Table VI.
-* **B4 baselines**: FPE (64×64 FP16) and FIGLUT (LUT for AW, FP backend for AA).
+* **B4**: first version done (above). Open: idle/clock power per design; Tender is not modelled.
 * **Join with Track A**: sweep `as_bit_frac` and bit widths here, take PPL from Track A, plot PPL vs energy (Fig. 15).

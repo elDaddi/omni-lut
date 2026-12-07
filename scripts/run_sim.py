@@ -69,6 +69,7 @@ def main():
     if r.energy_is_placeholder:
         print("WARNING: energy table is still PLACEHOLDER values; joules are not meaningful yet.")
     k_eff = key_bits_per_vector(m.head_dim, q) / m.head_dim
+    print(f"design: {cfg.design}")
     print(f"model {m.name}: {m.n_layers} layers, d={m.d_model}, heads={m.n_heads}/{m.n_kv_heads} kv, head_dim={m.head_dim}")
     print(f"workload: {cfg.workload.input_tokens} in / {cfg.workload.output_tokens} out, batch 1")
     print(f"quant: W{q.w_bits}, K{q.k_bits} (+{q.as_bit_frac:.0%} channels at {q.k_bits_high} bits -> "

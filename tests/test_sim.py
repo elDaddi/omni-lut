@@ -173,3 +173,45 @@ def test_calibrated_config_is_close_to_fig10():
     assert tput["ws"][0] / tput["os"][0] == pytest.approx(1.30, rel=0.15)
     assert tput["osv"][1] / tput["os"][1] == pytest.approx(1.49, rel=0.15)
     assert tput["osv"][1] / tput["ws"][1] == pytest.approx(1.68, rel=0.15)
+
+
+# --- B4 baselines ---------------------------------------------------------------
+
+def test_fpe_peak_matches_table1():
+    hw = HardwareConfig()
+    assert 2 * hw.fpe_rows * hw.fpe_cols * hw.freq_mhz * 1e6 / 1e12 == pytest.approx(4.1, abs=0.01)
+
+
+def test_baselines_keep_kv_cache_in_fp16():
+    r = run(cfg(design="figlut"))
+    qk = [x for x in r.decode_last_layer if x.name == "qk"][0]
+    m = get_model("opt-6.7b")
+    T = 1024 + 8
+    assert qk.dram_bytes >= m.n_kv_heads * T * m.head_dim * 2      # 16-bit keys
+    assert sum(x.energy_pj["bqu"] for x in r.prefill_layer) == 0     # no online KV quantization
+
+
+def test_figlut_runs_aw_on_luts_and_aa_on_fp_backend():
+    from sim.simulate import op_cost
+    c = cfg(design="figlut")
+    c.quant.kv_fp16 = True
+    m, hw = get_model("opt-6.7b"), c.hardware
+    ops = {op.name: op for op in prefill_layer_ops(m, c.quant, hw, 1024)}
+    aw = op_cost(ops["fc1"], c, "prefill")
+    aa = op_cost(ops["qk"], c, "prefill")
+    assert aw.lookups > 0 and aw.fp_macs == 0 and aw.lut_builds == 0 and aw.lut_builds_unscaled > 0
+    assert aw.post_scale_muls > 0
+    assert aa.fp_macs == ops["qk"].macs and aa.lookups == 0
+
+
+def test_fpe_does_every_gemm_as_fp_macs():
+    r = run(cfg(design="fpe"))
+    assert all(x.energy_pj["lgu"] == 0 for x in r.prefill_layer)   # no LUTs anywhere
+    assert r.total.energy_pj["fp_array"] > 0
+
+
+def test_omni_beats_baselines_on_long_context():
+    hw = {"fold_pipelining": True, "psum_drain_per_cycle": 4}
+    wl = {"input_tokens": 8192, "output_tokens": 64}
+    e = {d: run(cfg(design=d, workload=wl, hardware=hw)).total.energy_j for d in ("omni", "figlut", "fpe")}
+    assert e["omni"] < e["figlut"] and e["omni"] < e["fpe"]

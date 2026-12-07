@@ -60,6 +60,8 @@ dram_bit: 4.5          # PLACEHOLDER (Horowitz: 64-bit DRAM access 1.3-2.6 nJ ->
                         # Share: 371.7 J = 86.5%. THE value that sets the total. Doubling -> +86.5%.
 
 # --- Leakage ------------------------------------------------------------------------
-static_power_mw: 20.0    # PLACEHOLDER. Leakage power of the compute core in milliwatts, charged for
+static_power_mw: 100.0   # Pratyush, 2026-12-07: 100 mW to model the paper's large always-on (clock + idle)
+                        # share (Table VI: 0.76 W average vs 1.65 W peak). Leakage power of the compute core in milliwatts, charged for
                         # the whole run time (79 s here). Not per event: energy = power x time.
-                        # Each 100 mW adds ~7.9 J (~1.8% of today's total). 0 = leakage ignored.
+                        # Each 100 mW adds ~7.9 J for Omni-LUT on OPT-6.7B 8192/512. 0 = leakage ignored.
+                        # Baselines (FPE, FIGLUT) get this x their Table I area / Omni's 0.53 mm2.

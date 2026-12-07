@@ -66,6 +66,8 @@ def key_steps(head_dim, quant, g=4):
 
 def key_bits_per_vector(head_dim, quant):
     """Stored bits of one key head vector (storage does not depend on layout)."""
+    if quant.kv_fp16:
+        return head_dim * 16
     n_high = key_high_channels(head_dim, quant)
     return n_high * quant.k_bits_high + (head_dim - n_high) * quant.k_bits
 
@@ -73,11 +75,15 @@ def key_bits_per_vector(head_dim, quant):
 def value_bits_per_vector(head_dim, quant, scale_bits=16):
     """One value head vector: bit-planes + per-token zero point and step size.
     The alphas are delta x powers of two (Sec. IV-B), so only zp and delta are stored."""
+    if quant.kv_fp16:
+        return head_dim * 16
     return head_dim * quant.v_bits + 2 * scale_bits
 
 
 def key_static_bits(head_dim, quant, scale_bits=16):
     """Offline per-channel key parameters of one KV head: alpha per bit-plane + zero point."""
+    if quant.kv_fp16:
+        return 0
     return head_dim * (quant.k_bits_high + 1) * scale_bits
 
 
@@ -97,7 +103,9 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
         op.dram_read = weight_bytes(K, N, quant, hw.weights_scale_bits)
         if hw.activations_in_dram:
             op.dram_read += M * K * hw.act_bits / 8
-        if name in ("k_proj", "v_proj"):
+        if name in ("k_proj", "v_proj") and quant.kv_fp16:
+            op.dram_write = kv_bytes_written[name]
+        elif name in ("k_proj", "v_proj"):
             # Output goes through the BQU and is written to the KV cache quantized.
             op.dram_write = kv_bytes_written[name]
             vecs = M * model.n_kv_heads

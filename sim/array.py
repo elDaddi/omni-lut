@@ -60,6 +60,12 @@ class ArrayCost:
     sram_weight_bits: float = 0.0  # binary weights read from the weight buffer
     sram_out_bits: float = 0.0     # outputs written to the unified buffer
     lookup_slots: float = 0.0      # cycles * PEs * RACs: lookups the array could have done
+    # --- baselines (B4) ---
+    fp_macs: float = 0.0           # FP16 multiply-accumulates on the FP systolic array (FPE / FIGLUT backend)
+    dequant_ops: float = 0.0       # INT4 -> FP16 weight dequantizations (FPE): 1 mul + 1 add each
+    lut_builds_unscaled: float = 0.0  # FIGLUT LUTs: built from raw activations, adders only
+    post_scale_muls: float = 0.0   # FIGLUT: psum x alpha after the lookup, per bit-plane (+1 add into the accumulator)
+    post_adds: float = 0.0         # FIGLUT: offset z added once per output
 
     def scaled(self, k):
         return ArrayCost(**{f.name: getattr(self, f.name) * k for f in fields(self)})
@@ -71,7 +77,7 @@ class ArrayCost:
 
     @property
     def utilization(self):
-        return self.lookups / self.lookup_slots if self.lookup_slots else 0.0
+        return (self.lookups + self.fp_macs) / self.lookup_slots if self.lookup_slots else 0.0
 
 
 def _common(op, hw, cost):

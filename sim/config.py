@@ -28,6 +28,15 @@ class HardwareConfig:
     lgu_pipeline_stages: int = 2     # scaling stage + table-generation stage (Sec. IV-C)
     bqu_width: int = 128             # one head vector per pass, no extra cycles (Sec. IV-B)
     causal: bool = True              # decoder-only LLMs: prefill attention skips tiles above the diagonal
+    # --- Baselines (B4, Sec. V-D, Table I) -------------------------------
+    fpe_rows: int = 64               # FPE: 64x64 FP16 systolic array (also FIGLUT's FP backend for AA-GEMM)
+    fpe_cols: int = 64
+    baseline_prefill_dataflow: str = "ws"   # FIGLUT is weight-stationary (FIGLUT paper, Sec. IV)
+    baseline_decode_dataflow: str = "ws"    # ASSUMPTION: baselines have no OS-V; FPE uses the same as FIGLUT ("ws" or "os")
+    area_mm2_omni: float = 0.53      # Table I. Leakage (static_power_mw, given for Omni-LUT) is scaled by
+    area_mm2_fpe: float = 0.64       # area for the baselines. ASSUMPTION: leakage proportional to area.
+    area_mm2_figlut: float = 1.03    # FIGLUT incl. its FP backend (Table I footnote)
+    figlut_lut_adds: int = 14        # FIGLUT LUT generator: 14 additions per 4-input LUT, no multipliers (FIGLUT paper)
     # --- ASSUMPTIONS (not in the paper) --------------------------------
     fold_pipelining: bool = False     # Do consecutive folds overlap (double-buffered weight registers in WS,
                                       # double-buffered psum registers in OS/OS-V)? False = SCALE-Sim style,
@@ -63,6 +72,7 @@ class QuantConfig:
     v_bits: int = 4                 # per-token BC-UQ values
     as_bit_layout: str = "packed"   # ASSUMPTION: high-bit channels permuted next to each other offline,
                                     # so they fill whole 4-channel groups ("scattered": spread evenly, worst case)
+    kv_fp16: bool = False           # KV cache kept in FP16 (FPE / FIGLUT: W4A16KV16). Set automatically by `design`.
 
     def __post_init__(self):
         if self.k_bits_high is None:
@@ -78,6 +88,7 @@ class WorkloadConfig:
 
 @dataclass
 class SimConfig:
+    design: str = "omni"            # omni | figlut | fpe  (B4 baselines, Sec. V-D)
     model: object = "opt-6.7b"
     workload: WorkloadConfig = field(default_factory=WorkloadConfig)
     quant: QuantConfig = field(default_factory=QuantConfig)
@@ -102,6 +113,7 @@ def load_config(path_or_dict):
     else:
         data = dict(path_or_dict)
     return SimConfig(
+        design=data.get("design", "omni"),
         model=data.get("model", "opt-6.7b"),
         workload=_fill(WorkloadConfig, data.get("workload")),
         quant=_fill(QuantConfig, data.get("quant")),

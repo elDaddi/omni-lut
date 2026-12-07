@@ -11,7 +11,9 @@ the linear layers are simulated once and the attention ops once per step.
 """
 from dataclasses import dataclass, field, asdict
 
-from . import array, bqu
+import copy
+
+from . import array, bqu, fp_array
 from .config import load_config
 from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
 from .models import get_model
@@ -69,15 +71,36 @@ class PhaseTotal:
         return sum(self.energy_pj.values()) * 1e-12
 
 
-def simulate_op(op, model, cfg, etable, dataflow):
+DESIGNS = ("omni", "figlut", "fpe")
+
+
+def op_cost(op, cfg, phase):
+    """Which engine runs this op, by design (Sec. V-D):
+      omni   : every GEMM on the LUT array (WS prefill / OS-V decode)
+      figlut : AW-GEMM on the LUT array with post-lookup scaling, AA-GEMM on the FP backend
+      fpe    : every GEMM on the 64x64 FP16 array"""
     hw = cfg.hardware
-    cost = array.run_op(op, hw, dataflow)
+    if cfg.design == "omni":
+        df = hw.prefill_dataflow if phase == "prefill" else hw.decode_dataflow
+        return array.run_op(op, hw, df)
+    df = hw.baseline_prefill_dataflow if phase == "prefill" else hw.baseline_decode_dataflow
+    if cfg.design == "figlut" and op.kind == "AW":
+        return fp_array.figlut_aw(op, hw, df)
+    if cfg.design in ("figlut", "fpe"):
+        return fp_array.run_fp_op(op, hw, cfg.quant, df)
+    raise ValueError(f"design must be one of {DESIGNS}, got {cfg.design}")
+
+
+def simulate_op(op, model, cfg, etable, dataflow=None):
+    hw = cfg.hardware
+    cost = op_cost(op, cfg, op.phase)
     bq = bqu.op_cost(op, model.head_dim, cfg.quant)
     dram = op.dram_read + op.dram_write
     mem_cycles = dram / hw.dram_bytes_per_cycle
     latency = max(cost.cycles, mem_cycles)
     e = op_energy_pj(cost, bq, op.dram_read, op.dram_write, etable, hw)
-    e["static"] = static_energy_pj(latency, etable, hw)
+    area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
+    e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni
     return OpResult(op.name, op.kind, op.phase, op.M, op.K, op.N, op.count, op.macs,
                     cost.cycles, dram, mem_cycles, latency, cost.utilization, e)
 
@@ -127,6 +150,11 @@ def run(cfg, etable=None):
         cfg = load_config(cfg)
     if etable is None:
         etable = load_energy_table(cfg.energy)
+    if cfg.design not in DESIGNS:
+        raise ValueError(f"design must be one of {DESIGNS}, got {cfg.design}")
+    if cfg.design != "omni" and not cfg.quant.kv_fp16:
+        cfg = copy.deepcopy(cfg)
+        cfg.quant.kv_fp16 = True      # FPE and FIGLUT keep the KV cache in FP16 (W4A16KV16)
     model = get_model(cfg.model)
     hw, wl = cfg.hardware, cfg.workload
     if wl.batch != 1:

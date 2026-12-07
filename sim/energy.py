@@ -15,8 +15,9 @@ REQUIRED = [
     "dram_bit", "static_power_mw",
 ]
 
-COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "sram", "dram", "static"]
-COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator"]
+COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "sram", "dram", "static"]
+COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
+# fp_array: FP16 systolic array of the baselines (FPE, FIGLUT's AA backend), incl. FPE's INT4->FP16 dequantizers
 
 
 @dataclass
@@ -56,7 +57,11 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     out["lgu"] = cost.lut_builds * per_lut + cost.lut_builds_zp * per_zp
     out["bqu"] = bqu.compares * e["compare"] + bqu.addsubs * e["fp16_add"] + bqu.muls * e["fp16_mul"]
     out["fifo"] = cost.fifo_bits * e["fifo_bit"]
-    out["accumulator"] = cost.accum_adds * e["fp16_add"]
+    out["accumulator"] = (cost.accum_adds * e["fp16_add"]
+                          + cost.post_scale_muls * (e["fp16_mul"] + e["fp16_add"])   # FIGLUT post-lookup scaling
+                          + cost.post_adds * e["fp16_add"])                          # FIGLUT offset
+    out["lgu"] += cost.lut_builds_unscaled * hw.figlut_lut_adds * e["fp16_add"]       # FIGLUT LUT generator
+    out["fp_array"] = (cost.fp_macs + cost.dequant_ops) * (e["fp16_mul"] + e["fp16_add"])
     # SRAM: array-side reads/writes, plus DRAM fills (written into SRAM) and
     # write-backs (read out of SRAM).
     sram_reads = cost.sram_act_bits + cost.sram_weight_bits + dram_write_bytes * 8

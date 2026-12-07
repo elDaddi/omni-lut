@@ -1,6 +1,7 @@
 # Omni-LUT simulator: the paper's main setting (Table VI / VII):
 # OPT-6.7B, 8192 input tokens, 512 output tokens, W4, KV4 with AS-Bit 25%.
 # Any field of sim/config.py can be overridden here.
+design: omni                 # omni | figlut | fpe (B4 baselines; sim_compare.py runs all)
 model: opt-6.7b              # preset name (sim/models.py) or a dict of ModelShape fields
 energy: configs/sim/energy_pratyush.yaml
 

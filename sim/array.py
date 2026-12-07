@@ -16,12 +16,14 @@ WS (prefill). Rows hold reduction steps (a 4-element group at one
   move across the row; partial sums move down the columns.
   Folds = ceil(steps/rows) * ceil(N/(32*cols)); each fold streams all M
   tokens. Cycle formula per fold follows SCALE-Sim's WS count:
-  weight load (rows) + M + rows + cols - 2 fill/drain.
+  weight load (rows) + M + rows + cols - 2 fill/drain. Outputs leave at
+  the bottom of the columns while streaming, so WS has no drain phase.
 
 OS (conventional output-stationary, for comparison in Fig. 10).
   Rows hold tokens, columns hold blocks of 32 outputs, the reduction
   streams through time. Folds = ceil(M/rows) * ceil(N/(32*cols)), each
-  takes steps + 2*rows + cols - 2 cycles (SCALE-Sim OS count).
+  takes steps + rows + cols - 2 cycles + the psum drain (every PE holds
+  32 psums; they are read out at psum_drain_per_cycle outputs/cycle).
   With M = 1 (decode) only one row works.
 
 OS-V (decode). Row 0's LGU builds the LUT and broadcasts it to every
@@ -29,6 +31,10 @@ OS-V (decode). Row 0's LGU builds the LUT and broadcasts it to every
   psums locally. The array is one 1 x (rows*cols*32) = 1 x 4096 output
   tile. Folds = M * ceil(N/4096), each takes
   steps + LGU pipeline fill + psum drain cycles.
+
+Two timing knobs are NOT in the paper and were calibrated against Fig. 10
+(see sim/README.md, "B2 calibration"): fold_pipelining and
+psum_drain_per_cycle. Both are in HardwareConfig.
 
 The LGU is pipelined and builds one LUT per cycle per row, the same
 rate the PEs consume them, so it never stalls the array (Sec. IV-C).
@@ -82,13 +88,28 @@ def _common(op, hw, cost):
     return cost
 
 
+def _fold_time(n_folds, steady, fill, drain, hw):
+    """Total cycles of n_folds folds.
+    fold_pipelining False: every fold pays its own fill and drain (SCALE-Sim style).
+    fold_pipelining True:  folds overlap (double-buffered weight / psum registers),
+                           so each fold costs max(steady, drain) and fill + drain
+                           are paid once per op."""
+    if hw.fold_pipelining:
+        return n_folds * max(steady, drain) + fill + drain
+    return n_folds * (steady + fill + drain)
+
+
 def ws(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     red_folds = ceil(op.steps / R)
     col_tiles = ceil(op.N / (rac * C))
-    load = 0 if hw.ws_preload_overlap else R
-    stream = max(op.M, R) if hw.ws_preload_overlap else op.M
-    cycles = red_folds * col_tiles * (load + stream + R + C - 2)
+    # per fold: load weights (R cycles down the columns), stream M tokens,
+    # skew fill/drain R + C - 2. With pipelining the next fold's weights load
+    # while the current fold streams, so a fold takes max(M, R).
+    if hw.fold_pipelining:
+        cycles = _fold_time(red_folds * col_tiles, max(op.M, R), R + R + C - 2, 0, hw)
+    else:
+        cycles = _fold_time(red_folds * col_tiles, op.M, R + R + C - 2, 0, hw)
     cost = ArrayCost(cycles=cycles)
     # A LUT is built for every (token, step) once per column tile, and moves through the row's PEs.
     cost.lut_builds = op.M * op.steps * col_tiles
@@ -104,7 +125,11 @@ def os_(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     row_tiles = ceil(op.M / R)
     col_tiles = ceil(op.N / (rac * C))
-    cycles = row_tiles * col_tiles * (op.steps + 2 * R + C - 2)
+    # per fold: stream the reduction (steps), skew fill R + C - 2, then read
+    # the fold's psums out of the PEs at psum_drain_per_cycle outputs/cycle.
+    outs = min(op.M, R) * min(op.N, rac * C)
+    drain = ceil(outs / hw.psum_drain_per_cycle)
+    cycles = _fold_time(row_tiles * col_tiles, op.steps, R + C - 2, drain, hw)
     cost = ArrayCost(cycles=cycles)
     cost.lut_builds = op.M * op.steps * col_tiles
     active_cols = min(C, ceil(op.N / rac))
@@ -120,8 +145,10 @@ def osv(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     tile = R * C * rac
     col_tiles = ceil(op.N / tile)
+    # per fold: LGU pipeline fill, stream the reduction, read out the psums.
     fill = hw.lgu_pipeline_stages + 1
-    cycles = op.M * col_tiles * (op.steps + fill + hw.osv_drain_cycles)
+    drain = ceil(min(op.N, tile) / hw.psum_drain_per_cycle)
+    cycles = _fold_time(op.M * col_tiles, op.steps, fill, drain, hw)
     cost = ArrayCost(cycles=cycles)
     cost.lut_builds = op.M * op.steps * col_tiles      # only row 0's LGU works, the rest are gated
     active_pes = min(R * C, ceil(op.N / rac))

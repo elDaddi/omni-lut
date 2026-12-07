@@ -18,3 +18,6 @@ quant:                       # same names as the Track A configs
 hardware:                    # defaults are the paper's values; see sim/config.py
   prefill_dataflow: ws
   decode_dataflow: osv
+  # B2 calibration against Fig. 10 (NOT stated in the paper; see sim/README.md):
+  fold_pipelining: true      # folds overlap (double-buffered weight / psum registers)
+  psum_drain_per_cycle: 4    # OS / OS-V psums leave one per column per cycle

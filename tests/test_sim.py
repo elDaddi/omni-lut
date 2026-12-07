@@ -139,3 +139,37 @@ def test_all_zero_table_gives_zero_energy():
         if isinstance(e.values[k], (int, float)) and not isinstance(e.values[k], bool):
             e.values[k] = 0.0
     assert run(cfg(), e).total.energy_j == 0.0
+
+
+# --- B2 calibration (Fig. 10) ------------------------------------------------
+
+def test_fold_pipelining_never_slower():
+    for op in [_op(8192, 4096, 4096), _op(1, 4096, 4096), _op(256, 128, 256)]:
+        for fn in (array.ws, array.os_, array.osv):
+            slow = fn(op, HardwareConfig(fold_pipelining=False)).cycles
+            fast = fn(op, HardwareConfig(fold_pipelining=True)).cycles
+            assert fast <= slow
+
+
+def test_slower_psum_drain_only_hurts_output_stationary():
+    op = _op(4096, 4096, 4096)
+    fast, slow = HardwareConfig(psum_drain_per_cycle=128), HardwareConfig(psum_drain_per_cycle=4)
+    assert array.ws(op, slow).cycles == array.ws(op, fast).cycles
+    assert array.os_(op, slow).cycles > array.os_(op, fast).cycles
+
+
+def test_calibrated_config_is_close_to_fig10():
+    """configs/sim/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
+    from sim.simulate import throughput_tops
+    import yaml
+    with open(os.path.join(ROOT, "configs", "sim", "omni_opt6.7b.yaml")) as f:
+        hw_cal = yaml.safe_load(f)["hardware"]
+    tput = {}
+    for df in ("ws", "os", "osv"):
+        c = cfg(workload={"input_tokens": 4096, "output_tokens": 512},
+                hardware={**hw_cal, "prefill_dataflow": df, "decode_dataflow": df})
+        r = run(c)
+        tput[df] = (throughput_tops(r.prefill, c.hardware), throughput_tops(r.decode, c.hardware))
+    assert tput["ws"][0] / tput["os"][0] == pytest.approx(1.30, rel=0.15)
+    assert tput["osv"][1] / tput["os"][1] == pytest.approx(1.49, rel=0.15)
+    assert tput["osv"][1] / tput["ws"][1] == pytest.approx(1.68, rel=0.15)

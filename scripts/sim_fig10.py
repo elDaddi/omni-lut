@@ -8,12 +8,18 @@ Runs the whole model with each dataflow forced for both phases and prints
 throughput twice: compute-only (array cycles) and roofline (max of
 compute and DRAM time per op, as in Sec. V-C).
 
-    python scripts/sim_fig10.py
+Hardware settings come from --config (default: the calibrated
+configs/sim/omni_opt6.7b.yaml); model and token counts are Fig. 10's.
+
+    python scripts/sim_fig10.py                    # calibrated settings
+    python scripts/sim_fig10.py --uncalibrated     # code defaults (SCALE-Sim style folds)
     python scripts/sim_fig10.py --model llama2-7b --osv-attention-mapping per_row_heads
 """
 import argparse
 import os
 import sys
+
+import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,19 +34,26 @@ def main():
     ap.add_argument("--output-tokens", type=int, default=512)
     ap.add_argument("--k-bits", type=int, default=4)
     ap.add_argument("--v-bits", type=int, default=4)
-    ap.add_argument("--osv-attention-mapping", default="broadcast", choices=["broadcast", "per_row_heads"])
-    ap.add_argument("--energy", default="configs/sim/energy_pratyush.yaml")
+    ap.add_argument("--osv-attention-mapping", choices=["broadcast", "per_row_heads"])
+    ap.add_argument("--config", default="configs/sim/omni_opt6.7b.yaml",
+                    help="take the hardware: block and energy file from this config")
+    ap.add_argument("--uncalibrated", action="store_true", help="ignore the config's hardware: block")
     args = ap.parse_args()
+
+    with open(args.config) as f:
+        base = yaml.safe_load(f) or {}
+    hw_base = {} if args.uncalibrated else dict(base.get("hardware") or {})
+    if args.osv_attention_mapping:
+        hw_base["osv_attention_mapping"] = args.osv_attention_mapping
 
     res = {}
     for df in ["ws", "os", "osv"]:
         cfg = load_config({
             "model": args.model,
-            "energy": args.energy,
+            "energy": base.get("energy", "configs/sim/energy_pratyush.yaml"),
             "workload": {"input_tokens": args.input_tokens, "output_tokens": args.output_tokens},
             "quant": {"k_bits": args.k_bits, "v_bits": args.v_bits},
-            "hardware": {"prefill_dataflow": df, "decode_dataflow": df,
-                         "osv_attention_mapping": args.osv_attention_mapping},
+            "hardware": {**hw_base, "prefill_dataflow": df, "decode_dataflow": df},
         })
         r = run(cfg)
         hw = cfg.hardware
@@ -51,8 +64,8 @@ def main():
             "decode_roofline": throughput_tops(r.decode, hw),
         }
 
-    print(f"{args.model}, {args.input_tokens} in / {args.output_tokens} out, KV{args.k_bits}/{args.v_bits}, "
-          f"OS-V attention mapping: {args.osv_attention_mapping}")
+    print(f"{args.model}, {args.input_tokens} in / {args.output_tokens} out, KV{args.k_bits}/{args.v_bits}")
+    print(f"hardware overrides: {hw_base or 'none (code defaults)'}")
     print(f"{'dataflow':<10}{'prefill TOPS':>14}{'(roofline)':>12}{'decode TOPS':>14}{'(roofline)':>12}")
     for df, v in res.items():
         print(f"{df.upper():<10}{v['prefill_compute']:>14.3f}{v['prefill_roofline']:>12.3f}"

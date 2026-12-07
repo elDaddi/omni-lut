@@ -29,8 +29,12 @@ class HardwareConfig:
     bqu_width: int = 128             # one head vector per pass, no extra cycles (Sec. IV-B)
     causal: bool = True              # decoder-only LLMs: prefill attention skips tiles above the diagonal
     # --- ASSUMPTIONS (not in the paper) --------------------------------
-    ws_preload_overlap: bool = False  # WS: is the next fold's weight load hidden behind the current fold? (SCALE-Sim does not overlap)
-    osv_drain_cycles: int = 32        # OS-V: cycles to read the 32 local psums out of each PE at the end of a fold
+    fold_pipelining: bool = False     # Do consecutive folds overlap (double-buffered weight registers in WS,
+                                      # double-buffered psum registers in OS/OS-V)? False = SCALE-Sim style,
+                                      # every fold pays its own load/fill/drain. B2 calibration: True.
+    psum_drain_per_cycle: int = 128   # OS / OS-V: psums read out of the array per cycle at the end of a fold
+                                      # (one 4096-output tile -> 4096/128 = 32 cycles). B2 calibration: 4,
+                                      # i.e. one value per column per cycle.
     osv_attention_mapping: str = "broadcast"  # OS-V for attention ops whose N (= head_dim for A x V) is far below
                                               # the 4096-wide output tile. "broadcast": paper text, one LUT
                                               # broadcast, other LGUs gated. "per_row_heads": each row runs a

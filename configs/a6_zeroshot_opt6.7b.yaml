@@ -1,0 +1,24 @@
+# Same rows on OPT-6.7B, the model the paper reports zero-shot for.
+# Needs a GPU with >= 16 GB (FP16 weights are 13.4 GB), e.g. a lab GPU or a
+# cloud L4/A100; it does not fit the 8 GB laptop GPU.
+# Paper Table II/III, OPT-6.7B (PIQA / WinoGrande / HellaSwag):
+#   FP16        76.50 / 65.35 / 67.18
+#   KV4-BCQ     76.28 / 64.96 / 66.35     KV4-BCUQ    76.71 / 64.56 / 66.87
+#   KV3-BCQ     76.33 / 64.09 / 64.64     KV3-BCUQ    76.12 / 64.64 / 66.09
+#   W4KV4-BCQ   76.39 / 63.62 / 65.07     W4KV4-BCUQ  76.06 / 65.04 / 65.97
+models:
+  - facebook/opt-6.7b
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/a6_zeroshot_opt6.7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {w_bits: 4, mode: none}
+  - {w_bits: 4, k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {w_bits: 4, k_bits: 4, v_bits: 4, k_quant: bcuq}

@@ -150,6 +150,8 @@ def main():
     p.add_argument("--calib-nsamples", type=int, default=None)
     p.add_argument("--calib-tokens-per-sample", type=int, default=None)
     p.add_argument("--calib-seed", type=int, default=None)
+    p.add_argument("--calib-seqlen", type=int, default=None,
+                   help="calibration window length (default: --seqlen)")
     p.add_argument("--calib-data-file", default=None, help="local wiki.train.raw")
     p.add_argument("--calib-cache", default="results/calib_cache",
                    help="dir to cache calibration keys ('' to disable)")
@@ -177,7 +179,9 @@ def main():
                               fp_first_tokens=a.fp_first_tokens)]
         models, seqlen, out = [a.model], a.seqlen, a.out
     calib = CalibConfig(**y.get("calib", {}))
-    if "seqlen" not in y.get("calib", {}):
+    if a.calib_seqlen:
+        calib.seqlen = a.calib_seqlen
+    elif "seqlen" not in y.get("calib", {}):
         calib.seqlen = seqlen      # calibration windows as long as eval chunks
     for k in ("nsamples", "tokens_per_sample", "seed"):
         v = getattr(a, f"calib_{k}")

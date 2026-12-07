@@ -39,13 +39,14 @@ def stats(tiny_opt):
 
 
 def test_bcuq_values_match_uniform_ppl(tiny_opt, ids):
-    """A2 check: K uniform + V BC-UQ (and K BC-UQ dyn) == A1 uniform."""
+    """A2 check: K uniform + V BC-UQ (and K BC-UQ dyn) == A1 uniform, exactly."""
     for b in (2, 3, 4):
         with KVHook(tiny_opt, KVQuantConfig("uniform", b, b)):
             u, _ = perplexity(tiny_opt, ids, seqlen=128)
-        with KVHook(tiny_opt, KVQuantConfig("omni", b, b, k_quant="bcuq_dyn", v_quant="bcuq")):
-            o, _ = perplexity(tiny_opt, ids, seqlen=128)
-        assert math.isclose(u, o, rel_tol=1e-4), (b, u, o)
+        for kq in ("uniform", "bcuq_dyn"):
+            with KVHook(tiny_opt, KVQuantConfig("omni", b, b, k_quant=kq, v_quant="bcuq")):
+                o, _ = perplexity(tiny_opt, ids, seqlen=128)
+            assert u == o, (b, kq, u, o)
 
 
 def test_calibration_stats(stats):

@@ -5,7 +5,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 import torch
 
-from omnilut.quant.bcuq import bcuq_codes, bcuq_encode, fake_quant_bcuq, pow2_basis
+from omnilut.quant.bcuq import (bcuq_codes, bcuq_encode, fake_quant_bcuq,
+                                fake_quant_bcuq_bitplane, pow2_basis)
 from omnilut.quant.binary_coding import decode, greedy_encode, optimal_encode, sign_table
 from omnilut.quant.uniform import fake_quant_asym, quant_asym_codes
 
@@ -29,23 +30,40 @@ def test_levels_match_uniform_grid(bits):
 
 @pytest.mark.parametrize("bits", [2, 3, 4, 8])
 @pytest.mark.parametrize("dim,group", [(-1, None), (-1, 64), (1, None), (1, 32)])
-def test_codes_equal_uniform(bits, dim, group):
+@pytest.mark.parametrize("dist", ["randn", "outlier", "student"])
+def test_bit_exact_with_uniform(bits, dim, group, dist):
+    """Same codes and bit-identical output as the A1 uniform quantizer."""
+    g = torch.Generator().manual_seed(0)
+    x = torch.randn(2, 256, 256, generator=g)
+    if dist == "outlier":
+        x = x * torch.where(torch.arange(256) % 37 == 0, 60.0, 1.0)
+    elif dist == "student":
+        torch.manual_seed(0)
+        x = torch.distributions.StudentT(2.0).sample((2, 256, 256))
+    cu, *_ = quant_asym_codes(x, bits, dim, group)
+    assert torch.equal(cu.long(), bcuq_codes(x, bits, dim, group))
+    yu, yb = fake_quant_asym(x, bits, dim, group), fake_quant_bcuq(x, bits, dim, group)
+    assert torch.equal(yu, yb)
+    assert yu.stride() == yb.stride()   # layout changes matmul rounding downstream
+
+
+def test_ties_round_half_to_even():
+    """Exact half-way inputs follow torch.round (half to even), like A1."""
+    bits = 3
+    # range [0, 7] -> delta 1; values k + 0.5 are exact ties.
+    x = torch.tensor([[0.0, 7.0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]])
+    assert torch.equal(fake_quant_bcuq(x, bits), fake_quant_asym(x, bits))
+    assert fake_quant_bcuq(x, bits)[0, 2:].tolist() == [0, 2, 2, 4, 4, 6, 6]
+
+
+@pytest.mark.parametrize("bits", [2, 3, 4])
+def test_bitplane_form_matches(bits):
+    """zp + sum s_i alpha_i (LUT datapath) equals x_min + code*delta up to float rounding."""
     torch.manual_seed(0)
-    x = torch.randn(2, 128, 256) * torch.linspace(0.1, 5, 256)
-    cu, scale, zero, _ = quant_asym_codes(x, bits, dim, group)
-    cb = bcuq_codes(x, bits, dim, group)
-    diff = cu.long() != cb
-    # Any mismatch must be a float tie exactly half-way between two levels.
-    if diff.any():
-        xg = (x.movedim(dim, -1))
-        frac = ((xg.reshape(cu.shape) - zero) / scale)[diff]
-        assert ((frac - frac.floor() - 0.5).abs() < 1e-3).all()
-    assert diff.float().mean() < 1e-4
-    # Same codes -> same value, up to float rounding of the two formulas.
-    y_u = fake_quant_asym(x, bits, dim, group)
-    y_b = fake_quant_bcuq(x, bits, dim, group)
-    close = (y_u - y_b).abs() <= 1e-6 * x.abs().max()
-    assert close.float().mean() >= 1 - diff.float().mean()
+    x = torch.randn(1, 128, 256) * 3
+    y1 = fake_quant_bcuq(x, bits)
+    y2 = fake_quant_bcuq_bitplane(x, bits)
+    assert torch.allclose(y1, y2, atol=1e-5)
 
 
 def test_exact_on_grid_points():
@@ -73,7 +91,7 @@ def test_greedy_equals_optimal_for_pow2(bits):
 
 def test_signs_are_pm1_and_shapes():
     x = torch.randn(1, 16, 64)
-    s, zp, a, _ = bcuq_encode(x, 3, dim=-1, group_size=32)
+    s, zp, a, *_ = bcuq_encode(x, 3, dim=-1, group_size=32)
     assert s.shape == (1, 16, 2, 32, 3)
     assert set(s.unique().tolist()) <= {-1.0, 1.0}
 

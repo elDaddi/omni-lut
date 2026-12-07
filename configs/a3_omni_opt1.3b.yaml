@@ -1,0 +1,14 @@
+# Paper Table II rows on OPT-1.3B (~35 min per row on CPU; ~2.5 h total plus
+# ~15 min calibration). Paper: KV4-BCQ 14.74, KV4-BCUQ 14.81,
+# KV3-BCQ 15.22, KV3-BCUQ 15.45 (FP16 14.64). AS-Bit 25% as in the paper.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/a3_omni_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}

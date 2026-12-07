@@ -6,6 +6,10 @@ Examples
   python scripts/ppl.py --model facebook/opt-125m --kv identity
   python scripts/ppl.py --model facebook/opt-125m --kv uniform --k-bits 4 --v-bits 4
   python scripts/ppl.py --config configs/a1_naive_uniform.yaml   # full sweep
+  # Omni-LUT: BCQ keys (offline calibration on WikiText-2 train), BC-UQ values
+  python scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
+      --v-quant bcuq --k-bits 3 --v-bits 3 --as-bit-frac 0.25
+  python scripts/ppl.py --config configs/a3_omni_opt125m.yaml
 """
 from __future__ import annotations
 
@@ -21,6 +25,8 @@ import torch  # noqa: E402
 
 from eval.perplexity import load_wikitext2_test, perplexity, tokenize_corpus  # noqa: E402
 from omnilut.patch_attention import KVHook, KVQuantConfig  # noqa: E402
+from omnilut.calib.collect import CalibConfig, CalibStats, collect_calibration  # noqa: E402
+from omnilut.calib.keys import build_key_quantizers, save_key_quantizers  # noqa: E402
 
 
 def load_model(name: str, dtype: str, device: str):
@@ -35,8 +41,32 @@ def load_model(name: str, dtype: str, device: str):
     return model, tok
 
 
+def _slug(model_name):
+    return model_name.replace("/", "__")
+
+
+def get_calib_stats(model, tok, model_name, calib_cfg, device, cache_dir):
+    """Collect (or load from cache) the calibration keys and query energy."""
+    path = None
+    if cache_dir:
+        c = calib_cfg
+        path = os.path.join(cache_dir, f"{_slug(model_name)}_n{c.nsamples}_L{c.seqlen}"
+                                       f"_t{c.tokens_per_sample}_s{c.seed}.pt")
+        if os.path.exists(path):
+            print(f"calibration: loading {path}", flush=True)
+            return CalibStats.load(path)
+    print(f"calibration: {calib_cfg}", flush=True)
+    stats = collect_calibration(model, tok, calib_cfg, device)
+    if path:
+        os.makedirs(cache_dir, exist_ok=True)
+        stats.save(path)
+        print(f"calibration: saved {path}", flush=True)
+    return stats
+
+
 def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
-        max_chunks=None, data_file=None, out=None, log_every=0):
+        max_chunks=None, data_file=None, out=None, log_every=0,
+        calib_cfg=None, calib_cache=None, save_params_dir=None):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     # FP16 matmuls on CPU are slow and partly unsupported; use FP32 there.
     dtype = dtype or ("fp16" if device.startswith("cuda") else "fp32")
@@ -44,10 +74,25 @@ def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
     model, tok = load_model(model_name, dtype, device)
     ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
     print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
+    stats = None
+    if any(c.needs_calibration for c in kv_cfgs):
+        stats = get_calib_stats(model, tok, model_name, calib_cfg or CalibConfig(),
+                                device, calib_cache)
     rows = []
+    fit_cache = {}
     for cfg in kv_cfgs:
         t0 = time.time()
-        with KVHook(model, cfg) as h:
+        kqs, avg_k_bits = None, None
+        if cfg.needs_calibration:
+            kqs = build_key_quantizers(stats, cfg, fit_cache=fit_cache)
+            avg_k_bits = round(sum(q.avg_bits() for q in kqs.values()) / len(kqs), 4)
+            kqs = {n: q.to(device) for n, q in kqs.items()}
+            if save_params_dir:
+                os.makedirs(save_params_dir, exist_ok=True)
+                save_key_quantizers(kqs, os.path.join(
+                    save_params_dir, f"{_slug(model_name)}_{cfg.label()}.pt"),
+                    meta=dict(model=model_name, config=cfg.label(), calib=stats.config))
+        with KVHook(model, cfg, kqs) as h:
             ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every)
         row = dict(model=model_name, config=cfg.label(), mode=cfg.mode,
                    k_bits=cfg.k_bits, v_bits=cfg.v_bits,
@@ -55,6 +100,13 @@ def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
                    ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
                    device=device, hooked_blocks=h.n_blocks,
                    seconds=round(time.time() - t0, 1))
+        if cfg.mode == "omni":
+            row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant,
+                       k_encoder=cfg.k_encoder if cfg.needs_calibration else None,
+                       as_bit_frac=cfg.as_bit_frac, as_bit_score=cfg.as_bit_score,
+                       avg_k_bits=avg_k_bits,
+                       calib=dict(stats.config, n_key_tokens=next(iter(stats.keys.values())).shape[0])
+                       if cfg.needs_calibration else None)
         print(json.dumps(row), flush=True)
         rows.append(row)
         if out:
@@ -69,8 +121,9 @@ def cfgs_from_yaml(path):
     with open(path, encoding="utf-8") as f:
         y = yaml.safe_load(f)
     cfgs = []
+    defaults = y.get("defaults", {})
     for c in y["kv_configs"]:
-        cfgs.append(KVQuantConfig(**c))
+        cfgs.append(KVQuantConfig(**{**defaults, **c}))
     return y, cfgs
 
 
@@ -78,11 +131,26 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--config", help="YAML sweep file (overrides the per-run flags)")
     p.add_argument("--model", default="facebook/opt-125m")
-    p.add_argument("--kv", default="none", choices=["none", "identity", "uniform"])
+    p.add_argument("--kv", default="none", choices=["none", "identity", "uniform", "omni"])
     p.add_argument("--k-bits", type=int, default=16)
     p.add_argument("--v-bits", type=int, default=16)
     p.add_argument("--k-group-size", type=int, default=None)
     p.add_argument("--v-group-size", type=int, default=None)
+    p.add_argument("--k-quant", default="bcq", choices=["uniform", "bcuq_dyn", "bcuq", "bcq"])
+    p.add_argument("--v-quant", default="bcuq", choices=["uniform", "bcuq"])
+    p.add_argument("--k-encoder", default="greedy", choices=["greedy", "optimal"])
+    p.add_argument("--bcq-rounds", type=int, default=20)
+    p.add_argument("--as-bit-frac", type=float, default=0.0)
+    p.add_argument("--as-bit-high", type=int, default=None)
+    p.add_argument("--as-bit-score", default="attention", choices=["attention", "mse"])
+    p.add_argument("--calib-nsamples", type=int, default=None)
+    p.add_argument("--calib-tokens-per-sample", type=int, default=None)
+    p.add_argument("--calib-seed", type=int, default=None)
+    p.add_argument("--calib-data-file", default=None, help="local wiki.train.raw")
+    p.add_argument("--calib-cache", default="results/calib_cache",
+                   help="dir to cache calibration keys ('' to disable)")
+    p.add_argument("--save-params", default=None,
+                   help="dir to save calibrated key parameters (zp, alpha, bits)")
     p.add_argument("--seqlen", type=int, default=2048)
     p.add_argument("--dtype", choices=["fp16", "bf16", "fp32"], default=None)
     p.add_argument("--device", default=None)
@@ -92,16 +160,27 @@ def main():
     p.add_argument("--log-every", type=int, default=0)
     a = p.parse_args()
 
+    y = {}
     if a.config:
         y, cfgs = cfgs_from_yaml(a.config)
         models = y.get("models", [a.model])
-        for m in models:
-            run(m, cfgs, y.get("seqlen", a.seqlen), a.dtype, a.device, a.max_chunks,
-                a.data_file, a.out or y.get("out"), a.log_every)
+        seqlen, out = y.get("seqlen", a.seqlen), a.out or y.get("out")
     else:
-        cfg = KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size)
-        run(a.model, [cfg], a.seqlen, a.dtype, a.device, a.max_chunks,
-            a.data_file, a.out, a.log_every)
+        cfgs = [KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
+                              k_quant=a.k_quant, v_quant=a.v_quant, k_encoder=a.k_encoder,
+                              bcq_rounds=a.bcq_rounds, as_bit_frac=a.as_bit_frac,
+                              as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score)]
+        models, seqlen, out = [a.model], a.seqlen, a.out
+    calib = CalibConfig(**y.get("calib", {}))
+    for k in ("nsamples", "tokens_per_sample", "seed"):
+        v = getattr(a, f"calib_{k}")
+        if v is not None:
+            setattr(calib, k, v)
+    if a.calib_data_file:
+        calib.data_file = a.calib_data_file
+    for m in models:
+        run(m, cfgs, seqlen, a.dtype, a.device, a.max_chunks, a.data_file, out,
+            a.log_every, calib, a.calib_cache or None, a.save_params)
 
 
 if __name__ == "__main__":

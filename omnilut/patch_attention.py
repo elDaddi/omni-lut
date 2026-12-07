@@ -14,6 +14,16 @@ Granularity (KIVI-style, the naive A1 baseline):
 Note: per-channel key stats over the whole 2048-token sequence use future
 tokens, which a real streaming cache cannot. It is the usual simplification
 for prefill-only perplexity, and k_group_size bounds it.
+
+Omni-LUT (mode "omni", steps A2-A4) picks each path separately:
+  k_quant  "uniform"   A1 dynamic per-channel min/max (baseline)
+           "bcuq_dyn"  the same grid in binary-coded form (A2 equality check)
+           "bcuq"      per-channel BC-UQ, range calibrated offline (paper KV-BCUQ)
+           "bcq"       per-channel BCQ, Algorithm 1 offline (paper KV-BCQ)
+  v_quant  "uniform"   A1 per-token min/max
+           "bcuq"      online per-token BC-UQ (TSE + greedy BEA)
+The calibrated key paths need per-layer parameters: pass key_quantizers
+(layer name -> callable) to KVHook; omnilut.calib.keys builds them.
 """
 from __future__ import annotations
 
@@ -23,31 +33,77 @@ from typing import Callable
 import torch
 import torch.nn as nn
 
+from omnilut.quant.bcuq import fake_quant_bcuq
 from omnilut.quant.uniform import fake_quant_asym
+
+CALIBRATED_K = ("bcuq", "bcq")
 
 
 @dataclass
 class KVQuantConfig:
-    mode: str = "none"            # "none" | "identity" | "uniform"
+    mode: str = "none"            # "none" | "identity" | "uniform" | "omni"
     k_bits: int = 16
     v_bits: int = 16
     k_group_size: int | None = None   # tokens per group for per-channel keys
     v_group_size: int | None = None   # channels per group for per-token values
+    # --- Omni-LUT (mode "omni") ---
+    k_quant: str = "bcq"          # "uniform" | "bcuq_dyn" | "bcuq" | "bcq"
+    v_quant: str = "bcuq"         # "uniform" | "bcuq"
+    k_encoder: str = "greedy"     # calibrated keys: "greedy" (BEA) | "optimal"
+    bcq_rounds: int = 20          # Algorithm 1 iteration cap
+    as_bit_frac: float = 0.0      # A4 AS-Bit: fraction of key channels at high bits
+    as_bit_high: int | None = None    # high bit width (default k_bits + 1)
+    as_bit_score: str = "attention"   # "attention" (E[Q^2]-weighted) | "mse"
+
+    def __post_init__(self):
+        if self.mode == "uniform":
+            self.k_quant = self.v_quant = "uniform"
+
+    @property
+    def needs_calibration(self) -> bool:
+        return self.mode == "omni" and self.k_quant in CALIBRATED_K
 
     def label(self) -> str:
         if self.mode in ("none", "identity"):
             return self.mode
-        return f"K{self.k_bits}V{self.v_bits}"
+        s = f"K{self.k_bits}V{self.v_bits}"
+        if self.mode == "uniform":
+            if self.k_group_size:
+                s += f"-kg{self.k_group_size}"
+            if self.v_group_size:
+                s += f"-vg{self.v_group_size}"
+            return s
+        s += f"-k{self.k_quant}"
+        if self.k_quant in CALIBRATED_K:
+            s += f"-{self.k_encoder}"
+        if self.as_bit_frac:
+            s += f"-as{round(self.as_bit_frac * 100)}"
+            if self.as_bit_high and self.as_bit_high != self.k_bits + 1:
+                s += f"h{self.as_bit_high}"
+            if self.as_bit_score != "attention":
+                s += f"{self.as_bit_score}"
+        s += f"-v{self.v_quant}"
+        if self.v_group_size:
+            s += f"g{self.v_group_size}"
+        return s
 
 
 def _key_quantizer(cfg: KVQuantConfig) -> Callable[[torch.Tensor], torch.Tensor]:
     # x: (B, T, C). Per channel = stats over tokens = dim 1.
-    return lambda x: fake_quant_asym(x, cfg.k_bits, dim=1, group_size=cfg.k_group_size)
+    if cfg.k_quant == "uniform":
+        return lambda x: fake_quant_asym(x, cfg.k_bits, dim=1, group_size=cfg.k_group_size)
+    if cfg.k_quant == "bcuq_dyn":
+        return lambda x: fake_quant_bcuq(x, cfg.k_bits, dim=1, group_size=cfg.k_group_size)
+    raise ValueError(f"k_quant {cfg.k_quant!r} needs per-layer calibrated quantizers")
 
 
 def _value_quantizer(cfg: KVQuantConfig) -> Callable[[torch.Tensor], torch.Tensor]:
     # x: (B, T, C). Per token = stats over channels = dim -1.
-    return lambda x: fake_quant_asym(x, cfg.v_bits, dim=-1, group_size=cfg.v_group_size)
+    if cfg.v_quant == "uniform":
+        return lambda x: fake_quant_asym(x, cfg.v_bits, dim=-1, group_size=cfg.v_group_size)
+    if cfg.v_quant == "bcuq":
+        return lambda x: fake_quant_bcuq(x, cfg.v_bits, dim=-1, group_size=cfg.v_group_size)
+    raise ValueError(f"unknown v_quant {cfg.v_quant!r}")
 
 
 def find_kv_projections(model: nn.Module):
@@ -66,9 +122,11 @@ def find_kv_projections(model: nn.Module):
 class KVHook:
     """Context manager that installs K/V forward hooks on a model."""
 
-    def __init__(self, model: nn.Module, cfg: KVQuantConfig):
+    def __init__(self, model: nn.Module, cfg: KVQuantConfig,
+                 key_quantizers: dict | None = None):
         self.model = model
         self.cfg = cfg
+        self.key_quantizers = key_quantizers
         self.handles = []
         self.n_blocks = 0
 
@@ -82,12 +140,19 @@ class KVHook:
             return self
         if self.cfg.mode == "identity":
             kq = vq = (lambda x: x)
-        elif self.cfg.mode == "uniform":
-            kq, vq = _key_quantizer(self.cfg), _value_quantizer(self.cfg)
+        elif self.cfg.mode in ("uniform", "omni"):
+            vq = _value_quantizer(self.cfg)
+            if self.cfg.needs_calibration:
+                if self.key_quantizers is None:
+                    raise ValueError(f"k_quant {self.cfg.k_quant!r} needs key_quantizers")
+                kq = None
+            else:
+                kq = _key_quantizer(self.cfg)
         else:
             raise ValueError(f"unknown mode {self.cfg.mode!r}")
-        for _, k, v in find_kv_projections(self.model):
-            self.handles.append(k.register_forward_hook(self._wrap(kq)))
+        for name, k, v in find_kv_projections(self.model):
+            kq_layer = kq if kq is not None else self.key_quantizers[name]
+            self.handles.append(k.register_forward_hook(self._wrap(kq_layer)))
             self.handles.append(v.register_forward_hook(self._wrap(vq)))
             self.n_blocks += 1
         if self.n_blocks == 0:

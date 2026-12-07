@@ -1,0 +1,37 @@
+# Steps A3 + A4 on OPT-125m (~4 min per row on CPU, plus a one-off calibration).
+# Keys: per-channel, calibrated offline on WikiText-2 train (paper Sec. V-A).
+#   bcuq = calibrated min/max, power-of-two basis (paper "KV-BCUQ")
+#   bcq  = Algorithm 1 (paper "KV-BCQ"); encoder greedy = the BEA, optimal = nearest level
+# Values: online per-token BC-UQ. v_group_size 64 = one head vector per scale,
+# as the BQU quantizes one head vector at a time; rows without it use the
+# whole token, which matches the A1 baseline.
+# AS-Bit: as_bit_frac 0.25 -> 25% of key channels at k_bits+1 (paper: KV4 keys
+# average 4.25 bits); as_bit_score mse = ablation without E[Q^2].
+models:
+  - facebook/opt-125m
+seqlen: 2048
+out: results/a3_omni_opt125m.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq}
+kv_configs:
+  # --- A3: fixed bit width, keys BC-UQ vs BCQ (greedy / optimal encoder) ---
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq, k_encoder: optimal}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, k_encoder: optimal}
+  - {k_bits: 2, v_bits: 2, k_quant: bcuq}
+  - {k_bits: 2, v_bits: 2, k_quant: bcq}
+  - {k_bits: 2, v_bits: 2, k_quant: bcq, k_encoder: optimal}
+  # --- A4: AS-Bit, 25% of key channels at +1 bit ---
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq, as_bit_frac: 0.25}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq, as_bit_frac: 0.25}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, as_bit_frac: 0.25}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, as_bit_frac: 0.25}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, as_bit_frac: 0.25, as_bit_score: mse}
+  - {k_bits: 2, v_bits: 2, k_quant: bcq, as_bit_frac: 0.25}
+  # --- per-head value scales (paper BQU granularity) + matching uniform baseline ---
+  - {mode: uniform, k_bits: 3, v_bits: 3, v_group_size: 64}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, as_bit_frac: 0.25, v_group_size: 64}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq, as_bit_frac: 0.25, v_group_size: 64}

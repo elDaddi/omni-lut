@@ -1,0 +1,14 @@
+# Step A2 correctness check (quick, OPT-125m only, ~4 min per row on CPU).
+# BC-UQ is uniform quantization written as ±1 bit-planes, so these rows must
+# reproduce the A1 uniform rows: K3V3 = 32.8389, K2V2 = 222.5967 on OPT-125m.
+# (Same grid and same codes; tiny float differences at exact ties at most.)
+models:
+  - facebook/opt-125m
+seqlen: 2048
+out: results/a2_bcuq_check.jsonl
+kv_configs:
+  # values BC-UQ (online, per token), keys A1 uniform
+  - {mode: omni, k_bits: 3, v_bits: 3, k_quant: uniform, v_quant: bcuq}
+  # both paths in binary-coded form (keys dynamic per channel, like A1)
+  - {mode: omni, k_bits: 3, v_bits: 3, k_quant: bcuq_dyn, v_quant: bcuq}
+  - {mode: omni, k_bits: 2, v_bits: 2, k_quant: bcuq_dyn, v_quant: bcuq}

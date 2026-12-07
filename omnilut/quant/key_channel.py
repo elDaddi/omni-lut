@@ -1,0 +1,169 @@
+"""Per-channel, offline-calibrated Key quantizer (the BQU Key path).
+
+Each channel c has a zero point zp[c] and up to b_max scaling factors
+alpha[c, :], largest first. A channel that uses fewer bits (AS-Bit) has its
+trailing alphas set to zero, which adds nothing whatever sign is chosen, so a
+single (C, b_max) table serves mixed bit widths.
+
+At runtime only the bit-planes are computed, online, against the stored
+parameters: greedily (the BEA) or by nearest level (switch `encoder`).
+Inputs outside the calibrated range saturate at the extreme level.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import torch
+
+from .bcq import bcq_fit
+from .bcuq import bcuq_params
+from .binary_coding import decode, greedy_encode, optimal_encode
+
+
+@dataclass
+class ChannelBCQuant:
+    zp: torch.Tensor        # (C,)
+    alpha: torch.Tensor     # (C, b_max), non-negative, largest first
+    bits: torch.Tensor      # (C,) int, bits actually used per channel
+    encoder: str = "greedy"  # "greedy" (BEA) | "optimal" (nearest level)
+    method: str = ""        # "bcuq" | "bcq", informational
+
+    @property
+    def channels(self) -> int:
+        return self.zp.numel()
+
+    def avg_bits(self) -> float:
+        return self.bits.float().mean().item()
+
+    def to(self, device):
+        return ChannelBCQuant(self.zp.to(device), self.alpha.to(device),
+                              self.bits.to(device), self.encoder, self.method)
+
+    def encode(self, x: torch.Tensor) -> torch.Tensor:
+        """x: (..., C) -> signs (..., C, b_max)."""
+        x = x.float()
+        zp, alpha = self.zp.to(x.device), self.alpha.to(x.device)
+        if self.encoder == "greedy":
+            return greedy_encode(x, zp, alpha)
+        if self.encoder == "optimal":
+            shape = x.shape
+            xr = x.reshape(-1, shape[-1]).T                   # (C, N)
+            s = optimal_encode(xr, zp, alpha)                 # (C, N, b)
+            return s.permute(1, 0, 2).reshape(*shape, -1)
+        raise ValueError(f"unknown encoder {self.encoder!r}")
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        signs = self.encode(x)
+        y = decode(signs, self.zp.to(x.device), self.alpha.to(x.device))
+        return y.to(x.dtype)
+
+    def state_dict(self):
+        return dict(zp=self.zp.cpu(), alpha=self.alpha.cpu(), bits=self.bits.cpu(),
+                    encoder=self.encoder, method=self.method)
+
+    @classmethod
+    def from_state_dict(cls, d):
+        return cls(d["zp"], d["alpha"], d["bits"], d.get("encoder", "greedy"),
+                   d.get("method", ""))
+
+
+def _pad(alpha: torch.Tensor, b_max: int) -> torch.Tensor:
+    if alpha.shape[-1] == b_max:
+        return alpha
+    pad = torch.zeros(*alpha.shape[:-1], b_max - alpha.shape[-1], dtype=alpha.dtype,
+                      device=alpha.device)
+    return torch.cat([alpha, pad], -1)
+
+
+def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int = 20):
+    """Calibrate (zp, alpha) for every channel at one bit width.
+
+    k_cal: (N, C) calibration keys (tokens x channels).
+    method "bcuq": per-channel min/max over the calibration tokens, power-of-two
+                   basis (paper Eq. 2).
+    method "bcq":  Algorithm 1.
+    Returns (zp (C,), alpha (C, bits)).
+    """
+    k = k_cal.float()
+    if method == "bcuq":
+        zp, alpha = bcuq_params(k.amin(0), k.amax(0), bits)
+        return zp, alpha
+    if method == "bcq":
+        fit = bcq_fit(k.T.contiguous(), bits, rounds)
+        return fit["zp"], fit["alpha"]
+    raise ValueError(f"unknown key method {method!r}")
+
+
+def channel_mse(k_cal: torch.Tensor, zp: torch.Tensor, alpha: torch.Tensor,
+                encoder: str, chunk: int = 4096) -> torch.Tensor:
+    """Per-channel MSE of quantize-dequantize on k_cal (N, C) -> (C,)."""
+    q = ChannelBCQuant(zp, alpha, torch.full_like(zp, alpha.shape[-1], dtype=torch.long),
+                       encoder)
+    tot = torch.zeros(k_cal.shape[1])
+    for i in range(0, k_cal.shape[0], chunk):
+        x = k_cal[i:i + chunk].float()
+        tot += (q(x) - x).pow(2).sum(0).cpu()
+    return tot / k_cal.shape[0]
+
+
+def as_bit_allocate(q_energy: torch.Tensor, mse_low: torch.Tensor, mse_high: torch.Tensor,
+                    frac: float) -> torch.Tensor:
+    """AS-Bit (paper Sec. III-C, Eq. 3-5).
+
+    dJ_d = E[Q^2]_d * (MSE_b[d] - MSE_bh[d]); the top `frac` of channels by
+    dJ get the high bit width. Returns a bool mask (C,) of high-bit channels.
+    """
+    C = q_energy.numel()
+    n_high = int(round(frac * C))
+    mask = torch.zeros(C, dtype=torch.bool)
+    if n_high <= 0:
+        return mask
+    dj = q_energy.float() * (mse_low - mse_high)
+    mask[dj.topk(n_high).indices] = True
+    return mask
+
+
+def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
+                            encoder: str = "greedy", rounds: int = 20,
+                            as_bit_frac: float = 0.0, as_bit_high: int | None = None,
+                            q_energy: torch.Tensor | None = None,
+                            as_bit_score: str = "attention",
+                            fit_cache: dict | None = None,
+                            cache_key=None) -> ChannelBCQuant:
+    """Build one layer's Key quantizer from calibration keys k_cal (N, C).
+
+    With as_bit_frac > 0, channels chosen by AS-Bit use as_bit_high bits
+    (default bits + 1). as_bit_score "attention" is the paper's E[Q^2]-weighted
+    gain; "mse" ranks by Key MSE gain alone (the paper's ablation, Fig. 4a).
+    fit_cache (with a cache_key naming the layer) reuses fits across configs:
+    a K3 run with AS-Bit and a K4 run share the 4-bit fit.
+    """
+    def fit(b):
+        if fit_cache is None:
+            return fit_channel_params(k_cal, b, method, rounds)
+        key = (cache_key, method, b, rounds if method == "bcq" else None)
+        if key not in fit_cache:
+            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds)
+        return fit_cache[key]
+
+    zp, alpha = fit(bits)
+    C = zp.numel()
+    bit_vec = torch.full((C,), bits, dtype=torch.long)
+    if as_bit_frac > 0:
+        bh = as_bit_high or bits + 1
+        zp_h, alpha_h = fit(bh)
+        mse_l = channel_mse(k_cal, zp, alpha, encoder)
+        mse_h = channel_mse(k_cal, zp_h, alpha_h, encoder)
+        if as_bit_score == "attention":
+            if q_energy is None:
+                raise ValueError("AS-Bit needs the query energy E[Q^2]")
+            weight = q_energy
+        elif as_bit_score == "mse":
+            weight = torch.ones(C)
+        else:
+            raise ValueError(f"unknown as_bit_score {as_bit_score!r}")
+        high = as_bit_allocate(weight, mse_l, mse_h, as_bit_frac)
+        alpha = torch.where(high[:, None], alpha_h, _pad(alpha, bh))
+        zp = torch.where(high, zp_h, zp)
+        bit_vec[high] = bh
+    return ChannelBCQuant(zp, alpha, bit_vec, encoder, method)

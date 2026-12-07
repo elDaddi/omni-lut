@@ -94,3 +94,25 @@ def test_labels():
     assert KVQuantConfig("uniform", 3, 3).label() == "K3V3"
     c = KVQuantConfig("omni", 3, 3, k_quant="bcq", as_bit_frac=0.25, v_group_size=64)
     assert c.label() == "K3V3-kbcq-greedy-as25-vbcuqg64"
+
+
+def test_fp_first_tokens(tiny_opt, ids):
+    """First n positions of K and V pass through exactly; the rest is quantized
+    without them in the statistics."""
+    from omnilut.quant.uniform import fake_quant_asym
+    attn = tiny_opt.model.decoder.layers[0].self_attn
+    seen = {}
+    h0 = attn.k_proj.register_forward_hook(lambda m, i, o: seen.__setitem__("raw", o.clone()))
+    with torch.no_grad():
+        tiny_opt(ids[:, :128])
+    h0.remove()
+    cfg = KVQuantConfig("uniform", 3, 3, fp_first_tokens=1)
+    assert cfg.label() == "K3V3-fp1"
+    with KVHook(tiny_opt, cfg):
+        h1 = attn.k_proj.register_forward_hook(lambda m, i, o: seen.__setitem__("q", o.clone()))
+        with torch.no_grad():
+            tiny_opt(ids[:, :128])
+        h1.remove()
+    raw = seen["raw"]
+    assert torch.equal(seen["q"][:, :1], raw[:, :1])
+    assert torch.equal(seen["q"][:, 1:], fake_quant_asym(raw[:, 1:], 3, dim=1))

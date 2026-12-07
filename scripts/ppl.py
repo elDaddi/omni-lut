@@ -99,6 +99,7 @@ def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
                    k_group_size=cfg.k_group_size, v_group_size=cfg.v_group_size,
                    ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
                    device=device, hooked_blocks=h.n_blocks,
+                   fp_first_tokens=cfg.fp_first_tokens,
                    seconds=round(time.time() - t0, 1))
         if cfg.mode == "omni":
             row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
@@ -144,6 +145,8 @@ def main():
     p.add_argument("--as-bit-frac", type=float, default=0.0)
     p.add_argument("--as-bit-high", type=int, default=None)
     p.add_argument("--as-bit-score", default="attention", choices=["attention", "mse"])
+    p.add_argument("--fp-first-tokens", type=int, default=0,
+                   help="keep the first n tokens' K/V in full precision (attention sink)")
     p.add_argument("--calib-nsamples", type=int, default=None)
     p.add_argument("--calib-tokens-per-sample", type=int, default=None)
     p.add_argument("--calib-seed", type=int, default=None)
@@ -170,9 +173,12 @@ def main():
         cfgs = [KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
                               k_quant=a.k_quant, v_quant=a.v_quant, k_encoder=a.k_encoder,
                               bcq_rounds=a.bcq_rounds, bcq_init=a.bcq_init, as_bit_frac=a.as_bit_frac,
-                              as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score)]
+                              as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score,
+                              fp_first_tokens=a.fp_first_tokens)]
         models, seqlen, out = [a.model], a.seqlen, a.out
     calib = CalibConfig(**y.get("calib", {}))
+    if "seqlen" not in y.get("calib", {}):
+        calib.seqlen = seqlen      # calibration windows as long as eval chunks
     for k in ("nsamples", "tokens_per_sample", "seed"):
         v = getattr(a, f"calib_{k}")
         if v is not None:

@@ -57,6 +57,10 @@ class KVQuantConfig:
     as_bit_frac: float = 0.0      # A4 AS-Bit: fraction of key channels at high bits
     as_bit_high: int | None = None    # high bit width (default k_bits + 1)
     as_bit_score: str = "attention"   # "attention" (E[Q^2]-weighted) | "mse"
+    # Keep the first n token positions of K and V in full precision (attention
+    # sink). They are also left out of the dynamic min/max statistics.
+    # Not in the paper; costs n FP16 K/V vectors per layer.
+    fp_first_tokens: int = 0
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -75,6 +79,8 @@ class KVQuantConfig:
                 s += f"-kg{self.k_group_size}"
             if self.v_group_size:
                 s += f"-vg{self.v_group_size}"
+            if self.fp_first_tokens:
+                s += f"-fp{self.fp_first_tokens}"
             return s
         s += f"-k{self.k_quant}"
         if self.k_quant in CALIBRATED_K:
@@ -90,6 +96,8 @@ class KVQuantConfig:
         s += f"-v{self.v_quant}"
         if self.v_group_size:
             s += f"g{self.v_group_size}"
+        if self.fp_first_tokens:
+            s += f"-fp{self.fp_first_tokens}"
         return s
 
 
@@ -136,8 +144,13 @@ class KVHook:
         self.n_blocks = 0
 
     def _wrap(self, fn):
+        n = self.cfg.fp_first_tokens
+
         def hook(_module, _inputs, output):
-            return fn(output)
+            if n <= 0 or output.shape[1] <= n:
+                return fn(output) if n <= 0 else output
+            # (B, T, C): keep tokens [0, n) exact, quantize the rest.
+            return torch.cat([output[:, :n], fn(output[:, n:])], dim=1)
         return hook
 
     def __enter__(self):

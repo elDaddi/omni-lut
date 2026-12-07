@@ -1,0 +1,21 @@
+# Attention-sink check on OPT-125m (~6 min per row, 7 rows, ~45 min).
+# diag_keys.py showed BCQ halves the average key/logit error but has 2.3x
+# uniform's error on position 0, the attention-sink token. fp_first_tokens: 1
+# keeps that token's K and V in full precision (not in the paper; one FP16
+# K/V vector per layer). Compare with the earlier rows without it:
+#   K3: uniform 32.84, bcuq 33.82, bcq 39.23, bcq+AS25 34.86
+#   K4: uniform 28.40, bcuq 28.51, bcq 30.93, bcq+AS25 29.99
+models:
+  - facebook/opt-125m
+seqlen: 2048
+out: results/a3_sink_opt125m.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, fp_first_tokens: 1}
+kv_configs:
+  - {mode: uniform, k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, as_bit_frac: 0.25}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq, as_bit_frac: 0.25}

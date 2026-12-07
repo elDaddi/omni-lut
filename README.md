@@ -6,13 +6,15 @@ Step A1: WikiText-2 perplexity + K/V hook (identity and naive uniform quant).
 Steps A2-A4: Omni-LUT KV quantization in binary-coding (±1 bit-plane) form:
 BC-UQ values (online, per token), BC-UQ or BCQ keys (per channel, calibrated
 offline on WikiText-2 train), and AS-Bit key bit allocation.
+Step A6: 4-bit BCQ weights (W4) and zero-shot accuracy (PIQA, WinoGrande,
+HellaSwag through lm-eval) on top of the KV quantization.
 
 ## Setup (Windows / Anaconda Prompt, or Linux)
     conda create -n omnilut python=3.11 -y
     conda activate omnilut
     # GPU (NVIDIA): pip install torch --index-url https://download.pytorch.org/whl/cu124
     pip install -r requirements.txt
-    python -m pytest -q tests          # 61 tests, no download needed
+    python -m pytest -q tests          # no download needed
 
 ## Runs
     # quick debug (4 chunks)
@@ -49,6 +51,28 @@ Config fields (YAML `kv_configs` entries, or CLI flags):
     v_group_size 64 = one scale per head vector
 On CPU the script uses FP32 (FP16 on CPU is slow/unsupported); on CUDA, FP16.
 
+## A6 runs (W4 weights, zero-shot)
+    pip install lm_eval==0.4.13       # zero-shot only (EleutherAI harness, MIT)
+    # quick check (~3 min on GPU): 100 examples per task, OPT-125m
+    python scripts/zeroshot.py --model facebook/opt-125m --limit 100
+    # paper Table III PPL rows on OPT-1.3b: W4 alone, W4+KV4/KV3 (~50 min GPU)
+    python scripts/ppl.py --config configs/a6_w4_opt1.3b.yaml --log-every 20
+    # zero-shot sweep on OPT-1.3b, KV only and W4+KV4 (~1 h GPU)
+    python scripts/zeroshot.py --config configs/a6_zeroshot_opt1.3b.yaml
+    # one W4 run from flags
+    python scripts/ppl.py --model facebook/opt-125m --w-bits 4 --w-group-size 128 \
+        --kv omni --k-quant bcuq --k-bits 4 --v-bits 4 --as-bit-frac 0.25
+
+Weight fields (YAML entries or CLI flags; any entry may mix them with KV fields):
+    w_bits        16 = FP16 weights (default), 4 = W4
+    w_quant       bcq (Algorithm 1 with offset, paper) | rtn (min/max uniform = BC-UQ)
+    w_group_size  input channels per (zp, alpha) set, default 128; null = whole row
+Only nn.Linear layers inside the decoder blocks are quantized (not the
+embeddings or LM head). The model is loaded once per weight config, and a W4
+model gets its own calibration cache file (its keys differ from FP16's).
+The paper reports zero-shot accuracy only for OPT-6.7B and LLaMA2-7B;
+configs/a6_zeroshot_opt6.7b.yaml has those rows but needs a >=16 GB GPU.
+
 ## Expected FP baselines (seqlen 2048)
     OPT-125m  ~27.65
     OPT-1.3b  ~14.62 (paper table: 14.64)
@@ -62,9 +86,12 @@ The identity row must equal the FP row exactly.
     omnilut/quant/key_channel.py per-channel calibrated key quantizer + AS-Bit
     omnilut/calib/collect.py     calibration pass: key samples + E[Q^2] per layer
     omnilut/calib/keys.py        build / save / load per-layer key quantizers
+    omnilut/quant/weights.py     A6: W4 BCQ / RTN weight fake quant (block linears)
     omnilut/patch_attention.py   forward hooks on k_proj / v_proj (OPT, Llama)
+    omnilut/runner.py            model loading, weight quant, calibration cache (shared)
     eval/perplexity.py           WikiText-2 loader + chunked PPL
-    scripts/ppl.py               CLI / YAML sweep driver
+    scripts/ppl.py               CLI / YAML sweep driver (WikiText-2 PPL)
+    scripts/zeroshot.py          CLI / YAML sweep driver (lm-eval zero-shot)
     configs/                     sweep configs
     tests/                       unit tests (tiny random OPT, no download)
 

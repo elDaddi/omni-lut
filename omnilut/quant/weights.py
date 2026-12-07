@@ -1,0 +1,138 @@
+"""A6: 4-bit weight quantization of the linear layers (fake quant, offline).
+
+Omni-LUT runs the linear layers (AW-GEMM) with BCQ weights, row-wise scaled
+(paper Sec. III, Fig. 7(b)), and evaluates W4 + KV4/KV3 in Table III. The
+paper only says "a BCQ-based weight quantization strategy"; it gives no group
+size or solver. Choices here (each one a config field):
+
+  w_quant       "bcq"  BCQ with offset, Algorithm 1 (the same solver as the
+                       keys: greedy init, alternating least squares / nearest
+                       level), fitted on the weights themselves, so no
+                       calibration data is needed.
+                "rtn"  asymmetric min/max uniform (round to nearest). In
+                       binary-coding form this is BC-UQ (A2 showed the two are
+                       identical), so it is also the "BC-UQ weights" ablation.
+  w_group_size  input channels that share one (zp, alpha) set per output row.
+                128 is the usual choice for LUT-GEMM-style BCQ weights;
+                None = one set per whole row (per-channel).
+
+Each weight row W[o, :] is cut into groups of w_group_size consecutive input
+channels; every group is one "row" for bcq_fit. Only nn.Linear layers inside
+the transformer blocks (".layers." in the name) are quantized: embeddings,
+the LM head and OPT's project_in/out stay FP16, as is usual for W4 results.
+
+The fit runs in float32 on the weight's device, a chunk of rows at a time
+(exact: a converged row is a fixed point of Algorithm 1, so chunking does not
+change the result), and writes the dequantized weight back in place.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import torch
+import torch.nn as nn
+
+from .bcq import bcq_fit
+from .binary_coding import decode, optimal_encode
+from .uniform import fake_quant_asym
+
+
+@dataclass
+class WeightQuantConfig:
+    w_bits: int = 16                  # 16 = weights left in FP16
+    w_quant: str = "bcq"              # "bcq" | "rtn"
+    w_group_size: int | None = 128    # None = per output channel (whole row)
+    w_bcq_rounds: int = 20
+
+    @property
+    def enabled(self) -> bool:
+        return self.w_bits < 16
+
+    def label(self) -> str:
+        if not self.enabled:
+            return "W16"
+        g = f"g{self.w_group_size}" if self.w_group_size else "gch"
+        return f"W{self.w_bits}-{self.w_quant}-{g}"
+
+
+WEIGHT_FIELDS = tuple(WeightQuantConfig.__dataclass_fields__)
+
+
+def split_config(d: dict):
+    """Split a YAML/CLI entry into (weight-config kwargs, the rest)."""
+    w = {k: v for k, v in d.items() if k in WEIGHT_FIELDS}
+    rest = {k: v for k, v in d.items() if k not in WEIGHT_FIELDS}
+    return w, rest
+
+
+def target_linears(model: nn.Module):
+    """(name, module) of every nn.Linear inside the transformer blocks."""
+    for name, mod in model.named_modules():
+        if isinstance(mod, nn.Linear) and ".layers." in f".{name}.":
+            yield name, mod
+
+
+def _rows(w: torch.Tensor, group_size: int | None) -> torch.Tensor:
+    out_f, in_f = w.shape
+    g = in_f if not group_size or group_size >= in_f else group_size
+    if in_f % g:
+        raise ValueError(f"in_features {in_f} not a multiple of group size {g}")
+    return w.reshape(out_f * (in_f // g), g)
+
+
+def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
+                      chunk_elems: int = 1 << 22) -> tuple[torch.Tensor, torch.Tensor]:
+    """BCQ (Algorithm 1, with offset) on every row of x (R, N), in chunks.
+
+    Returns (dequantized rows, per-row MSE)."""
+    out = torch.empty_like(x)
+    mse = torch.empty(x.shape[0], device=x.device)
+    step = max(1, chunk_elems // x.shape[1])
+    for s in range(0, x.shape[0], step):
+        xs = x[s:s + step]
+        fit = bcq_fit(xs, bits, rounds=rounds, init="greedy")
+        signs = optimal_encode(xs, fit["zp"], fit["alpha"])
+        out[s:s + step] = decode(signs, fit["zp"][:, None], fit["alpha"][:, None, :])
+        mse[s:s + step] = fit["mse"]
+    return out, mse
+
+
+@torch.no_grad()
+def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
+    """Fake-quantize one weight matrix (out, in); returns a new tensor."""
+    x = _rows(w.float(), cfg.w_group_size)
+    if cfg.w_quant == "rtn":
+        q = fake_quant_asym(x, cfg.w_bits, dim=-1)
+    elif cfg.w_quant == "bcq":
+        q, _ = bcq_quantize_rows(x, cfg.w_bits, cfg.w_bcq_rounds)
+    else:
+        raise ValueError(f"unknown w_quant {cfg.w_quant!r}")
+    return q.reshape(w.shape).to(w.dtype)
+
+
+@torch.no_grad()
+def quantize_model_weights(model: nn.Module, cfg: WeightQuantConfig,
+                           verbose: bool = True) -> dict:
+    """Quantize all target linears in place. Returns a small summary."""
+    if not cfg.enabled:
+        return dict(n_layers=0)
+    t0 = time.time()
+    n, err, tot = 0, 0.0, 0.0
+    for name, lin in target_linears(model):
+        w = lin.weight.data
+        q = quantize_weight(w, cfg)
+        err += (q.float() - w.float()).pow(2).sum().item()
+        tot += w.float().pow(2).sum().item()
+        lin.weight.data.copy_(q)
+        n += 1
+        if verbose and n % 24 == 0:
+            print(f"  weights: {n} layers quantized ({time.time() - t0:.0f}s)", flush=True)
+    if n == 0:
+        raise RuntimeError("no linear layers found to quantize")
+    summary = dict(n_layers=n, rel_mse=err / max(tot, 1e-30),
+                   seconds=round(time.time() - t0, 1))
+    if verbose:
+        print(f"weights: {cfg.label()} on {n} linears, relative MSE "
+              f"{summary['rel_mse']:.3e} ({summary['seconds']}s)", flush=True)
+    return summary

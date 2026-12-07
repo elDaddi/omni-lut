@@ -10,6 +10,9 @@ Examples
   python scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
       --v-quant bcuq --k-bits 3 --v-bits 3 --as-bit-frac 0.25
   python scripts/ppl.py --config configs/a3_omni_opt125m.yaml
+  # A6: 4-bit BCQ weights (group 128) + Omni-LUT KV4
+  python scripts/ppl.py --model facebook/opt-125m --w-bits 4 --kv omni --k-quant bcuq \
+      --k-bits 4 --v-bits 4 --as-bit-frac 0.25
 """
 from __future__ import annotations
 
@@ -25,95 +28,63 @@ import torch  # noqa: E402
 
 from eval.perplexity import load_wikitext2_test, perplexity, tokenize_corpus  # noqa: E402
 from omnilut.patch_attention import KVHook, KVQuantConfig  # noqa: E402
-from omnilut.calib.collect import CalibConfig, CalibStats, collect_calibration  # noqa: E402
-from omnilut.calib.keys import build_key_quantizers, save_key_quantizers  # noqa: E402
+from omnilut.calib.collect import CalibConfig  # noqa: E402
+from omnilut.quant.weights import WeightQuantConfig  # noqa: E402
+from omnilut.runner import (default_device_dtype, get_calib_stats, group_by_weights,  # noqa: E402
+                            key_quantizers_for, parse_entries, prepare_model)
 
 
-def load_model(name: str, dtype: str, device: str):
-    from transformers import AutoModelForCausalLM, AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(name)
-    torch_dtype = {"fp16": torch.float16, "bf16": torch.bfloat16, "fp32": torch.float32}[dtype]
-    try:
-        model = AutoModelForCausalLM.from_pretrained(name, dtype=torch_dtype)
-    except TypeError:  # transformers < 4.56 only knows torch_dtype
-        model = AutoModelForCausalLM.from_pretrained(name, torch_dtype=torch_dtype)
-    model.to(device).eval()
-    return model, tok
-
-
-def _slug(model_name):
-    return model_name.replace("/", "__")
-
-
-def get_calib_stats(model, tok, model_name, calib_cfg, device, cache_dir):
-    """Collect (or load from cache) the calibration keys and query energy."""
-    path = None
-    if cache_dir:
-        c = calib_cfg
-        path = os.path.join(cache_dir, f"{_slug(model_name)}_n{c.nsamples}_L{c.seqlen}"
-                                       f"_t{c.tokens_per_sample}_s{c.seed}.pt")
-        if os.path.exists(path):
-            print(f"calibration: loading {path}", flush=True)
-            return CalibStats.load(path)
-    print(f"calibration: {calib_cfg}", flush=True)
-    stats = collect_calibration(model, tok, calib_cfg, device)
-    if path:
-        os.makedirs(cache_dir, exist_ok=True)
-        stats.save(path)
-        print(f"calibration: saved {path}", flush=True)
-    return stats
-
-
-def run(model_name, kv_cfgs, seqlen=2048, dtype=None, device=None,
+def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
         max_chunks=None, data_file=None, out=None, log_every=0,
         calib_cfg=None, calib_cache=None, save_params_dir=None):
-    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    # FP16 matmuls on CPU are slow and partly unsupported; use FP32 there.
-    dtype = dtype or ("fp16" if device.startswith("cuda") else "fp32")
+    """pairs: list of (WeightQuantConfig, KVQuantConfig)."""
+    device, dtype = default_device_dtype(device, dtype)
     print(f"model={model_name} device={device} dtype={dtype} seqlen={seqlen}", flush=True)
-    model, tok = load_model(model_name, dtype, device)
-    ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
-    print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
-    stats = None
-    if any(c.needs_calibration for c in kv_cfgs):
-        stats = get_calib_stats(model, tok, model_name, calib_cfg or CalibConfig(),
-                                device, calib_cache)
     rows = []
-    fit_cache = {}
-    for cfg in kv_cfgs:
-        t0 = time.time()
-        kqs, avg_k_bits = None, None
-        if cfg.needs_calibration:
-            kqs = build_key_quantizers(stats, cfg, fit_cache=fit_cache)
-            avg_k_bits = round(sum(q.avg_bits() for q in kqs.values()) / len(kqs), 4)
-            kqs = {n: q.to(device) for n, q in kqs.items()}
-            if save_params_dir:
-                os.makedirs(save_params_dir, exist_ok=True)
-                save_key_quantizers(kqs, os.path.join(
-                    save_params_dir, f"{_slug(model_name)}_{cfg.label()}.pt"),
-                    meta=dict(model=model_name, config=cfg.label(), calib=stats.config))
-        with KVHook(model, cfg, kqs) as h:
-            ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every)
-        row = dict(model=model_name, config=cfg.label(), mode=cfg.mode,
-                   k_bits=cfg.k_bits, v_bits=cfg.v_bits,
-                   k_group_size=cfg.k_group_size, v_group_size=cfg.v_group_size,
-                   ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
-                   device=device, hooked_blocks=h.n_blocks,
-                   fp_first_tokens=cfg.fp_first_tokens,
-                   seconds=round(time.time() - t0, 1))
-        if cfg.mode == "omni":
-            row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
-                       k_encoder=cfg.k_encoder if cfg.needs_calibration else None,
-                       as_bit_frac=cfg.as_bit_frac, as_bit_score=cfg.as_bit_score,
-                       avg_k_bits=avg_k_bits,
-                       calib=dict(stats.config, n_key_tokens=next(iter(stats.keys.values())).shape[0])
-                       if cfg.needs_calibration else None)
-        print(json.dumps(row), flush=True)
-        rows.append(row)
-        if out:
-            os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
-            with open(out, "a", encoding="utf-8") as f:
-                f.write(json.dumps(row) + "\n")
+    ids = None
+    for wcfg, kv_cfgs in group_by_weights(pairs):
+        model, tok, wsum = prepare_model(model_name, wcfg, dtype, device)
+        if ids is None:
+            ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
+            print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
+        stats = None
+        if any(c.needs_calibration for c in kv_cfgs):
+            stats = get_calib_stats(model, tok, model_name, calib_cfg or CalibConfig(),
+                                    device, calib_cache, wcfg)
+        fit_cache = {}
+        for cfg in kv_cfgs:
+            t0 = time.time()
+            wtag = f"{wcfg.label()}_" if wcfg.enabled else ""
+            kqs, avg_k_bits = key_quantizers_for(cfg, stats, fit_cache, device,
+                                                 save_params_dir, model_name, wtag)
+            with KVHook(model, cfg, kqs) as h:
+                ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every)
+            row = dict(model=model_name, config=wtag + cfg.label(), mode=cfg.mode,
+                       k_bits=cfg.k_bits, v_bits=cfg.v_bits,
+                       k_group_size=cfg.k_group_size, v_group_size=cfg.v_group_size,
+                       ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
+                       device=device, hooked_blocks=h.n_blocks,
+                       fp_first_tokens=cfg.fp_first_tokens,
+                       seconds=round(time.time() - t0, 1))
+            if wcfg.enabled:
+                row.update(w_bits=wcfg.w_bits, w_quant=wcfg.w_quant,
+                           w_group_size=wcfg.w_group_size, w_rel_mse=wsum["rel_mse"])
+            if cfg.mode == "omni":
+                row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
+                           k_encoder=cfg.k_encoder if cfg.needs_calibration else None,
+                           as_bit_frac=cfg.as_bit_frac, as_bit_score=cfg.as_bit_score,
+                           avg_k_bits=avg_k_bits,
+                           calib=dict(stats.config, n_key_tokens=next(iter(stats.keys.values())).shape[0])
+                           if cfg.needs_calibration else None)
+            print(json.dumps(row), flush=True)
+            rows.append(row)
+            if out:
+                os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+                with open(out, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
+        del model
+        if device.startswith("cuda"):
+            torch.cuda.empty_cache()
     return rows
 
 
@@ -121,11 +92,7 @@ def cfgs_from_yaml(path):
     import yaml
     with open(path, encoding="utf-8") as f:
         y = yaml.safe_load(f)
-    cfgs = []
-    defaults = y.get("defaults", {})
-    for c in y["kv_configs"]:
-        cfgs.append(KVQuantConfig(**{**defaults, **c}))
-    return y, cfgs
+    return y, parse_entries(y["kv_configs"], y.get("defaults", {}))
 
 
 def main():
@@ -145,6 +112,10 @@ def main():
     p.add_argument("--as-bit-frac", type=float, default=0.0)
     p.add_argument("--as-bit-high", type=int, default=None)
     p.add_argument("--as-bit-score", default="attention", choices=["attention", "mse"])
+    p.add_argument("--w-bits", type=int, default=16, help="A6: weight bits (16 = FP16)")
+    p.add_argument("--w-quant", default="bcq", choices=["bcq", "rtn"])
+    p.add_argument("--w-group-size", type=int, default=128,
+                   help="input channels per weight group (0 = whole row)")
     p.add_argument("--fp-first-tokens", type=int, default=0,
                    help="keep the first n tokens' K/V in full precision (attention sink)")
     p.add_argument("--calib-nsamples", type=int, default=None)
@@ -172,11 +143,12 @@ def main():
         models = y.get("models", [a.model])
         seqlen, out = y.get("seqlen", a.seqlen), a.out or y.get("out")
     else:
-        cfgs = [KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
+        wcfg = WeightQuantConfig(a.w_bits, a.w_quant, a.w_group_size or None)
+        cfgs = [(wcfg, KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
                               k_quant=a.k_quant, v_quant=a.v_quant, k_encoder=a.k_encoder,
                               bcq_rounds=a.bcq_rounds, bcq_init=a.bcq_init, as_bit_frac=a.as_bit_frac,
                               as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score,
-                              fp_first_tokens=a.fp_first_tokens)]
+                              fp_first_tokens=a.fp_first_tokens))]
         models, seqlen, out = [a.model], a.seqlen, a.out
     calib = CalibConfig(**y.get("calib", {}))
     if a.calib_seqlen:

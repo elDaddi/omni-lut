@@ -33,8 +33,7 @@ from omnilut.patch_attention import find_kv_projections  # noqa: E402
 from omnilut.quant.key_channel import calibrate_key_quantizer  # noqa: E402
 from omnilut.quant.uniform import fake_quant_asym  # noqa: E402
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ppl import get_calib_stats, load_model  # noqa: E402
+from omnilut.runner import get_calib_stats, load_model  # noqa: E402
 
 
 @torch.no_grad()

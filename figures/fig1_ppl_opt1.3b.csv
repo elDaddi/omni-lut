@@ -1,0 +1,7 @@
+config,paper_ppl,ours_ppl,ours_minus_paper
+KV4 BC-UQ keys,14.81,14.84,0.03
+KV4 BCQ keys,14.74,16.53,1.79
+KV3 BC-UQ keys,15.45,15.43,-0.02
+KV3 BCQ keys,15.22,18.47,3.25
+W4KV4 BC-UQ keys,15.23,15.28,0.05
+W4KV4 BCQ keys,15.19,17.17,1.98

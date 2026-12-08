@@ -1,0 +1,1066 @@
+diff --git a/omnilut/lut/golden_model/__init__.py b/omnilut/lut/golden_model/__init__.py
+index d615a38..61860fa 100644
+--- a/omnilut/lut/golden_model/__init__.py
++++ b/omnilut/lut/golden_model/__init__.py
+@@ -1,7 +1,7 @@
+ """Bit-exact golden model of the Omni-LUT LUT datapath (step A5)."""
+ from .attention import pv_golden, pv_reference, qk_golden, qk_reference
+ from .bitplanes import BitPlaneMatrix, key_quantizer_head
+-from .golden import LutStats, lut_gemm, lut_gemm_scalar
++from .golden import LutStats, lut_gemm, lut_gemm_folded, lut_gemm_scalar
+ 
+ __all__ = ["BitPlaneMatrix", "LutStats", "key_quantizer_head", "lut_gemm",
+-           "lut_gemm_scalar", "pv_golden", "pv_reference", "qk_golden", "qk_reference"]
++           "lut_gemm_folded", "lut_gemm_scalar", "pv_golden", "pv_reference", "qk_golden", "qk_reference"]
+diff --git a/omnilut/lut/golden_model/golden.py b/omnilut/lut/golden_model/golden.py
+index 99f8187..3ddb50e 100644
+--- a/omnilut/lut/golden_model/golden.py
++++ b/omnilut/lut/golden_model/golden.py
+@@ -20,9 +20,12 @@ Order of operations (this is the contract the RTL must follow):
+     b_max planes (missing planes have alpha = 0 and add ±0).
+   * Steps run group by group (in order), and within a group plane 0 first.
+   * acc starts at +0 and every step does acc = acc + v in acc_dtype.
+-The RTL's real reduction order (tiling of K across PE rows, accumulator
+-merges) is not given in the paper; when it is fixed in Track C, change the
+-loop here to match and regenerate the vectors.
++This sequential order is what one RAC does on its own, i.e. the OS-V
++(decode) dataflow of the array. The WS (prefill) dataflow splits the step
++list into folds of `rows` steps (one step per PE row); inside a fold the
++partial sum runs down the column starting from +0, and the output
++accumulator adds the folds in order: see lut_gemm_folded. Neither order is
++given in the paper; both are what the Track C RTL (rtl/array) does.
+ """
+ from __future__ import annotations
+ 
+@@ -131,3 +134,32 @@ def lut_gemm_scalar(a: torch.Tensor, W: BitPlaneMatrix, num: Numerics = HW,
+                     acc = acc + v.to(A)
+             out[m, n] = acc
+     return out
++
++
++def lut_gemm_folded(a: torch.Tensor, W: BitPlaneMatrix, rows: int, num: Numerics = HW,
++                    pack_as_bit: bool = True) -> torch.Tensor:
++    """Golden LUT GEMM in the reduction order of the WS dataflow (rtl/array):
++
++        steps = the same step list as lut_gemm (packed, skipped steps omitted)
++        for each fold of `rows` consecutive steps:
++            psum = +0; psum = psum + v for each step of the fold (acc_dtype)
++            total = total + psum                       (total starts at +0)
++
++    Equal to lut_gemm when the whole step list fits in one fold."""
++    a, W, _ = prepare(a, W, pack_as_bit)
++    M, Kp = a.shape
++    N, b = W.shape[1], W.b_max
++    steps = [(g, i) for g in range(Kp // GROUP) for i in range(b)
++             if int(W.bits[g * GROUP:(g + 1) * GROUP].max()) > i]
++    total = torch.zeros(M, N, dtype=num.acc_dtype)
++    for f in range(0, len(steps), rows):
++        psum = torch.zeros(M, N, dtype=num.acc_dtype)
++        for g, i in steps[f:f + rows]:
++            r = slice(g * GROUP, (g + 1) * GROUP)
++            alpha = W.alpha[r, i].expand(M, GROUP)
++            zp = W.zp[r].expand(M, GROUP) if i == 0 else None
++            e, z = generate_lut(a[:, r], alpha, zp, num)
++            v = lut_read(e, pattern_bits(W.signs[r, :, i].T), z, num)
++            psum = rac_accumulate(psum, v, num)
++        total = rac_accumulate(total, psum, num)
++    return total
+diff --git a/rtl/README.md b/rtl/README.md
+index 1f038ef..ed45343 100644
+--- a/rtl/README.md
++++ b/rtl/README.md
+@@ -1,4 +1,4 @@
+-# Track C RTL: LUT datapath (C1)
++# Track C RTL: LUT datapath (C1) and the 32×4 array (C2)
+ 
+ Verilog for the part of Omni-LUT that does the multiplications: the **LGU**
+ (LUT Generation Unit, paper Sec. IV-C, Fig. 8) and the **PE with RAC units**
+@@ -16,9 +16,51 @@ number formats).
+ | `lut/lgu.v` | LGU, two-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: `p, m, P, Q` then the 8 half-LUT entries: 6 adders + 6 subtractors, as in the paper; plus `z = (t0+t1)+(t2+t3)` on plane 0. |
+ | `lut/rac.v` | One RAC: reads the half-LUT with its 4 sign bits (sign flip for the other half), adds `z` on plane 0 (FP16), converts to FP32 and accumulates. Base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
+ | `lut/pe.v` | One PE: a LUT register shared by `NRAC` RACs (default 32, which gives the 4096 lookups/cycle of the 32×4 array), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` for passing on to the next PE. |
++| `array/lut_array.v` | C2: the ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row and the output accumulator. WS and OS-V datapaths, see below. |
++| `array/lut_core.v` | C2: buffers (activations, α, zp, step list, binary weights) + the dataflow controller (FSM) + `lut_array`. Start it, wait for `done`, read results from the accumulator. |
++| `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds the WS folds; stores the OS-V tiles. |
++| `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
+ | `tb/tb_fp.v` | Checks each FP unit on ~240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
+ | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each half-LUT and each `z`. |
+ | `tb/tb_pe_row.v` | One array row: LGU + 4 PEs × 32 RACs. Checks every partial sum after every step in OS-V mode (and the final outputs), then again in WS mode with `psum_in` taken from the golden partial sums. |
++| `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`), checks every output, prints the cycle count. Array size by parameters (`-Ptb_core.ROWS=4` ...). |
++
++## The array (C2)
++
++Paper Sec. IV-D, Fig. 9 and the Track B simulator (`sim/array.py`) describe
++the mapping; the RTL follows it.
++
++**WS (prefill).** Each PE row holds one LUT step (a 4-element group at one
++bit-plane): its binary weights are loaded into the PEs' weight registers by
++shifting them down the columns (ROWS cycles). Row r's LGU builds the LUT of
++(token, the row's step); the LUT moves one PE to the right per cycle and the
++partial sums one PE down per cycle; token m enters row r in cycle m + r, so
++its partial sum meets its next LUT. Row 0 starts from +0. With more steps
++than rows the step list is cut into folds of ROWS steps; the accumulator
++adds the folds (FP32). A row with no step in the last fold passes the
++partial sum on. Column tiles of 128 outputs are run one after the other.
++
++**OS-V (decode).** Only LGU 0 works; its LUT is broadcast to all 128 PEs.
++Row r takes its weights from its own Weight FIFO; every RAC accumulates in
++place over the whole step list. Then the partial sums are drained down the
++columns into the accumulator (ROWS cycles). One pass covers
++32 × 4 × 32 = 4096 outputs.
++
++**Reduction order.** OS-V adds the steps in order, exactly like the A5
++golden model (`out.hex`). WS adds them in folds, which rounds differently:
++the golden model has `lut_gemm_folded` for it, and the vectors carry
++`out_ws_r32.hex` (32-row array) and `out_ws_r4.hex` (small test array).
++
++Choices the paper does not fix (all easy to change):
++* no fold overlap (weights of the next fold load after the current fold);
++  the simulator's `fold_pipelining` option models the overlapped version;
++* OS-V drain through the psum chain, 128 outputs per cycle (the simulator's
++  calibrated `psum_drain_per_cycle = 4` is much slower);
++* PEs that hold no output columns are gated (no LUT load).
++
++Cycle counts printed by `tb_core` (32×4 array): decode Q·Kᵀ with 64 keys and
++64 steps = 105 cycles (OS-V); prefill 8 tokens × 64 keys, 52 steps = 170
++cycles (WS).
+ 
+ Scripts: `scripts/gen_fp_vectors.py` (FP unit vectors, NumPy reference),
+ `scripts/export_test_vectors.py` (golden cases; now also writes `steps.txt`
+@@ -37,11 +79,13 @@ runs everything).
+ ## Run
+ 
+     conda activate omnilut
+-    python scripts/run_rtl_tests.py            # ~2 min, 16 checks
++    python scripts/run_rtl_tests.py            # unit + small (4x2x8) array checks
++    python scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
+     python scripts/run_rtl_tests.py --regen    # remake the vectors first
+ 
+ The first run makes the test vectors (`results/test_vectors/`, not in git).
+-Expected end: `16/16 checks passed`.
++Every line should say PASS. Icarus is slow on the full array (about 15 s of
++start-up per run, ~0.1 ms per RAC update), hence the small array by default.
+ 
+ ## Choices the paper leaves open (same as the golden model)
+ 
+@@ -54,9 +98,10 @@ Expected end: `16/16 checks passed`.
+ * RAC read + FP16 `z` add + FP32 add is one combinational path, registered
+   once. Fine for function; pipelining for 500 MHz is a C4/C5 (synthesis) question.
+ 
+-## Not in C1 (next stages)
++## Next stages
+ 
+-* C2–C3: the 32×4 array, LUT passing / OS-V broadcast, weight FIFOs,
+-  dataflow control (WS / OS-V), accumulator, BQU (TSE + BEA).
+-* C4–C5: synthesis. Yosys already reads and synthesizes `lgu` and `rac`
+-  (generic cells only; no timing or area numbers yet).
++* C3: BQU (TSE + BEA), the online K/V quantizer feeding the weight buffer.
++* C4–C5: synthesis. Yosys reads and elaborates everything (`lgu`, `rac` and
++  a small `lut_array` were synthesized to generic cells; no timing or area
++  numbers yet). The buffers in `lut_core` are plain register arrays and
++  become SRAM macros in synthesis.
+diff --git a/rtl/array/accumulator.v b/rtl/array/accumulator.v
+new file mode 100644
+index 0000000..0e7b730
+--- /dev/null
++++ b/rtl/array/accumulator.v
+@@ -0,0 +1,49 @@
++// Output accumulator below the PE array (paper Fig. 5 / Fig. 9).
++// One bank per array column, each word = the NRAC partial sums of that
++// column's PE (FP32). One write per bank per cycle:
++//   valid[c]:  bank_c[addr_c] <= (first ? +0 : bank_c[addr_c]) + din_c
++// with NRAC FP32 adders per bank. WS adds the folds of the reduction here;
++// OS-V stores the drained tiles (first = 1).
++// The address is base + a per-bank counter that counts the bank's writes
++// since cnt_rst: counting up (WS: token index) or down from rows-1
++// (OS-V drain: the bottom PE row sees the array rows in reverse order).
++`default_nettype none
++module accumulator #(
++    parameter C     = 4,
++    parameter NRAC  = 32,
++    parameter ROWS  = 32,
++    parameter DEPTH = 256,
++    parameter AW    = 16
++) (
++    input  wire                 clk,
++    input  wire                 cnt_rst,
++    input  wire                 count_down,
++    input  wire [AW-1:0]        base,
++    input  wire                 first,
++    input  wire [C-1:0]         valid,
++    input  wire [32*NRAC*C-1:0] din,
++    input  wire [AW-1:0]        rd_addr,
++    output wire [32*NRAC*C-1:0] rd_data
++);
++    genvar c, j;
++    generate
++        for (c = 0; c < C; c = c + 1) begin : g_bank
++            reg [32*NRAC-1:0] bank [0:DEPTH-1];
++            reg [AW-1:0]      cnt;
++            wire [AW-1:0]     addr = count_down ? base + (ROWS - 1) - cnt : base + cnt;
++            wire [32*NRAC-1:0] old = first ? {32*NRAC{1'b0}} : bank[addr];
++            wire [32*NRAC-1:0] sum;
++            for (j = 0; j < NRAC; j = j + 1) begin : g_add
++                fp_add #(.EW(8), .MW(23)) u_add (.a(old[32*j +: 32]), .b(din[32*(NRAC*c + j) +: 32]),
++                                                .y(sum[32*j +: 32]));
++            end
++            always @(posedge clk) begin
++                if (cnt_rst) cnt <= 0;
++                else if (valid[c]) cnt <= cnt + 1;
++                if (valid[c] && !cnt_rst) bank[addr] <= sum;
++            end
++            assign rd_data[32*NRAC*c +: 32*NRAC] = bank[rd_addr];
++        end
++    endgenerate
++endmodule
++`default_nettype wire
+diff --git a/rtl/array/fifo.v b/rtl/array/fifo.v
+new file mode 100644
+index 0000000..784db9b
+--- /dev/null
++++ b/rtl/array/fifo.v
+@@ -0,0 +1,41 @@
++// Small synchronous FIFO with show-ahead output (dout = oldest entry).
++// Used as the per-row Weight FIFO of the OS-V dataflow (paper Sec. IV-D).
++// Push when full or pop when empty is a usage error: flagged in simulation.
++`default_nettype none
++module fifo #(
++    parameter W     = 512,
++    parameter DEPTH = 8           // power of two
++) (
++    input  wire         clk,
++    input  wire         rst,
++    input  wire         push,
++    input  wire [W-1:0] din,
++    input  wire         pop,
++    output wire [W-1:0] dout,
++    output wire         empty,
++    output wire         full
++);
++    localparam AW = $clog2(DEPTH);
++    reg [W-1:0]  mem [0:DEPTH-1];
++    reg [AW:0]   wp, rp;
++    assign empty = (wp == rp);
++    assign full  = (wp[AW] != rp[AW]) && (wp[AW-1:0] == rp[AW-1:0]);
++    assign dout  = mem[rp[AW-1:0]];
++    always @(posedge clk) begin
++        if (rst) begin
++            wp <= 0;
++            rp <= 0;
++        end else begin
++            if (push) begin
++                mem[wp[AW-1:0]] <= din;
++                wp <= wp + 1;
++            end
++            if (pop) rp <= rp + 1;
++`ifndef SYNTHESIS
++            if (push && full && !pop) $display("ERROR fifo %m: push when full");
++            if (pop && empty)         $display("ERROR fifo %m: pop when empty");
++`endif
++        end
++    end
++endmodule
++`default_nettype wire
+diff --git a/rtl/array/lut_array.v b/rtl/array/lut_array.v
+new file mode 100644
+index 0000000..ea16a3f
+--- /dev/null
++++ b/rtl/array/lut_array.v
+@@ -0,0 +1,146 @@
++// The ROWS x COLS LUT-based PE array with its LGUs, row Weight FIFOs and
++// output accumulator (paper Sec. IV-D, Fig. 9; 32 x 4 PEs x 32 RACs).
++//
++// Row r has LGU r on its left and PEs (r, 0..COLS-1). PE (r, c) RAC j owns
++// output lane c*NRAC + j of the array's tile.
++//
++// WS (mode_ws = 1, prefill). Every row holds one reduction step (a 4-element
++// group at one bit-plane): its binary weights sit in the PEs' weight
++// registers, loaded by shifting down the columns (w_load, w_top enters row 0).
++// LGU r builds the LUT of (token, its step) and the LUT moves one PE to the
++// right per cycle; partial sums move one PE down per cycle; tokens enter row
++// r one cycle after row r-1, so a token's partial sum meets its next LUT.
++// Row 0 starts from +0. A row without a step (last fold) passes the partial
++// sum on (ws_pass). The bottom row's partial sums go to the accumulator,
++// which adds the folds of the reduction.
++//
++// OS-V (mode_ws = 0, decode). Only LGU 0 works; its LUT is broadcast to every
++// PE. Row r takes its binary weights from its own Weight FIFO (fifo_push /
++// fifo_din, one entry = the COLS*NRAC patterns of the row per step), popped
++// when the LUT arrives. Every RAC accumulates in place. After the last step,
++// drain shifts the partial sums down the columns (ROWS cycles) into the
++// accumulator.
++//
++// pe_en gates PEs that hold no output columns (no LUT load, no reads).
++// Timing: an LGU input in cycle t is in the PE (r, 0) LUT register in cycle
++// t+3 (LGU 2 stages + LUT register), RAC result visible in cycle t+4.
++`default_nettype none
++module lut_array #(
++    parameter ROWS  = 32,
++    parameter COLS  = 4,
++    parameter NRAC  = 32,
++    parameter ACC_DEPTH = 256,
++    parameter AW    = 16
++) (
++    input  wire                      clk,
++    input  wire                      rst,
++    input  wire                      mode_ws,
++    input  wire [ROWS*COLS-1:0]      pe_en,
++    // LGU inputs, one set per row (row r at [64r+63:64r] etc.)
++    input  wire [ROWS-1:0]           lgu_valid,
++    input  wire [ROWS-1:0]           lgu_first,
++    input  wire [64*ROWS-1:0]        lgu_a,
++    input  wire [64*ROWS-1:0]        lgu_alpha,
++    input  wire [64*ROWS-1:0]        lgu_zp,
++    // WS weight load (shift down the columns)
++    input  wire                      w_load,
++    input  wire [4*NRAC*COLS-1:0]    w_top,
++    input  wire [ROWS-1:0]           ws_pass,
++    // OS-V row Weight FIFOs
++    input  wire                      fifo_push,
++    input  wire [4*NRAC*COLS*ROWS-1:0] fifo_din,
++    // partial sums
++    input  wire                      acc_clr,
++    input  wire                      drain,
++    // accumulator
++    input  wire                      acc_cnt_rst,
++    input  wire [AW-1:0]             acc_base,
++    input  wire                      acc_first,
++    input  wire [AW-1:0]             rd_addr,
++    output wire [32*NRAC*COLS-1:0]   rd_data
++);
++    localparam RW = 4 * NRAC * COLS;     // pattern bits per array row
++
++    // Per-PE / per-row nets are net arrays, not one wide bus, so a change in
++    // one PE does not wake up every reader of the bus in simulation.
++
++    // ---------------- LGUs ----------------
++    wire         l_valid [0:ROWS-1];
++    wire         l_first [0:ROWS-1];
++    wire [127:0] l_lut   [0:ROWS-1];
++    wire [15:0]  l_z     [0:ROWS-1];
++    genvar r, c;
++    generate
++        for (r = 0; r < ROWS; r = r + 1) begin : g_lgu
++            lgu u_lgu (.clk(clk), .rst(rst),
++                       .in_valid(lgu_valid[r]), .in_first(lgu_first[r]),
++                       .in_a(lgu_a[64*r +: 64]), .in_alpha(lgu_alpha[64*r +: 64]),
++                       .in_zp(lgu_zp[64*r +: 64]),
++                       .out_valid(l_valid[r]), .out_first(l_first[r]),
++                       .out_lut(l_lut[r]), .out_z(l_z[r]));
++        end
++    endgenerate
++
++    // ---------------- OS-V: Weight FIFOs, popped when the broadcast LUT lands ----------------
++    reg bc_valid;                         // = lut_valid_out of every OS-V PE
++    always @(posedge clk) bc_valid <= rst ? 1'b0 : (l_valid[0] & ~mode_ws);
++    wire [RW-1:0] fifo_dout [0:ROWS-1];
++    generate
++        for (r = 0; r < ROWS; r = r + 1) begin : g_fifo
++            fifo #(.W(RW), .DEPTH(8)) u_fifo (.clk(clk), .rst(rst),
++                .push(fifo_push), .din(fifo_din[RW*r +: RW]),
++                .pop(bc_valid), .dout(fifo_dout[r]), .empty(), .full());
++        end
++    endgenerate
++
++    // ---------------- PE grid (PE index P = r*COLS + c) ----------------
++    wire [127:0]       p_lut   [0:ROWS*COLS-1];
++    wire [15:0]        p_z     [0:ROWS*COLS-1];
++    wire               p_first [0:ROWS*COLS-1];
++    wire               p_valid [0:ROWS*COLS-1];
++    wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
++    wire [32*NRAC-1:0] p_psum  [0:ROWS*COLS-1];
++    generate
++        for (r = 0; r < ROWS; r = r + 1) begin : g_row
++            for (c = 0; c < COLS; c = c + 1) begin : g_col
++                localparam integer P  = r * COLS + c;
++                localparam integer PL = (c == 0) ? P : P - 1;        // left neighbour
++                localparam integer PU = (r == 0) ? P : P - COLS;     // neighbour above
++                // LUT source: WS = left neighbour (LGU r for c = 0); OS-V = LGU 0 broadcast
++                wire         src_valid = !mode_ws ? l_valid[0] : (c == 0 ? l_valid[r] : p_valid[PL]);
++                wire [127:0] src_lut   = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
++                wire [15:0]  src_z     = !mode_ws ? l_z[0]     : (c == 0 ? l_z[r]     : p_z[PL]);
++                wire         src_first = !mode_ws ? l_first[0] : (c == 0 ? l_first[r] : p_first[PL]);
++                wire [4*NRAC-1:0]  w_src  = (r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
++                wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
++                pe #(.NRAC(NRAC)) u_pe (
++                    .clk(clk), .rst(rst), .mode_ws(mode_ws),
++                    .lut_load(src_valid & pe_en[P]), .lut_in(src_lut), .z_in(src_z),
++                    .first_in(src_first),
++                    .lut_out(p_lut[P]), .z_out(p_z[P]),
++                    .first_out(p_first[P]), .lut_valid_out(p_valid[P]),
++                    .w_load(w_load), .w_in(w_src), .w_out(p_w[P]),
++                    .w_stream(fifo_dout[r][4*NRAC*c +: 4*NRAC]),
++                    .rac_en(p_valid[P] | drain),
++                    .rac_pass(drain | (mode_ws & ws_pass[r])),
++                    .acc_clr(acc_clr),
++                    .psum_in(ps_src), .psum_out(p_psum[P]));
++            end
++        end
++    endgenerate
++
++    // ---------------- bottom row -> accumulator ----------------
++    reg  [COLS-1:0]          bot_v;      // bottom PE updated in the previous cycle (WS)
++    wire [32*NRAC*COLS-1:0]  bot_psum;
++    generate
++        for (c = 0; c < COLS; c = c + 1) begin : g_bot
++            always @(posedge clk) bot_v[c] <= rst ? 1'b0 : (mode_ws & p_valid[(ROWS-1)*COLS + c]);
++            assign bot_psum[32*NRAC*c +: 32*NRAC] = p_psum[(ROWS-1)*COLS + c];
++        end
++    endgenerate
++    accumulator #(.C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW)) u_acc (
++        .clk(clk), .cnt_rst(acc_cnt_rst), .count_down(~mode_ws), .base(acc_base),
++        .first(acc_first), .valid(mode_ws ? bot_v : {COLS{drain}}),
++        .din(bot_psum), .rd_addr(rd_addr), .rd_data(rd_data));
++endmodule
++`default_nettype wire
+diff --git a/rtl/array/lut_core.v b/rtl/array/lut_core.v
+new file mode 100644
+index 0000000..b037f3e
+--- /dev/null
++++ b/rtl/array/lut_core.v
+@@ -0,0 +1,212 @@
++// LUT GEMM core: buffers + dataflow controller + lut_array.
++//
++//   out[m, n] = sum_k a[m, k] W[k, n],   W as binary-coding bit-planes
++//
++// Buffers (filled by the host / testbench before start; same layout as the
++// golden-model test vectors, see scripts/export_test_vectors.py):
++//   act_mem   [m*Kp + k]      FP16 activations (padded, AS-Bit packed K)
++//   alpha_mem [k*B + i]       FP16 scaling factor of row k, bit-plane i
++//   zp_mem    [k]             FP16 zero point of row k
++//   step_mem  [s]             {group, plane} of LUT step s (skipped steps omitted)
++//   w_mem     [s*N + n]       4-bit sign pattern s0s1s2s3 of column n at step s
++// Results land in the accumulator (read port rd_addr / rd_data):
++//   WS:   word ct*M + m          holds out[m, ct*CN .. ct*CN + CN-1]
++//   OS-V: word (m*CTV + ct)*ROWS + r holds out[m, ct*ROWS*CN + r*CN .. +CN-1]
++//   with CN = COLS*NRAC lanes per word, CTV = ceil(N / (ROWS*CN)).
++//
++// mode_ws = 1, WS (prefill): for every column tile ct (CN outputs) and fold f
++// (ROWS steps): load the fold's weights (ROWS cycles), stream the M tokens
++// (M + ROWS - 1 cycles, row r one cycle behind row r-1), wait for the last
++// partial sums to reach the accumulator. Fold f = 0 stores, later folds add.
++// mode_ws = 0, OS-V (decode): for every token m and column tile ct
++// (ROWS*CN outputs): clear the partial sums, stream the NS steps through
++// LGU 0 (one per cycle) and the row FIFOs, wait, drain (ROWS cycles).
++//
++// Cycle counts (no fold overlap): WS  CTW*F*(2*ROWS + M + COLS + 7)
++//                                 OS-V M*CTV*(NS + ROWS + 5)
++`default_nettype none
++module lut_core #(
++    parameter ROWS = 32,
++    parameter COLS = 4,
++    parameter NRAC = 32,
++    parameter ACT_D   = 4096,
++    parameter ALPHA_D = 2048,
++    parameter K_D     = 512,
++    parameter STEP_D  = 512,
++    parameter W_D     = 1 << 19,
++    parameter ACC_DEPTH = 256,
++    parameter AW = 16
++) (
++    input  wire        clk,
++    input  wire        rst,
++    input  wire        start,
++    input  wire        mode_ws,
++    input  wire [15:0] M, Kp, N, B, NS,
++    output reg         busy,
++    output reg         done,
++    input  wire [AW-1:0]             rd_addr,
++    output wire [32*NRAC*COLS-1:0]   rd_data
++);
++    localparam CN = COLS * NRAC;
++
++    // ---------------- buffers ----------------
++    reg [15:0] act_mem   [0:ACT_D-1];
++    reg [15:0] alpha_mem [0:ALPHA_D-1];
++    reg [15:0] zp_mem    [0:K_D-1];
++    reg [15:0] step_g    [0:STEP_D-1];
++    reg [7:0]  step_i    [0:STEP_D-1];
++    reg [3:0]  w_mem     [0:W_D-1];
++
++    // ---------------- controller state ----------------
++    localparam S_IDLE = 0, S_WLOAD = 1, S_WSTREAM = 2, S_WWAIT = 3,
++               S_OCLR = 4, S_OSTREAM = 5, S_OWAIT = 6, S_ODRAIN = 7;
++    reg [2:0]  state;
++    reg        fsm_done, done_d;   // done = fsm_done + 2 cycles (control register + last write)
++    reg [15:0] k;          // cycle within a phase
++    reg [15:0] ct, f, m;   // column tile, fold, token
++    reg        mode;       // latched mode_ws
++
++    wire [15:0] CTW = (N + CN - 1) / CN;               // WS column tiles
++    wire [15:0] F   = (NS + ROWS - 1) / ROWS;          // WS folds
++    wire [15:0] CTV = (N + ROWS*CN - 1) / (ROWS*CN);   // OS-V column tiles
++
++    always @(posedge clk) begin
++        if (rst) begin
++            state <= S_IDLE; fsm_done <= 0;
++            k <= 0; ct <= 0; f <= 0; m <= 0; mode <= 0;
++        end else begin
++            fsm_done <= 0;
++            case (state)
++            S_IDLE: if (start) begin
++                mode <= mode_ws; k <= 0; ct <= 0; f <= 0; m <= 0;
++                state <= mode_ws ? S_WLOAD : S_OCLR;
++            end
++            // ---- WS ----
++            S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
++            S_WSTREAM: if (k == M + ROWS - 2) begin k <= 0; state <= S_WWAIT; end else k <= k + 1;
++            S_WWAIT:   if (k == COLS + 7) begin
++                k <= 0;
++                if (f + 1 < F) begin f <= f + 1; state <= S_WLOAD; end
++                else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
++                else begin fsm_done <= 1; state <= S_IDLE; end
++            end else k <= k + 1;
++            // ---- OS-V ----
++            S_OCLR:    begin k <= 0; state <= S_OSTREAM; end
++            S_OSTREAM: if (k == NS - 1) begin k <= 0; state <= S_OWAIT; end else k <= k + 1;
++            S_OWAIT:   if (k == 3) begin k <= 0; state <= S_ODRAIN; end else k <= k + 1;
++            S_ODRAIN:  if (k == ROWS - 1) begin
++                k <= 0;
++                if (ct + 1 < CTV) begin ct <= ct + 1; state <= S_OCLR; end
++                else if (m + 1 < M) begin ct <= 0; m <= m + 1; state <= S_OCLR; end
++                else begin fsm_done <= 1; state <= S_IDLE; end
++            end else k <= k + 1;
++            endcase
++        end
++    end
++
++    always @(posedge clk) begin
++        done_d <= rst ? 1'b0 : fsm_done;
++        done   <= rst ? 1'b0 : done_d;
++        if (rst || done_d) busy <= 0;
++        else if (state == S_IDLE && start) busy <= 1;
++    end
++
++    // ---------------- datapath control ----------------
++    // Registered: computed from the state in cycle t, seen by the array in
++    // t+1. Every control signal gets the same delay, so the relative timing
++    // above is unchanged. (Registered also keeps the simulator from making the
++    // logic sensitive to every word of the big buffers.)
++    reg  [ROWS*COLS-1:0]       pe_en;
++    reg  [ROWS-1:0]            lgu_valid, lgu_first, ws_pass;
++    reg  [64*ROWS-1:0]         lgu_a, lgu_alpha, lgu_zp;
++    reg                        w_load, fifo_push, acc_clr, drain, acc_cnt_rst, acc_first;
++    reg  [4*CN-1:0]            w_top;
++    reg  [4*CN*ROWS-1:0]       fifo_din;
++    reg  [AW-1:0]              acc_base;
++
++    integer r, c, j, q, s, g, i, tok, n;
++    always @(posedge clk) begin
++        pe_en <= 0; lgu_valid <= 0; lgu_first <= 0; ws_pass <= 0;
++        lgu_a <= 0; lgu_alpha <= 0; lgu_zp <= 0;
++        w_load <= 0; fifo_push <= 0; acc_clr <= 0; drain <= 0; acc_cnt_rst <= 0; acc_first <= 0;
++        w_top <= 0; fifo_din <= 0; acc_base <= 0;
++        if (mode) begin
++            // WS: columns of this tile that hold outputs; rows without a step pass
++            for (r = 0; r < ROWS; r = r + 1) begin
++                ws_pass[r] <= (f*ROWS + r >= NS);
++                for (c = 0; c < COLS; c = c + 1)
++                    pe_en[r*COLS + c] <= (ct*CN + c*NRAC < N);
++            end
++            acc_base <= ct * M;
++            acc_first <= (f == 0);
++        end else begin
++            for (r = 0; r < ROWS; r = r + 1)
++                for (c = 0; c < COLS; c = c + 1)
++                    pe_en[r*COLS + c] <= (ct*ROWS*CN + r*CN + c*NRAC < N);
++            acc_base <= (m*CTV + ct) * ROWS;
++            acc_first <= 1'b1;
++        end
++        case (state)
++        S_WLOAD: begin
++            // row r ends up with step f*ROWS + r: feed row ROWS-1's weights first
++            w_load <= 1;
++            acc_cnt_rst <= (k == 0);
++            s = f*ROWS + (ROWS - 1 - k);
++            for (q = 0; q < CN; q = q + 1) begin
++                n = ct*CN + q;
++                w_top[4*q +: 4] <= (s < NS && n < N) ? w_mem[s*N + n] : 4'd0;
++            end
++        end
++        S_WSTREAM: begin
++            for (r = 0; r < ROWS; r = r + 1) begin
++                tok = k - r;
++                s   = f*ROWS + r;
++                if (tok >= 0 && tok < M) begin
++                    lgu_valid[r] <= 1;
++                    if (s < NS) begin
++                        g = step_g[s]; i = step_i[s];
++                        lgu_first[r] <= (i == 0);
++                        for (j = 0; j < 4; j = j + 1) begin
++                            lgu_a[64*r + 16*j +: 16] <= act_mem[tok*Kp + 4*g + j];
++                            lgu_alpha[64*r + 16*j +: 16] <= alpha_mem[(4*g + j)*B + i];
++                            lgu_zp[64*r + 16*j +: 16] <= zp_mem[4*g + j];
++                        end
++                    end
++                end
++            end
++        end
++        S_OCLR: begin
++            acc_clr <= 1;
++            acc_cnt_rst <= 1;
++        end
++        S_OSTREAM: begin
++            g = step_g[k]; i = step_i[k];
++            lgu_valid[0] <= 1;
++            lgu_first[0] <= (i == 0);
++            for (j = 0; j < 4; j = j + 1) begin
++                lgu_a[16*j +: 16] <= act_mem[m*Kp + 4*g + j];
++                lgu_alpha[16*j +: 16] <= alpha_mem[(4*g + j)*B + i];
++                lgu_zp[16*j +: 16] <= zp_mem[4*g + j];
++            end
++            fifo_push <= 1;
++            for (q = 0; q < ROWS*CN; q = q + 1) begin
++                n = ct*ROWS*CN + q;
++                fifo_din[4*q +: 4] <= (n < N) ? w_mem[k*N + n] : 4'd0;
++            end
++        end
++        S_ODRAIN: drain <= 1;
++        default: ;
++        endcase
++    end
++
++    lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW)) u_array (
++        .clk(clk), .rst(rst), .mode_ws(mode), .pe_en(pe_en),
++        .lgu_valid(lgu_valid), .lgu_first(lgu_first),
++        .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp),
++        .w_load(w_load), .w_top(w_top), .ws_pass(ws_pass),
++        .fifo_push(fifo_push), .fifo_din(fifo_din),
++        .acc_clr(acc_clr), .drain(drain),
++        .acc_cnt_rst(acc_cnt_rst), .acc_base(acc_base), .acc_first(acc_first),
++        .rd_addr(rd_addr), .rd_data(rd_data));
++endmodule
++`default_nettype wire
+diff --git a/rtl/lut/pe.v b/rtl/lut/pe.v
+index db66be8..abb75ca 100644
+--- a/rtl/lut/pe.v
++++ b/rtl/lut/pe.v
+@@ -7,6 +7,9 @@
+ //   lut_load      latch {lut_in, z_in, first_in} into the LUT register
+ //                 (from the row's LGU, the previous PE, or the OS-V broadcast)
+ //   lut_out ...   the LUT register, passed on to the next PE of the row
++//   lut_valid_out 1 while the LUT register holds a LUT loaded in the cycle
++//                 before (the array uses it as rac_en and as the next PE's
++//                 lut_load)
+ //   w_load        WS: latch w_in into the local weight register
+ //   w_out         the weight register, passed on to the next PE (WS)
+ //   mode_ws       1 = WS: patterns from the weight register, each RAC adds
+@@ -14,6 +17,7 @@
+ //                 0 = OS-V: patterns from w_stream (the row's weight FIFO),
+ //                     each RAC accumulates in place
+ //   rac_en        do one read-and-accumulate with the current LUT register
++//   rac_pass      with rac_en: every RAC copies psum_in (no read), see rac.v
+ //   acc_clr       set all accumulators to +0
+ // Packing: column n uses pattern bits [4n+3:4n] and psum bits [32n+31:32n].
+ // Timing: lut_load in cycle t -> the LUT is usable by rac_en in cycle t+1
+@@ -36,11 +40,13 @@ module pe #(
+     output reg  [127:0]       lut_out,
+     output reg  [15:0]        z_out,
+     output reg                first_out,
++    output reg                lut_valid_out,
+     input  wire               w_load,
+     input  wire [4*NRAC-1:0]  w_in,
+     output reg  [4*NRAC-1:0]  w_out,
+     input  wire [4*NRAC-1:0]  w_stream,
+     input  wire               rac_en,
++    input  wire               rac_pass,
+     input  wire               acc_clr,
+     input  wire [32*NRAC-1:0] psum_in,
+     output wire [32*NRAC-1:0] psum_out
+@@ -50,8 +56,10 @@ module pe #(
+             lut_out   <= 128'd0;
+             z_out     <= 16'd0;
+             first_out <= 1'b0;
++            lut_valid_out <= 1'b0;
+             w_out     <= {4*NRAC{1'b0}};
+         end else begin
++            lut_valid_out <= lut_load;
+             if (lut_load) begin
+                 lut_out   <= lut_in;
+                 z_out     <= z_in;
+@@ -68,7 +76,7 @@ module pe #(
+     generate
+         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
+             rac u_rac (
+-                .clk(clk), .clr(rst | acc_clr), .en(rac_en), .mode_ws(mode_ws),
++                .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass), .mode_ws(mode_ws),
+                 .lut(lut_out), .z(z_out), .first(first_out),
+                 .pattern(pat[4*n +: 4]), .psum_in(psum_in[32*n +: 32]),
+                 .acc(psum_out[32*n +: 32]));
+diff --git a/rtl/lut/rac.v b/rtl/lut/rac.v
+index 61c0b18..0833727 100644
+--- a/rtl/lut/rac.v
++++ b/rtl/lut/rac.v
+@@ -8,12 +8,15 @@
+ //   first :  v = v + z             (FP16 add; zero-point term, plane 0 only)
+ // then one registered FP32 accumulate:
+ //   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
++//   en+pass: acc <= psum_in               (no read: WS row without a step,
++//                                          or OS-V drain down the psum chain)
+ //   clr:     acc <= +0
+ `default_nettype none
+ module rac (
+     input  wire         clk,
+     input  wire         clr,        // acc <= +0 (takes priority over en)
+     input  wire         en,         // do one read-and-accumulate
++    input  wire         pass,       // with en: acc <= psum_in
+     input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
+     input  wire [127:0] lut,        // half-LUT, entry k at [16k+15:16k]
+     input  wire [15:0]  z,
+@@ -36,7 +39,7 @@ module rac (
+ 
+     always @(posedge clk) begin
+         if (clr)     acc <= 32'd0;
+-        else if (en) acc <= sum;
++        else if (en) acc <= pass ? psum_in : sum;
+     end
+ endmodule
+ `default_nettype wire
+diff --git a/rtl/tb/tb_core.v b/rtl/tb/tb_core.v
+new file mode 100644
+index 0000000..409de33
+--- /dev/null
++++ b/rtl/tb/tb_core.v
+@@ -0,0 +1,96 @@
++// The whole LUT GEMM core (32x4 array, LGUs, FIFOs, accumulator, controller)
++// against the golden model, in one dataflow:
++//   vvp tb_core +dir=results/test_vectors/<case> +mode=ws     (prefill, WS)
++//   vvp tb_core +dir=results/test_vectors/<case> +mode=osv    (decode, OS-V)
++// WS results are compared with out_ws_r<ROWS>.hex (folded reduction order,
++// golden.lut_gemm_folded with rows = ROWS), OS-V results with out.hex
++// (sequential order, golden.lut_gemm). Prints the cycle count.
++`timescale 1ns/1ps
++`default_nettype none
++module tb_core;
++    parameter ROWS = 32, COLS = 4, NRAC = 32;
++    localparam CN = COLS * NRAC;
++    localparam MAXW = 1 << 20;
++
++    reg clk = 0, rst = 1, start = 0, mode_ws = 0;
++    always #5 clk = ~clk;
++    reg  [15:0] M, Kp, N, B, NS;
++    wire busy, done;
++    reg  [15:0] rd_addr = 0;
++    wire [32*CN-1:0] rd_data;
++    lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC)) dut (
++        .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
++        .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .busy(busy), .done(done),
++        .rd_addr(rd_addr), .rd_data(rd_data));
++
++    reg [31:0] out_m [0:MAXW-1];
++    reg [8*512-1:0] dir, f, mode_s;
++    integer fd, rc, s, sg, si, NG, m, n, ct, r, lane, word, errors, cycles, CTV;
++    reg [31:0] got;
++
++    initial begin
++        if (!$value$plusargs("dir=%s", dir)) begin $display("FAIL: give +dir=<case>"); $finish; end
++        if (!$value$plusargs("mode=%s", mode_s)) mode_s = "osv";
++        mode_ws = (mode_s == "ws");
++        $sformat(f, "%0s/dims.txt", dir);
++        fd = $fopen(f, "r");
++        if (fd == 0) begin $display("FAIL: cannot open %0s", f); $finish; end
++        rc = $fscanf(fd, "%d %d %d %d %d %d", M, Kp, N, B, NS, NG);
++        $fclose(fd);
++        $sformat(f, "%0s/steps.txt", dir);
++        fd = $fopen(f, "r");
++        for (s = 0; s < NS; s = s + 1) begin
++            rc = $fscanf(fd, "%d %d", sg, si);
++            dut.step_g[s] = sg;
++            dut.step_i[s] = si;
++        end
++        $fclose(fd);
++        $sformat(f, "%0s/a.hex", dir);     $readmemh(f, dut.act_mem, 0, M*Kp-1);
++        $sformat(f, "%0s/alpha.hex", dir); $readmemh(f, dut.alpha_mem, 0, Kp*B-1);
++        $sformat(f, "%0s/zp.hex", dir);    $readmemh(f, dut.zp_mem, 0, Kp-1);
++        $sformat(f, "%0s/signs.hex", dir); $readmemh(f, dut.w_mem, 0, NS*N-1);
++        if (mode_ws) $sformat(f, "%0s/out_ws_r%0d.hex", dir, ROWS);
++        else         $sformat(f, "%0s/out.hex", dir);
++        $readmemh(f, out_m, 0, M*N-1);
++
++        repeat (3) @(posedge clk);
++        rst <= 0;
++        @(posedge clk);
++        start <= 1;
++        @(posedge clk);
++        start <= 0;
++        cycles = 1;
++        while (!done) begin
++            @(posedge clk);
++            cycles = cycles + 1;
++        end
++
++        errors = 0;
++        CTV = (N + ROWS*CN - 1) / (ROWS*CN);
++        for (m = 0; m < M; m = m + 1)
++            for (n = 0; n < N; n = n + 1) begin
++                if (mode_ws) begin
++                    ct = n / CN;  lane = n % CN;
++                    word = ct*M + m;
++                end else begin
++                    ct = n / (ROWS*CN);  r = (n % (ROWS*CN)) / CN;  lane = n % CN;
++                    word = (m*CTV + ct)*ROWS + r;
++                end
++                rd_addr = word;
++                #1;
++                got = rd_data[32*lane +: 32];
++                if (got !== out_m[m*N + n]) begin
++                    errors = errors + 1;
++                    if (errors <= 10)
++                        $display("MISMATCH m=%0d n=%0d: got %h want %h", m, n, got, out_m[m*N + n]);
++                end
++            end
++        if (errors == 0)
++            $display("PASS core %0s %0s: M=%0d N=%0d steps=%0d, %0d outputs, %0d cycles",
++                     mode_ws ? "WS" : "OS-V", dir, M, N, NS, M*N, cycles);
++        else
++            $display("FAIL core %0s %0s: %0d of %0d outputs wrong", mode_ws ? "WS" : "OS-V", dir, errors, M*N);
++        $finish;
++    end
++endmodule
++`default_nettype wire
+diff --git a/rtl/tb/tb_pe_row.v b/rtl/tb/tb_pe_row.v
+index b4a05e9..81c92e6 100644
+--- a/rtl/tb/tb_pe_row.v
++++ b/rtl/tb/tb_pe_row.v
+@@ -44,10 +44,10 @@ module tb_pe_row;
+             pe #(.NRAC(NRAC)) u_pe (
+                 .clk(clk), .rst(rst), .mode_ws(mode_ws),
+                 .lut_load(l_valid), .lut_in(l_lut), .z_in(l_z), .first_in(l_first),
+-                .lut_out(), .z_out(), .first_out(),
++                .lut_out(), .z_out(), .first_out(), .lut_valid_out(),
+                 .w_load(d2), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
+                 .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
+-                .rac_en(d3), .acc_clr(acc_clr),
++                .rac_en(d3), .rac_pass(1'b0), .acc_clr(acc_clr),
+                 .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
+                 .psum_out(psum_out[32*NRAC*p +: 32*NRAC]));
+         end
+diff --git a/scripts/export_test_vectors.py b/scripts/export_test_vectors.py
+index 2ebbdf3..fcb6cca 100644
+--- a/scripts/export_test_vectors.py
++++ b/scripts/export_test_vectors.py
+@@ -17,6 +17,11 @@ Each case gets a folder results/test_vectors/<case>/ with:
+     z.hex         per (group, activation row m): zero-point term, lut format
+     acc.hex       per (step, m): the N partial sums after that step, acc format
+     out.hex       final outputs M x N, row-major, acc format (= last acc rows)
++    out_ws_r<R>.hex  final outputs in the WS (prefill) reduction order of an
++                  RTL array with R PE rows: folds of R steps + output
++                  accumulator (golden.lut_gemm_folded), for each R in
++                  --ws-rows (default 32 = the paper's array, 4 = the small
++                  array used for quick tests); out.hex is the OS-V order
+     steps.txt     one step per line: "group plane", in execution order
+     dims.txt      "M K_padded N b_max n_steps n_groups" (for the Verilog testbenches)
+     case.pt       the same tensors for Python
+@@ -37,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ 
+ import torch
+ 
+-from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm
++from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded
+ from omnilut.lut.golden_model.golden import prepare
+ from omnilut.lut.numerics import Numerics, dtype_name
+ from omnilut.quant.key_channel import calibrate_key_quantizer
+@@ -97,10 +102,22 @@ def make_cases(seed: int):
+         p = torch.softmax(torch.randn(M, T, generator=g) * 3, -1)
+         cases[name] = (p, BitPlaneMatrix.from_values_bcuq(v, bits),
+                        f"P·V, values per-token BC-UQ {bits}-bit")
++
++    # 7-8. AW-GEMM with W4 bit-planes, sized for the whole 32x4 array:
++    # decode fills all 4096 OS-V columns, prefill needs 2 WS column tiles and
++    # 4 folds of 32 steps.
++    for name, M, K, N in [("aw_w4_decode", 1, 128, 4096), ("aw_w4_prefill", 8, 128, 256)]:
++        s = torch.randint(0, 2, (K, N, 4), generator=g) * 2 - 1
++        # wide per-row scale range, so FP32 sums really round and the WS and
++        # OS-V reduction orders give different bits
++        row_scale = 2.0 ** torch.randint(-10, 6, (K, 1), generator=g)
++        alpha = torch.rand(K, 4, generator=g) * row_scale * 2.0 ** -torch.arange(4)
++        W = BitPlaneMatrix.from_pm1(s, alpha, torch.randn(K, generator=g) * 0.01)
++        cases[name] = (torch.randn(M, K, generator=g), W, "AW-GEMM, random W4 bit-planes")
+     return cases
+ 
+ 
+-def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
++def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(32, 4)):
+     d = os.path.join(out_dir, name)
+     os.makedirs(d, exist_ok=True)
+     L, A = num.lut_dtype, num.acc_dtype
+@@ -127,6 +144,9 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
+     write_lines(os.path.join(d, "z.hex"), zs)
+     write_lines(os.path.join(d, "acc.hex"), accs)
+     write_lines(os.path.join(d, "out.hex"), to_hex(out, A))
++    for R in ws_rows:
++        write_lines(os.path.join(d, f"out_ws_r{R}.hex"),
++                    to_hex(lut_gemm_folded(a, W, R, num, pack_as_bit=pack), A))
+     write_lines(os.path.join(d, "steps.txt"), [f"{t['group']} {t['plane']}" for t in st.trace])
+     n_groups = sum(t["z"] is not None for t in st.trace)
+     write_lines(os.path.join(d, "dims.txt"), [f"{M} {Kp} {N} {b} {len(st.trace)} {n_groups}"])
+@@ -134,7 +154,7 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
+     ref = a.double() @ W.dequant()
+     meta = dict(
+         case=name, description=desc, M=M, K=W.shape[0], K_padded=Kp, N=N, b_max=b,
+-        lut_format=dtype_name(L), acc_format=dtype_name(A), pack_as_bit=pack,
++        lut_format=dtype_name(L), acc_format=dtype_name(A), pack_as_bit=pack, ws_rows=list(ws_rows),
+         row_order=order.tolist(),
+         steps=[[t["group"], t["plane"]] for t in st.trace],
+         stats=dict(groups=st.groups, lut_steps=st.lut_steps, skipped_steps=st.skipped_steps,
+@@ -165,10 +185,12 @@ def main():
+     ap.add_argument("--acc", default="fp32", choices=["fp16", "fp32"])
+     ap.add_argument("--no-pack", action="store_true", help="do not pack AS-Bit rows")
+     ap.add_argument("--seed", type=int, default=0)
++    ap.add_argument("--ws-rows", type=int, nargs="+", default=[32, 4],
++                    help="PE row counts (= steps per WS fold) to write out_ws_r<R>.hex for")
+     args = ap.parse_args()
+     num = Numerics.make(args.lut, args.acc)
+     for name, (a, W, desc) in make_cases(args.seed).items():
+-        m = export_case(args.out, name, a, W, desc, num, not args.no_pack)
++        m = export_case(args.out, name, a, W, desc, num, not args.no_pack, args.ws_rows)
+         print(f"{name:28s} M={m['M']:2d} K={m['K']:3d} N={m['N']:3d} b={m['b_max']} "
+               f"steps={m['stats']['lut_steps']:3d} rel.err={m['rel_error_vs_float64']:.2e}")
+     print(f"written to {os.path.abspath(args.out)}")
+diff --git a/scripts/run_rtl_tests.py b/scripts/run_rtl_tests.py
+index 687f2bd..1efff2c 100644
+--- a/scripts/run_rtl_tests.py
++++ b/scripts/run_rtl_tests.py
+@@ -1,8 +1,9 @@
+ """Build and run the Track C RTL testbenches with Icarus Verilog.
+ 
+-    python scripts/run_rtl_tests.py            # all checks (~2 min)
++    python scripts/run_rtl_tests.py            # unit + small-array checks (~3 min)
++    python scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
+     python scripts/run_rtl_tests.py --regen    # rewrite the test vectors first
+-    python scripts/run_rtl_tests.py --only lgu pe_row
++    python scripts/run_rtl_tests.py --only lgu pe_row core
+ 
+ Needs iverilog and vvp on PATH. Test vectors are made when missing:
+     results/test_vectors/fp/        scripts/gen_fp_vectors.py (NumPy)
+@@ -26,6 +27,9 @@ BUILD = os.path.join(RTL, "build")
+ 
+ FP = sorted(glob.glob(os.path.join(RTL, "fp", "*.v")))
+ LUT = [os.path.join(RTL, "lut", f) for f in ("lgu.v", "rac.v", "pe.v")]
++ARRAY = [os.path.join(RTL, "array", f) for f in ("fifo.v", "accumulator.v", "lut_array.v", "lut_core.v")]
++SMALL = dict(ROWS=4, COLS=2, NRAC=8)       # quick array for every case, both dataflows
++FULL = dict(ROWS=32, COLS=4, NRAC=32)      # the paper's array
+ FP_UNITS = ["fp16_add", "fp16_mul", "fp32_add", "fp16_to_fp32"]
+ 
+ 
+@@ -37,9 +41,11 @@ def rel(p):
+     return os.path.relpath(p, ROOT).replace(os.sep, "/")   # short, no backslashes for vvp
+ 
+ 
+-def compile_tb(name, tb, srcs, defines=()):
++def compile_tb(name, tb, srcs, defines=(), params=None):
+     out = os.path.join(BUILD, name + ".vvp")
++    top = os.path.splitext(os.path.basename(tb))[0]
+     cmd = ["iverilog", "-g2005", "-Wall", "-o", rel(out)] + [f"-D{d}" for d in defines] \
++        + [f"-P{top}.{k}={v}" for k, v in (params or {}).items()] \
+         + [rel(tb)] + [rel(x) for x in srcs]
+     r = run(cmd)
+     if r.returncode != 0:
+@@ -48,20 +54,22 @@ def compile_tb(name, tb, srcs, defines=()):
+     return out
+ 
+ 
+-def sim(vvp, arg):
++def sim(vvp, *args):
+     t = time.time()
+-    r = run(["vvp", "-n", rel(vvp), arg])
+-    lines = [l for l in r.stdout.splitlines() if l.startswith(("PASS", "FAIL", "MISMATCH"))]
++    r = run(["vvp", "-n", rel(vvp), *args])
++    lines = [l for l in r.stdout.splitlines() if l.startswith(("PASS", "FAIL", "MISMATCH", "ERROR"))]
+     ok = r.returncode == 0 and any(l.startswith("PASS") for l in lines) \
+-        and not any(l.startswith("FAIL") for l in lines)
++        and not any(l.startswith(("FAIL", "ERROR")) for l in lines)
+     return ok, lines, time.time() - t
+ 
+ 
+ def main():
+     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+     ap.add_argument("--regen", action="store_true", help="regenerate all test vectors")
+-    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row"],
+-                    default=["fp", "lgu", "pe_row"])
++    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row", "core"],
++                    default=["fp", "lgu", "pe_row", "core"])
++    ap.add_argument("--full", action="store_true",
++                    help="also run the full 32x4x32 array (decode cases in OS-V, prefill in WS)")
+     args = ap.parse_args()
+     for tool in ("iverilog", "vvp"):
+         if shutil.which(tool) is None:
+@@ -72,7 +80,7 @@ def main():
+         print("making FP unit vectors ...")
+         subprocess.run([sys.executable, "scripts/gen_fp_vectors.py"], cwd=ROOT, check=True)
+     cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
+-    if args.regen or not cases:
++    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "out_ws_r4.hex")):
+         print("making golden-model vectors ...")
+         subprocess.run([sys.executable, "scripts/export_test_vectors.py"], cwd=ROOT, check=True)
+         cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
+@@ -86,13 +94,29 @@ def main():
+     if "lgu" in args.only:
+         v = compile_tb("tb_lgu", tb("tb_lgu.v"), [LUT[0]] + FP)
+         jobs += [("lgu " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
++    dims = {c: [int(x) for x in open(os.path.join(c, "dims.txt")).read().split()] for c in cases}
+     if "pe_row" in args.only:
+         v = compile_tb("tb_pe_row", tb("tb_pe_row.v"), LUT + FP)
+-        jobs += [("pe_row " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
++        jobs += [("pe_row " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases
++                 if dims[c][2] <= 128]                              # one row holds 128 columns
++    if "core" in args.only:
++        v = compile_tb("tb_core_small", tb("tb_core.v"), ARRAY + LUT + FP, params=SMALL)
++        for c in cases:
++            if dims[c][2] > 128:          # the big AW cases are for --full (minutes each here)
++                continue
++            for mode in ("osv", "ws"):
++                jobs.append((f"core 4x2x8 {mode:3s} " + os.path.basename(c), v,
++                             "+dir=" + rel(c), "+mode=" + mode))
++        if args.full:
++            v = compile_tb("tb_core_full", tb("tb_core.v"), ARRAY + LUT + FP, params=FULL)
++            for c in cases:
++                mode = "osv" if dims[c][0] == 1 else "ws"          # M = 1: decode
++                jobs.append((f"core 32x4x32 {mode:3s} " + os.path.basename(c), v,
++                             "+dir=" + rel(c), "+mode=" + mode))
+ 
+     fails = 0
+-    for name, vvp, arg in jobs:
+-        ok, lines, dt = sim(vvp, arg)
++    for name, vvp, *simargs in jobs:
++        ok, lines, dt = sim(vvp, *simargs)
+         fails += not ok
+         print(f"{'PASS' if ok else 'FAIL'}  {name:40s} {dt:5.1f}s  {lines[-1].split(': ', 1)[-1] if lines else '(no result)'}")
+         if not ok:
+diff --git a/tests/test_golden_model.py b/tests/test_golden_model.py
+index 8987a49..6208a39 100644
+--- a/tests/test_golden_model.py
++++ b/tests/test_golden_model.py
+@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ import pytest
+ import torch
+ 
+-from omnilut.lut.golden_model import (BitPlaneMatrix, lut_gemm, lut_gemm_scalar, pv_golden,
++from omnilut.lut.golden_model import (BitPlaneMatrix, lut_gemm, lut_gemm_folded,
++                                      lut_gemm_scalar, pv_golden,
+                                       pv_reference, qk_golden, qk_reference)
+ from omnilut.lut.lgu import full_table, generate_lut, table_stage
+ from omnilut.lut.numerics import EXACT, HW, Numerics
+@@ -118,6 +119,22 @@ def test_gemm_vectorized_equals_scalar(num, as_bit):
+     assert torch.equal(out, lut_gemm_scalar(a, W, num))
+ 
+ 
++@pytest.mark.parametrize("as_bit", [False, True])
++def test_folded_order(as_bit):
++    """WS reduction order (folds of `rows` steps + accumulator): equal to the
++    sequential order bit for bit when one fold holds every step, exact in
++    float64, and within FP32 rounding of it in the hardware formats."""
++    g = torch.Generator().manual_seed(11)
++    W = rand_bitplanes(64, 7, 4, g, as_bit)
++    a = torch.randn(3, 64, generator=g)
++    seq, st = lut_gemm(a, W, HW)
++    assert torch.equal(lut_gemm_folded(a, W, st.lut_steps, HW), seq)
++    folded = lut_gemm_folded(a, W, 8, HW)
++    assert torch.allclose(folded, seq, rtol=1e-5, atol=1e-5)
++    ex = lut_gemm_folded(a.double(), W, 8, EXACT)
++    assert torch.allclose(ex, a.double() @ W.dequant(), rtol=0, atol=1e-10)
++
++
+ def test_as_bit_packing_saves_steps():
+     """3-bit keys with 25% of channels at 4 bits, d = 128: packing puts the
+     32 high-bit channels into 8 groups, so 32*3 + 8 = 104 LUT steps instead

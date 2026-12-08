@@ -18,6 +18,6 @@ kv_configs:
   - {k_bits: 3, v_bits: 3, k_quant: bcq}
   - {k_bits: 3, v_bits: 3, k_quant: bcuq}
   # W4 BCQ weights (group 128) + KV (Table III style)
-  - {w_bits: 4, mode: none}
-  - {w_bits: 4, k_bits: 4, v_bits: 4, k_quant: bcq}
-  - {w_bits: 4, k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {w_bits: 4, w_group_size: 64, mode: none}
+  - {w_bits: 4, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {w_bits: 4, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcuq}

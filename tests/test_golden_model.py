@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 import torch
 
-from omnilut.lut.golden_model import (BitPlaneMatrix, lut_gemm, lut_gemm_scalar, pv_golden,
+from omnilut.lut.golden_model import (BitPlaneMatrix, lut_gemm, lut_gemm_folded,
+                                      lut_gemm_scalar, pv_golden,
                                       pv_reference, qk_golden, qk_reference)
 from omnilut.lut.lgu import full_table, generate_lut, table_stage
 from omnilut.lut.numerics import EXACT, HW, Numerics
@@ -116,6 +117,22 @@ def test_gemm_vectorized_equals_scalar(num, as_bit):
     out, _ = lut_gemm(a, W, num)
     assert out.dtype == num.acc_dtype
     assert torch.equal(out, lut_gemm_scalar(a, W, num))
+
+
+@pytest.mark.parametrize("as_bit", [False, True])
+def test_folded_order(as_bit):
+    """WS reduction order (folds of `rows` steps + accumulator): equal to the
+    sequential order bit for bit when one fold holds every step, exact in
+    float64, and within FP32 rounding of it in the hardware formats."""
+    g = torch.Generator().manual_seed(11)
+    W = rand_bitplanes(64, 7, 4, g, as_bit)
+    a = torch.randn(3, 64, generator=g)
+    seq, st = lut_gemm(a, W, HW)
+    assert torch.equal(lut_gemm_folded(a, W, st.lut_steps, HW), seq)
+    folded = lut_gemm_folded(a, W, 8, HW)
+    assert torch.allclose(folded, seq, rtol=1e-5, atol=1e-5)
+    ex = lut_gemm_folded(a.double(), W, 8, EXACT)
+    assert torch.allclose(ex, a.double() @ W.dequant(), rtol=0, atol=1e-10)
 
 
 def test_as_bit_packing_saves_steps():

@@ -1,4 +1,4 @@
-# Track C RTL: LUT datapath (C1)
+# Track C RTL: LUT datapath (C1) and the 32×4 array (C2)
 
 Verilog for the part of Omni-LUT that does the multiplications: the **LGU**
 (LUT Generation Unit, paper Sec. IV-C, Fig. 8) and the **PE with RAC units**
@@ -16,9 +16,51 @@ number formats).
 | `lut/lgu.v` | LGU, two-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: `p, m, P, Q` then the 8 half-LUT entries: 6 adders + 6 subtractors, as in the paper; plus `z = (t0+t1)+(t2+t3)` on plane 0. |
 | `lut/rac.v` | One RAC: reads the half-LUT with its 4 sign bits (sign flip for the other half), adds `z` on plane 0 (FP16), converts to FP32 and accumulates. Base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
 | `lut/pe.v` | One PE: a LUT register shared by `NRAC` RACs (default 32, which gives the 4096 lookups/cycle of the 32×4 array), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` for passing on to the next PE. |
+| `array/lut_array.v` | C2: the ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row and the output accumulator. WS and OS-V datapaths, see below. |
+| `array/lut_core.v` | C2: buffers (activations, α, zp, step list, binary weights) + the dataflow controller (FSM) + `lut_array`. Start it, wait for `done`, read results from the accumulator. |
+| `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds the WS folds; stores the OS-V tiles. |
+| `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
 | `tb/tb_fp.v` | Checks each FP unit on ~240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
 | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each half-LUT and each `z`. |
 | `tb/tb_pe_row.v` | One array row: LGU + 4 PEs × 32 RACs. Checks every partial sum after every step in OS-V mode (and the final outputs), then again in WS mode with `psum_in` taken from the golden partial sums. |
+| `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`), checks every output, prints the cycle count. Array size by parameters (`-Ptb_core.ROWS=4` ...). |
+
+## The array (C2)
+
+Paper Sec. IV-D, Fig. 9 and the Track B simulator (`sim/array.py`) describe
+the mapping; the RTL follows it.
+
+**WS (prefill).** Each PE row holds one LUT step (a 4-element group at one
+bit-plane): its binary weights are loaded into the PEs' weight registers by
+shifting them down the columns (ROWS cycles). Row r's LGU builds the LUT of
+(token, the row's step); the LUT moves one PE to the right per cycle and the
+partial sums one PE down per cycle; token m enters row r in cycle m + r, so
+its partial sum meets its next LUT. Row 0 starts from +0. With more steps
+than rows the step list is cut into folds of ROWS steps; the accumulator
+adds the folds (FP32). A row with no step in the last fold passes the
+partial sum on. Column tiles of 128 outputs are run one after the other.
+
+**OS-V (decode).** Only LGU 0 works; its LUT is broadcast to all 128 PEs.
+Row r takes its weights from its own Weight FIFO; every RAC accumulates in
+place over the whole step list. Then the partial sums are drained down the
+columns into the accumulator (ROWS cycles). One pass covers
+32 × 4 × 32 = 4096 outputs.
+
+**Reduction order.** OS-V adds the steps in order, exactly like the A5
+golden model (`out.hex`). WS adds them in folds, which rounds differently:
+the golden model has `lut_gemm_folded` for it, and the vectors carry
+`out_ws_r32.hex` (32-row array) and `out_ws_r4.hex` (small test array).
+
+Choices the paper does not fix (all easy to change):
+* no fold overlap (weights of the next fold load after the current fold);
+  the simulator's `fold_pipelining` option models the overlapped version;
+* OS-V drain through the psum chain, 128 outputs per cycle (the simulator's
+  calibrated `psum_drain_per_cycle = 4` is much slower);
+* PEs that hold no output columns are gated (no LUT load).
+
+Cycle counts printed by `tb_core` (32×4 array): decode Q·Kᵀ with 64 keys and
+64 steps = 105 cycles (OS-V); prefill 8 tokens × 64 keys, 52 steps = 170
+cycles (WS).
 
 Scripts: `scripts/gen_fp_vectors.py` (FP unit vectors, NumPy reference),
 `scripts/export_test_vectors.py` (golden cases; now also writes `steps.txt`
@@ -37,11 +79,13 @@ runs everything).
 ## Run
 
     conda activate omnilut
-    python scripts/run_rtl_tests.py            # ~2 min, 16 checks
+    python scripts/run_rtl_tests.py            # unit + small (4x2x8) array checks
+    python scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
     python scripts/run_rtl_tests.py --regen    # remake the vectors first
 
 The first run makes the test vectors (`results/test_vectors/`, not in git).
-Expected end: `16/16 checks passed`.
+Every line should say PASS. Icarus is slow on the full array (about 15 s of
+start-up per run, ~0.1 ms per RAC update), hence the small array by default.
 
 ## Choices the paper leaves open (same as the golden model)
 
@@ -54,9 +98,10 @@ Expected end: `16/16 checks passed`.
 * RAC read + FP16 `z` add + FP32 add is one combinational path, registered
   once. Fine for function; pipelining for 500 MHz is a C4/C5 (synthesis) question.
 
-## Not in C1 (next stages)
+## Next stages
 
-* C2–C3: the 32×4 array, LUT passing / OS-V broadcast, weight FIFOs,
-  dataflow control (WS / OS-V), accumulator, BQU (TSE + BEA).
-* C4–C5: synthesis. Yosys already reads and synthesizes `lgu` and `rac`
-  (generic cells only; no timing or area numbers yet).
+* C3: BQU (TSE + BEA), the online K/V quantizer feeding the weight buffer.
+* C4–C5: synthesis. Yosys reads and elaborates everything (`lgu`, `rac` and
+  a small `lut_array` were synthesized to generic cells; no timing or area
+  numbers yet). The buffers in `lut_core` are plain register arrays and
+  become SRAM macros in synthesis.

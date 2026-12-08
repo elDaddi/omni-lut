@@ -1,8 +1,9 @@
 """Build and run the Track C RTL testbenches with Icarus Verilog.
 
-    python scripts/run_rtl_tests.py            # all checks (~2 min)
+    python scripts/run_rtl_tests.py            # unit + small-array checks (~3 min)
+    python scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
     python scripts/run_rtl_tests.py --regen    # rewrite the test vectors first
-    python scripts/run_rtl_tests.py --only lgu pe_row
+    python scripts/run_rtl_tests.py --only lgu pe_row core
 
 Needs iverilog and vvp on PATH. Test vectors are made when missing:
     results/test_vectors/fp/        scripts/gen_fp_vectors.py (NumPy)
@@ -26,6 +27,9 @@ BUILD = os.path.join(RTL, "build")
 
 FP = sorted(glob.glob(os.path.join(RTL, "fp", "*.v")))
 LUT = [os.path.join(RTL, "lut", f) for f in ("lgu.v", "rac.v", "pe.v")]
+ARRAY = [os.path.join(RTL, "array", f) for f in ("fifo.v", "accumulator.v", "lut_array.v", "lut_core.v")]
+SMALL = dict(ROWS=4, COLS=2, NRAC=8)       # quick array for every case, both dataflows
+FULL = dict(ROWS=32, COLS=4, NRAC=32)      # the paper's array
 FP_UNITS = ["fp16_add", "fp16_mul", "fp32_add", "fp16_to_fp32"]
 
 
@@ -37,9 +41,11 @@ def rel(p):
     return os.path.relpath(p, ROOT).replace(os.sep, "/")   # short, no backslashes for vvp
 
 
-def compile_tb(name, tb, srcs, defines=()):
+def compile_tb(name, tb, srcs, defines=(), params=None):
     out = os.path.join(BUILD, name + ".vvp")
+    top = os.path.splitext(os.path.basename(tb))[0]
     cmd = ["iverilog", "-g2005", "-Wall", "-o", rel(out)] + [f"-D{d}" for d in defines] \
+        + [f"-P{top}.{k}={v}" for k, v in (params or {}).items()] \
         + [rel(tb)] + [rel(x) for x in srcs]
     r = run(cmd)
     if r.returncode != 0:
@@ -48,20 +54,22 @@ def compile_tb(name, tb, srcs, defines=()):
     return out
 
 
-def sim(vvp, arg):
+def sim(vvp, *args):
     t = time.time()
-    r = run(["vvp", "-n", rel(vvp), arg])
-    lines = [l for l in r.stdout.splitlines() if l.startswith(("PASS", "FAIL", "MISMATCH"))]
+    r = run(["vvp", "-n", rel(vvp), *args])
+    lines = [l for l in r.stdout.splitlines() if l.startswith(("PASS", "FAIL", "MISMATCH", "ERROR"))]
     ok = r.returncode == 0 and any(l.startswith("PASS") for l in lines) \
-        and not any(l.startswith("FAIL") for l in lines)
+        and not any(l.startswith(("FAIL", "ERROR")) for l in lines)
     return ok, lines, time.time() - t
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--regen", action="store_true", help="regenerate all test vectors")
-    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row"],
-                    default=["fp", "lgu", "pe_row"])
+    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row", "core"],
+                    default=["fp", "lgu", "pe_row", "core"])
+    ap.add_argument("--full", action="store_true",
+                    help="also run the full 32x4x32 array (decode cases in OS-V, prefill in WS)")
     args = ap.parse_args()
     for tool in ("iverilog", "vvp"):
         if shutil.which(tool) is None:
@@ -72,7 +80,7 @@ def main():
         print("making FP unit vectors ...")
         subprocess.run([sys.executable, "scripts/gen_fp_vectors.py"], cwd=ROOT, check=True)
     cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
-    if args.regen or not cases:
+    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "out_ws_r4.hex")):
         print("making golden-model vectors ...")
         subprocess.run([sys.executable, "scripts/export_test_vectors.py"], cwd=ROOT, check=True)
         cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
@@ -86,13 +94,29 @@ def main():
     if "lgu" in args.only:
         v = compile_tb("tb_lgu", tb("tb_lgu.v"), [LUT[0]] + FP)
         jobs += [("lgu " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
+    dims = {c: [int(x) for x in open(os.path.join(c, "dims.txt")).read().split()] for c in cases}
     if "pe_row" in args.only:
         v = compile_tb("tb_pe_row", tb("tb_pe_row.v"), LUT + FP)
-        jobs += [("pe_row " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
+        jobs += [("pe_row " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases
+                 if dims[c][2] <= 128]                              # one row holds 128 columns
+    if "core" in args.only:
+        v = compile_tb("tb_core_small", tb("tb_core.v"), ARRAY + LUT + FP, params=SMALL)
+        for c in cases:
+            if dims[c][2] > 128:          # the big AW cases are for --full (minutes each here)
+                continue
+            for mode in ("osv", "ws"):
+                jobs.append((f"core 4x2x8 {mode:3s} " + os.path.basename(c), v,
+                             "+dir=" + rel(c), "+mode=" + mode))
+        if args.full:
+            v = compile_tb("tb_core_full", tb("tb_core.v"), ARRAY + LUT + FP, params=FULL)
+            for c in cases:
+                mode = "osv" if dims[c][0] == 1 else "ws"          # M = 1: decode
+                jobs.append((f"core 32x4x32 {mode:3s} " + os.path.basename(c), v,
+                             "+dir=" + rel(c), "+mode=" + mode))
 
     fails = 0
-    for name, vvp, arg in jobs:
-        ok, lines, dt = sim(vvp, arg)
+    for name, vvp, *simargs in jobs:
+        ok, lines, dt = sim(vvp, *simargs)
         fails += not ok
         print(f"{'PASS' if ok else 'FAIL'}  {name:40s} {dt:5.1f}s  {lines[-1].split(': ', 1)[-1] if lines else '(no result)'}")
         if not ok:

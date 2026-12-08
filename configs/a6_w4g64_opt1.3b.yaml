@@ -1,0 +1,16 @@
+# A6 Table III rows with W4 BCQ weights in groups of 64 (paper does not give
+# the group size; g64 W4-only = 14.96, which matches the ~+0.4 the paper's
+# Omni-LUT rows imply, while g128 gave 15.36).
+# Paper OPT-1.3B: W4KV4-BCQ 15.19, W4KV4-BCUQ 15.23. GPU: ~20-25 min.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/a6_w4g64_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {w_bits: 4, w_quant: bcq, w_group_size: 64,
+           mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}

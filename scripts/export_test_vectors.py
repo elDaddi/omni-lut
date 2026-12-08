@@ -17,6 +17,11 @@ Each case gets a folder results/test_vectors/<case>/ with:
     z.hex         per (group, activation row m): zero-point term, lut format
     acc.hex       per (step, m): the N partial sums after that step, acc format
     out.hex       final outputs M x N, row-major, acc format (= last acc rows)
+    out_ws_r<R>.hex  final outputs in the WS (prefill) reduction order of an
+                  RTL array with R PE rows: folds of R steps + output
+                  accumulator (golden.lut_gemm_folded), for each R in
+                  --ws-rows (default 32 = the paper's array, 4 = the small
+                  array used for quick tests); out.hex is the OS-V order
     steps.txt     one step per line: "group plane", in execution order
     dims.txt      "M K_padded N b_max n_steps n_groups" (for the Verilog testbenches)
     case.pt       the same tensors for Python
@@ -37,7 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 
-from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm
+from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded
 from omnilut.lut.golden_model.golden import prepare
 from omnilut.lut.numerics import Numerics, dtype_name
 from omnilut.quant.key_channel import calibrate_key_quantizer
@@ -97,10 +102,22 @@ def make_cases(seed: int):
         p = torch.softmax(torch.randn(M, T, generator=g) * 3, -1)
         cases[name] = (p, BitPlaneMatrix.from_values_bcuq(v, bits),
                        f"P·V, values per-token BC-UQ {bits}-bit")
+
+    # 7-8. AW-GEMM with W4 bit-planes, sized for the whole 32x4 array:
+    # decode fills all 4096 OS-V columns, prefill needs 2 WS column tiles and
+    # 4 folds of 32 steps.
+    for name, M, K, N in [("aw_w4_decode", 1, 128, 4096), ("aw_w4_prefill", 8, 128, 256)]:
+        s = torch.randint(0, 2, (K, N, 4), generator=g) * 2 - 1
+        # wide per-row scale range, so FP32 sums really round and the WS and
+        # OS-V reduction orders give different bits
+        row_scale = 2.0 ** torch.randint(-10, 6, (K, 1), generator=g)
+        alpha = torch.rand(K, 4, generator=g) * row_scale * 2.0 ** -torch.arange(4)
+        W = BitPlaneMatrix.from_pm1(s, alpha, torch.randn(K, generator=g) * 0.01)
+        cases[name] = (torch.randn(M, K, generator=g), W, "AW-GEMM, random W4 bit-planes")
     return cases
 
 
-def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
+def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(32, 4)):
     d = os.path.join(out_dir, name)
     os.makedirs(d, exist_ok=True)
     L, A = num.lut_dtype, num.acc_dtype
@@ -127,6 +144,9 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
     write_lines(os.path.join(d, "z.hex"), zs)
     write_lines(os.path.join(d, "acc.hex"), accs)
     write_lines(os.path.join(d, "out.hex"), to_hex(out, A))
+    for R in ws_rows:
+        write_lines(os.path.join(d, f"out_ws_r{R}.hex"),
+                    to_hex(lut_gemm_folded(a, W, R, num, pack_as_bit=pack), A))
     write_lines(os.path.join(d, "steps.txt"), [f"{t['group']} {t['plane']}" for t in st.trace])
     n_groups = sum(t["z"] is not None for t in st.trace)
     write_lines(os.path.join(d, "dims.txt"), [f"{M} {Kp} {N} {b} {len(st.trace)} {n_groups}"])
@@ -134,7 +154,7 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
     ref = a.double() @ W.dequant()
     meta = dict(
         case=name, description=desc, M=M, K=W.shape[0], K_padded=Kp, N=N, b_max=b,
-        lut_format=dtype_name(L), acc_format=dtype_name(A), pack_as_bit=pack,
+        lut_format=dtype_name(L), acc_format=dtype_name(A), pack_as_bit=pack, ws_rows=list(ws_rows),
         row_order=order.tolist(),
         steps=[[t["group"], t["plane"]] for t in st.trace],
         stats=dict(groups=st.groups, lut_steps=st.lut_steps, skipped_steps=st.skipped_steps,
@@ -165,10 +185,12 @@ def main():
     ap.add_argument("--acc", default="fp32", choices=["fp16", "fp32"])
     ap.add_argument("--no-pack", action="store_true", help="do not pack AS-Bit rows")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--ws-rows", type=int, nargs="+", default=[32, 4],
+                    help="PE row counts (= steps per WS fold) to write out_ws_r<R>.hex for")
     args = ap.parse_args()
     num = Numerics.make(args.lut, args.acc)
     for name, (a, W, desc) in make_cases(args.seed).items():
-        m = export_case(args.out, name, a, W, desc, num, not args.no_pack)
+        m = export_case(args.out, name, a, W, desc, num, not args.no_pack, args.ws_rows)
         print(f"{name:28s} M={m['M']:2d} K={m['K']:3d} N={m['N']:3d} b={m['b_max']} "
               f"steps={m['stats']['lut_steps']:3d} rel.err={m['rel_error_vs_float64']:.2e}")
     print(f"written to {os.path.abspath(args.out)}")

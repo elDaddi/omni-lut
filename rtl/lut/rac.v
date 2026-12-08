@@ -8,12 +8,15 @@
 //   first :  v = v + z             (FP16 add; zero-point term, plane 0 only)
 // then one registered FP32 accumulate:
 //   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
+//   en+pass: acc <= psum_in               (no read: WS row without a step,
+//                                          or OS-V drain down the psum chain)
 //   clr:     acc <= +0
 `default_nettype none
 module rac (
     input  wire         clk,
     input  wire         clr,        // acc <= +0 (takes priority over en)
     input  wire         en,         // do one read-and-accumulate
+    input  wire         pass,       // with en: acc <= psum_in
     input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
     input  wire [127:0] lut,        // half-LUT, entry k at [16k+15:16k]
     input  wire [15:0]  z,
@@ -36,7 +39,7 @@ module rac (
 
     always @(posedge clk) begin
         if (clr)     acc <= 32'd0;
-        else if (en) acc <= sum;
+        else if (en) acc <= pass ? psum_in : sum;
     end
 endmodule
 `default_nettype wire

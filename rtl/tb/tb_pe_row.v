@@ -44,10 +44,10 @@ module tb_pe_row;
             pe #(.NRAC(NRAC)) u_pe (
                 .clk(clk), .rst(rst), .mode_ws(mode_ws),
                 .lut_load(l_valid), .lut_in(l_lut), .z_in(l_z), .first_in(l_first),
-                .lut_out(), .z_out(), .first_out(),
+                .lut_out(), .z_out(), .first_out(), .lut_valid_out(),
                 .w_load(d2), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
                 .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
-                .rac_en(d3), .acc_clr(acc_clr),
+                .rac_en(d3), .rac_pass(1'b0), .acc_clr(acc_clr),
                 .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
                 .psum_out(psum_out[32*NRAC*p +: 32*NRAC]));
         end

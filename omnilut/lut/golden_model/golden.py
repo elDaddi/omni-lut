@@ -20,9 +20,12 @@ Order of operations (this is the contract the RTL must follow):
     b_max planes (missing planes have alpha = 0 and add ±0).
   * Steps run group by group (in order), and within a group plane 0 first.
   * acc starts at +0 and every step does acc = acc + v in acc_dtype.
-The RTL's real reduction order (tiling of K across PE rows, accumulator
-merges) is not given in the paper; when it is fixed in Track C, change the
-loop here to match and regenerate the vectors.
+This sequential order is what one RAC does on its own, i.e. the OS-V
+(decode) dataflow of the array. The WS (prefill) dataflow splits the step
+list into folds of `rows` steps (one step per PE row); inside a fold the
+partial sum runs down the column starting from +0, and the output
+accumulator adds the folds in order: see lut_gemm_folded. Neither order is
+given in the paper; both are what the Track C RTL (rtl/array) does.
 """
 from __future__ import annotations
 
@@ -131,3 +134,32 @@ def lut_gemm_scalar(a: torch.Tensor, W: BitPlaneMatrix, num: Numerics = HW,
                     acc = acc + v.to(A)
             out[m, n] = acc
     return out
+
+
+def lut_gemm_folded(a: torch.Tensor, W: BitPlaneMatrix, rows: int, num: Numerics = HW,
+                    pack_as_bit: bool = True) -> torch.Tensor:
+    """Golden LUT GEMM in the reduction order of the WS dataflow (rtl/array):
+
+        steps = the same step list as lut_gemm (packed, skipped steps omitted)
+        for each fold of `rows` consecutive steps:
+            psum = +0; psum = psum + v for each step of the fold (acc_dtype)
+            total = total + psum                       (total starts at +0)
+
+    Equal to lut_gemm when the whole step list fits in one fold."""
+    a, W, _ = prepare(a, W, pack_as_bit)
+    M, Kp = a.shape
+    N, b = W.shape[1], W.b_max
+    steps = [(g, i) for g in range(Kp // GROUP) for i in range(b)
+             if int(W.bits[g * GROUP:(g + 1) * GROUP].max()) > i]
+    total = torch.zeros(M, N, dtype=num.acc_dtype)
+    for f in range(0, len(steps), rows):
+        psum = torch.zeros(M, N, dtype=num.acc_dtype)
+        for g, i in steps[f:f + rows]:
+            r = slice(g * GROUP, (g + 1) * GROUP)
+            alpha = W.alpha[r, i].expand(M, GROUP)
+            zp = W.zp[r].expand(M, GROUP) if i == 0 else None
+            e, z = generate_lut(a[:, r], alpha, zp, num)
+            v = lut_read(e, pattern_bits(W.signs[r, :, i].T), z, num)
+            psum = rac_accumulate(psum, v, num)
+        total = rac_accumulate(total, psum, num)
+    return total

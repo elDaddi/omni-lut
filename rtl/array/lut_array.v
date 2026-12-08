@@ -1,0 +1,146 @@
+// The ROWS x COLS LUT-based PE array with its LGUs, row Weight FIFOs and
+// output accumulator (paper Sec. IV-D, Fig. 9; 32 x 4 PEs x 32 RACs).
+//
+// Row r has LGU r on its left and PEs (r, 0..COLS-1). PE (r, c) RAC j owns
+// output lane c*NRAC + j of the array's tile.
+//
+// WS (mode_ws = 1, prefill). Every row holds one reduction step (a 4-element
+// group at one bit-plane): its binary weights sit in the PEs' weight
+// registers, loaded by shifting down the columns (w_load, w_top enters row 0).
+// LGU r builds the LUT of (token, its step) and the LUT moves one PE to the
+// right per cycle; partial sums move one PE down per cycle; tokens enter row
+// r one cycle after row r-1, so a token's partial sum meets its next LUT.
+// Row 0 starts from +0. A row without a step (last fold) passes the partial
+// sum on (ws_pass). The bottom row's partial sums go to the accumulator,
+// which adds the folds of the reduction.
+//
+// OS-V (mode_ws = 0, decode). Only LGU 0 works; its LUT is broadcast to every
+// PE. Row r takes its binary weights from its own Weight FIFO (fifo_push /
+// fifo_din, one entry = the COLS*NRAC patterns of the row per step), popped
+// when the LUT arrives. Every RAC accumulates in place. After the last step,
+// drain shifts the partial sums down the columns (ROWS cycles) into the
+// accumulator.
+//
+// pe_en gates PEs that hold no output columns (no LUT load, no reads).
+// Timing: an LGU input in cycle t is in the PE (r, 0) LUT register in cycle
+// t+3 (LGU 2 stages + LUT register), RAC result visible in cycle t+4.
+`default_nettype none
+module lut_array #(
+    parameter ROWS  = 32,
+    parameter COLS  = 4,
+    parameter NRAC  = 32,
+    parameter ACC_DEPTH = 256,
+    parameter AW    = 16
+) (
+    input  wire                      clk,
+    input  wire                      rst,
+    input  wire                      mode_ws,
+    input  wire [ROWS*COLS-1:0]      pe_en,
+    // LGU inputs, one set per row (row r at [64r+63:64r] etc.)
+    input  wire [ROWS-1:0]           lgu_valid,
+    input  wire [ROWS-1:0]           lgu_first,
+    input  wire [64*ROWS-1:0]        lgu_a,
+    input  wire [64*ROWS-1:0]        lgu_alpha,
+    input  wire [64*ROWS-1:0]        lgu_zp,
+    // WS weight load (shift down the columns)
+    input  wire                      w_load,
+    input  wire [4*NRAC*COLS-1:0]    w_top,
+    input  wire [ROWS-1:0]           ws_pass,
+    // OS-V row Weight FIFOs
+    input  wire                      fifo_push,
+    input  wire [4*NRAC*COLS*ROWS-1:0] fifo_din,
+    // partial sums
+    input  wire                      acc_clr,
+    input  wire                      drain,
+    // accumulator
+    input  wire                      acc_cnt_rst,
+    input  wire [AW-1:0]             acc_base,
+    input  wire                      acc_first,
+    input  wire [AW-1:0]             rd_addr,
+    output wire [32*NRAC*COLS-1:0]   rd_data
+);
+    localparam RW = 4 * NRAC * COLS;     // pattern bits per array row
+
+    // Per-PE / per-row nets are net arrays, not one wide bus, so a change in
+    // one PE does not wake up every reader of the bus in simulation.
+
+    // ---------------- LGUs ----------------
+    wire         l_valid [0:ROWS-1];
+    wire         l_first [0:ROWS-1];
+    wire [127:0] l_lut   [0:ROWS-1];
+    wire [15:0]  l_z     [0:ROWS-1];
+    genvar r, c;
+    generate
+        for (r = 0; r < ROWS; r = r + 1) begin : g_lgu
+            lgu u_lgu (.clk(clk), .rst(rst),
+                       .in_valid(lgu_valid[r]), .in_first(lgu_first[r]),
+                       .in_a(lgu_a[64*r +: 64]), .in_alpha(lgu_alpha[64*r +: 64]),
+                       .in_zp(lgu_zp[64*r +: 64]),
+                       .out_valid(l_valid[r]), .out_first(l_first[r]),
+                       .out_lut(l_lut[r]), .out_z(l_z[r]));
+        end
+    endgenerate
+
+    // ---------------- OS-V: Weight FIFOs, popped when the broadcast LUT lands ----------------
+    reg bc_valid;                         // = lut_valid_out of every OS-V PE
+    always @(posedge clk) bc_valid <= rst ? 1'b0 : (l_valid[0] & ~mode_ws);
+    wire [RW-1:0] fifo_dout [0:ROWS-1];
+    generate
+        for (r = 0; r < ROWS; r = r + 1) begin : g_fifo
+            fifo #(.W(RW), .DEPTH(8)) u_fifo (.clk(clk), .rst(rst),
+                .push(fifo_push), .din(fifo_din[RW*r +: RW]),
+                .pop(bc_valid), .dout(fifo_dout[r]), .empty(), .full());
+        end
+    endgenerate
+
+    // ---------------- PE grid (PE index P = r*COLS + c) ----------------
+    wire [127:0]       p_lut   [0:ROWS*COLS-1];
+    wire [15:0]        p_z     [0:ROWS*COLS-1];
+    wire               p_first [0:ROWS*COLS-1];
+    wire               p_valid [0:ROWS*COLS-1];
+    wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
+    wire [32*NRAC-1:0] p_psum  [0:ROWS*COLS-1];
+    generate
+        for (r = 0; r < ROWS; r = r + 1) begin : g_row
+            for (c = 0; c < COLS; c = c + 1) begin : g_col
+                localparam integer P  = r * COLS + c;
+                localparam integer PL = (c == 0) ? P : P - 1;        // left neighbour
+                localparam integer PU = (r == 0) ? P : P - COLS;     // neighbour above
+                // LUT source: WS = left neighbour (LGU r for c = 0); OS-V = LGU 0 broadcast
+                wire         src_valid = !mode_ws ? l_valid[0] : (c == 0 ? l_valid[r] : p_valid[PL]);
+                wire [127:0] src_lut   = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
+                wire [15:0]  src_z     = !mode_ws ? l_z[0]     : (c == 0 ? l_z[r]     : p_z[PL]);
+                wire         src_first = !mode_ws ? l_first[0] : (c == 0 ? l_first[r] : p_first[PL]);
+                wire [4*NRAC-1:0]  w_src  = (r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
+                wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
+                pe #(.NRAC(NRAC)) u_pe (
+                    .clk(clk), .rst(rst), .mode_ws(mode_ws),
+                    .lut_load(src_valid & pe_en[P]), .lut_in(src_lut), .z_in(src_z),
+                    .first_in(src_first),
+                    .lut_out(p_lut[P]), .z_out(p_z[P]),
+                    .first_out(p_first[P]), .lut_valid_out(p_valid[P]),
+                    .w_load(w_load), .w_in(w_src), .w_out(p_w[P]),
+                    .w_stream(fifo_dout[r][4*NRAC*c +: 4*NRAC]),
+                    .rac_en(p_valid[P] | drain),
+                    .rac_pass(drain | (mode_ws & ws_pass[r])),
+                    .acc_clr(acc_clr),
+                    .psum_in(ps_src), .psum_out(p_psum[P]));
+            end
+        end
+    endgenerate
+
+    // ---------------- bottom row -> accumulator ----------------
+    reg  [COLS-1:0]          bot_v;      // bottom PE updated in the previous cycle (WS)
+    wire [32*NRAC*COLS-1:0]  bot_psum;
+    generate
+        for (c = 0; c < COLS; c = c + 1) begin : g_bot
+            always @(posedge clk) bot_v[c] <= rst ? 1'b0 : (mode_ws & p_valid[(ROWS-1)*COLS + c]);
+            assign bot_psum[32*NRAC*c +: 32*NRAC] = p_psum[(ROWS-1)*COLS + c];
+        end
+    endgenerate
+    accumulator #(.C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW)) u_acc (
+        .clk(clk), .cnt_rst(acc_cnt_rst), .count_down(~mode_ws), .base(acc_base),
+        .first(acc_first), .valid(mode_ws ? bot_v : {COLS{drain}}),
+        .din(bot_psum), .rd_addr(rd_addr), .rd_data(rd_data));
+endmodule
+`default_nettype wire

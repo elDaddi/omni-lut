@@ -9,6 +9,12 @@
 //   zp_mem    [k]             FP16 zero point of row k
 //   step_mem  [s]             {group, plane} of LUT step s (skipped steps omitted)
 //   w_mem     [s*N + n]       4-bit sign pattern s0s1s2s3 of column n at step s
+// The KV-cache write path (kv_writer, C3b) fills w_mem, alpha_mem and zp_mem
+// through the write ports below (one write per port per cycle; w_mem is
+// modelled as banked so that a whole column or a row segment goes in at once):
+//   kw_en   Key column write:  w_mem[s*N + kw_col] <= kw_pats[4s +: 4], all s < NS
+//   vw_en   Value row write:   w_mem[vw_step*N + q] <= vw_pats[4q +: 4], all q < VW
+//   pw_en   per-row params:    zp_mem[pw_row] <= pw_zp; alpha_mem[pw_row*B + i] <= pw_alpha[16i +: 16], i < B
 // Results land in the accumulator (read port rd_addr / rd_data):
 //   WS:   word ct*M + m          holds out[m, ct*CN .. ct*CN + CN-1]
 //   OS-V: word (m*CTV + ct)*ROWS + r holds out[m, ct*ROWS*CN + r*CN .. +CN-1]
@@ -35,7 +41,10 @@ module lut_core #(
     parameter STEP_D  = 512,
     parameter W_D     = 1 << 19,
     parameter ACC_DEPTH = 256,
-    parameter AW = 16
+    parameter AW = 16,
+    parameter KW_STEPS = 128,     // steps per Key column write (max NS of a Key GEMM)
+    parameter VW = 128,           // columns per Value row write (head dim)
+    parameter PW_B = 4            // alphas per parameter write
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -45,7 +54,18 @@ module lut_core #(
     output reg         busy,
     output reg         done,
     input  wire [AW-1:0]             rd_addr,
-    output wire [32*NRAC*COLS-1:0]   rd_data
+    output wire [32*NRAC*COLS-1:0]   rd_data,
+    // KV-cache write ports (idle when not used)
+    input  wire                      kw_en,
+    input  wire [15:0]               kw_col,
+    input  wire [4*KW_STEPS-1:0]     kw_pats,
+    input  wire                      vw_en,
+    input  wire [15:0]               vw_step,
+    input  wire [4*VW-1:0]           vw_pats,
+    input  wire                      pw_en,
+    input  wire [15:0]               pw_row,
+    input  wire [15:0]               pw_zp,
+    input  wire [16*PW_B-1:0]        pw_alpha
 );
     localparam CN = COLS * NRAC;
 
@@ -56,6 +76,21 @@ module lut_core #(
     reg [15:0] step_g    [0:STEP_D-1];
     reg [7:0]  step_i    [0:STEP_D-1];
     reg [3:0]  w_mem     [0:W_D-1];
+
+    integer wq;
+    always @(posedge clk) begin
+        if (kw_en)
+            for (wq = 0; wq < KW_STEPS; wq = wq + 1)
+                if (wq < NS) w_mem[wq*N + kw_col] <= kw_pats[4*wq +: 4];
+        if (vw_en)
+            for (wq = 0; wq < VW; wq = wq + 1)
+                if (wq < N) w_mem[vw_step*N + wq] <= vw_pats[4*wq +: 4];
+        if (pw_en) begin
+            zp_mem[pw_row] <= pw_zp;
+            for (wq = 0; wq < PW_B; wq = wq + 1)
+                if (wq < B) alpha_mem[pw_row*B + wq] <= pw_alpha[16*wq +: 16];
+        end
+    end
 
     // ---------------- controller state ----------------
     localparam S_IDLE = 0, S_WLOAD = 1, S_WSTREAM = 2, S_WWAIT = 3,

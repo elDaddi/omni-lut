@@ -21,7 +21,10 @@ module tb_core;
     lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC)) dut (
         .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
         .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .busy(busy), .done(done),
-        .rd_addr(rd_addr), .rd_data(rd_data));
+        .rd_addr(rd_addr), .rd_data(rd_data),
+        .kw_en(1'b0), .kw_col(16'd0), .kw_pats({4*128{1'b0}}),
+        .vw_en(1'b0), .vw_step(16'd0), .vw_pats({4*128{1'b0}}),
+        .pw_en(1'b0), .pw_row(16'd0), .pw_zp(16'd0), .pw_alpha(64'd0));
 
     reg [31:0] out_m [0:MAXW-1];
     reg [8*512-1:0] dir, f, mode_s;

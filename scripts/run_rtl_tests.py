@@ -3,12 +3,13 @@
     python scripts/run_rtl_tests.py            # unit + small-array checks (~3 min)
     python scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
     python scripts/run_rtl_tests.py --regen    # rewrite the test vectors first
-    python scripts/run_rtl_tests.py --only lgu pe_row core bqu
+    python scripts/run_rtl_tests.py --only lgu pe_row core bqu kv
 
 Needs iverilog and vvp on PATH. Test vectors are made when missing:
     results/test_vectors/fp/        scripts/gen_fp_vectors.py (NumPy)
     results/test_vectors/<case>/    scripts/export_test_vectors.py (golden model, PyTorch)
     results/test_vectors/bqu/<case>/  scripts/export_bqu_vectors.py (BQU golden model)
+    results/test_vectors/kv/<case>/   scripts/export_kv_vectors.py (BQU -> cache -> attention)
 Build outputs go to rtl/build/. Exit code 0 only if every check passes.
 """
 from __future__ import annotations
@@ -29,7 +30,8 @@ BUILD = os.path.join(RTL, "build")
 FP = sorted(glob.glob(os.path.join(RTL, "fp", "*.v")))
 LUT = [os.path.join(RTL, "lut", f) for f in ("lgu.v", "rac.v", "pe.v")]
 BQU = [os.path.join(RTL, "bqu", "bqu.v")]
-ARRAY = [os.path.join(RTL, "array", f) for f in ("fifo.v", "accumulator.v", "lut_array.v", "lut_core.v")]
+ARRAY = [os.path.join(RTL, "array", f) for f in ("fifo.v", "accumulator.v", "lut_array.v", "lut_core.v",
+                                                 "kv_writer.v")]
 SMALL = dict(ROWS=4, COLS=2, NRAC=8)       # quick array for every case, both dataflows
 FULL = dict(ROWS=32, COLS=4, NRAC=32)      # the paper's array
 FP_UNITS = ["fp16_add", "fp16_mul", "fp32_add", "fp16_to_fp32"]
@@ -68,8 +70,8 @@ def sim(vvp, *args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--regen", action="store_true", help="regenerate all test vectors")
-    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row", "core", "bqu"],
-                    default=["fp", "lgu", "pe_row", "core", "bqu"])
+    ap.add_argument("--only", nargs="*", choices=["fp", "lgu", "pe_row", "core", "bqu", "kv"],
+                    default=["fp", "lgu", "pe_row", "core", "bqu", "kv"])
     ap.add_argument("--full", action="store_true",
                     help="also run the full 32x4x32 array (decode cases in OS-V, prefill in WS)")
     args = ap.parse_args()
@@ -92,6 +94,12 @@ def main():
         print("making BQU vectors ...")
         subprocess.run([sys.executable, "scripts/export_bqu_vectors.py"], cwd=ROOT, check=True)
         bqu_cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "bqu", "*", "dims.txt")))
+
+    kv_cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "kv", "*", "dims.txt")))
+    if args.regen or not kv_cases:
+        print("making KV end-to-end vectors ...")
+        subprocess.run([sys.executable, "scripts/export_kv_vectors.py"], cwd=ROOT, check=True)
+        kv_cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "kv", "*", "dims.txt")))
 
     jobs = []
     tb = lambda f: os.path.join(RTL, "tb", f)
@@ -129,6 +137,12 @@ def main():
             if D not in built:
                 built[D] = compile_tb(f"tb_bqu_d{D}", tb("tb_bqu.v"), BQU + FP, params=dict(D=D))
             jobs.append(("bqu " + os.path.basename(c), built[D], "+dir=" + rel(c)))
+
+    if "kv" in args.only:
+        sizes = [("4x2x8", SMALL)] + ([("32x4x32", FULL)] if args.full else [])
+        for label, prm in sizes:
+            v = compile_tb(f"tb_kv_{label}", tb("tb_kv.v"), ARRAY + BQU + LUT + FP, params=prm)
+            jobs += [(f"kv {label} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in kv_cases]
 
     fails = 0
     for name, vvp, *simargs in jobs:

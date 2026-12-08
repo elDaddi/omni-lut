@@ -1,4 +1,4 @@
-# Track C RTL: LUT datapath (C1), the 32×4 array (C2) and the BQU (C3)
+# Track C RTL: LUT datapath (C1), the 32×4 array (C2), the BQU and KV-cache path (C3)
 
 Verilog for the part of Omni-LUT that does the multiplications: the **LGU**
 (LUT Generation Unit, paper Sec. IV-C, Fig. 8) and the **PE with RAC units**
@@ -19,12 +19,14 @@ number formats).
 | `array/lut_array.v` | C2: the ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row and the output accumulator. WS and OS-V datapaths, see below. |
 | `array/lut_core.v` | C2: buffers (activations, α, zp, step list, binary weights) + the dataflow controller (FSM) + `lut_array`. Start it, wait for `done`, read results from the accumulator. |
 | `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds the WS folds; stores the OS-V tiles. |
+| `array/kv_writer.v` | C3b: KV-cache write path. Puts the BQU's bit-planes into `lut_core`'s buffers in the layout the array reads: a Key token becomes a column of the Key matrix (one column write per token, AS-Bit packed rows via a permutation table); Value tokens become rows (4-token groups, one row write per bit-plane) plus their per-token zp and α. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
 | `bqu/bqu.v` | C3: BCQ Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree, zp, step, α) for Values, calibrated per-channel zp/α for Keys, then the greedy BEA, one bit-plane per pipeline stage. Latency 4 + BMAX. |
 | `tb/tb_fp.v` | Checks each FP unit on ~240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
 | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each half-LUT and each `z`. |
 | `tb/tb_pe_row.v` | One array row: LGU + 4 PEs × 32 RACs. Checks every partial sum after every step in OS-V mode (and the final outputs), then again in WS mode with `psum_in` taken from the golden partial sums. |
 | `tb/tb_bqu.v` | BQU on one golden case (`scripts/export_bqu_vectors.py`): every token's bit-planes, zp and α. |
+| `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked (`scripts/export_kv_vectors.py`). |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`), checks every output, prints the cycle count. Array size by parameters (`-Ptb_core.ROWS=4` ...). |
 
 ## The array (C2)
@@ -119,13 +121,16 @@ within FP16 rounding of a decision boundary (`tests/test_bqu.py` checks
 "at most one level off, under 0.3%"). Not yet measured: whether that
 changes perplexity (it should not; worth one run later).
 
-Not in C3 yet: writing the BQU's bit-planes into the array's weight buffer
-(the Key path transposes: tokens become columns), i.e. a full
-quantize-then-attend run in RTL.
+C3b connects it to the array: `kv_writer` + write ports on `lut_core`.
+`tb_kv` quantizes 64 Key and 64 Value tokens through the BQU into the
+cache and runs Q·Kᵀ and P·V from it, bit-exact in both dataflows. The
+buffers are modelled as banked memories (a whole Key column or Value row
+segment per cycle); the real SRAM organisation is a synthesis question.
+The Value token count must be a multiple of 4 (a partial last group would
+need padding rows with α = 0).
 
 ## Next stages
 
-* C3b: connect the BQU to the weight buffer (KV-cache write path).
 * C4–C5: synthesis. Yosys reads and elaborates everything (`lgu`, `rac` and
   a small `lut_array` were synthesized to generic cells; no timing or area
   numbers yet). The buffers in `lut_core` are plain register arrays and

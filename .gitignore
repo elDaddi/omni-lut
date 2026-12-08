@@ -11,3 +11,6 @@ results/sim/
 rtl/build/
 results/test_vectors/*/
 *.vcd
+syn/lib/
+syn/build/
+syn/dc/work_*/

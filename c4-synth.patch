@@ -1,0 +1,1254 @@
+diff --git a/.gitignore b/.gitignore
+index 0c35678..13040a6 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,3 +11,6 @@ results/sim/
+ rtl/build/
+ results/test_vectors/*/
+ *.vcd
++syn/lib/
++syn/build/
++syn/dc/work_*/
+diff --git a/scripts/get_asap7.py b/scripts/get_asap7.py
+new file mode 100644
+index 0000000..d57cdfb
+--- /dev/null
++++ b/scripts/get_asap7.py
+@@ -0,0 +1,96 @@
++"""Fetch the ASAP7 7.5-track standard cells (RVT, typical corner) for synthesis.
++
++    python scripts/get_asap7.py            # -> syn/lib/asap7_rvt_tt.lib
++
++ASAP7 (Arizona State University / ARM, BSD-3-Clause license):
++https://github.com/The-OpenROAD-Project/asap7sc7p5t_28. The liberty files
++come as .7z archives; this script needs git and 7z (Linux / WSL:
++`sudo apt install p7zip-full`; Windows: 7-Zip on PATH). It downloads only the
++RVT TT NLDM files, unpacks them and merges them into one liberty file (Yosys'
++abc takes one). Nothing is changed in the cells.
++"""
++from __future__ import annotations
++
++import glob
++import re
++import os
++import shutil
++import subprocess
++import sys
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++LIB = os.path.join(ROOT, "syn", "lib")
++REPO = "https://github.com/The-OpenROAD-Project/asap7sc7p5t_28.git"
++GROUPS = ["AO", "OA", "INVBUF", "SEQ", "SIMPLE"]
++
++
++def sh(cmd, cwd=None):
++    print("+", " ".join(cmd))
++    subprocess.run(cmd, cwd=cwd, check=True)
++
++
++TEMPLATE_KINDS = ("lu_table_template", "power_lut_template", "output_current_template",
++                  "normalized_driver_waveform")
++
++
++def templates(header):
++    """(kind, name, text) of every table template group in a liberty header."""
++    out, pos = [], 0
++    pat = re.compile(r"^\s*(%s)\s*\(\s*([^)]*)\)\s*\{" % "|".join(TEMPLATE_KINDS), re.M)
++    for m in pat.finditer(header):
++        depth, j = 0, m.end() - 1
++        while True:
++            if header[j] == "{":
++                depth += 1
++            elif header[j] == "}":
++                depth -= 1
++                if depth == 0:
++                    break
++            j += 1
++        out.append((m.group(1), m.group(2).strip(), header[m.start():j + 1]))
++    return out
++
++
++def main():
++    out = os.path.join(LIB, "asap7_rvt_tt.lib")
++    if os.path.exists(out):
++        print(f"{out} exists")
++        return
++    for tool in ("git", "7z"):
++        if shutil.which(tool) is None:
++            sys.exit(f"{tool} not found on PATH")
++    src = os.path.join(LIB, "asap7sc7p5t_28")
++    os.makedirs(LIB, exist_ok=True)
++    if not os.path.exists(src):
++        sh(["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", REPO, src])
++        sh(["git", "sparse-checkout", "set", "--no-cone"]
++           + [f"/LIB/NLDM/asap7sc7p5t_{g}_RVT_TT_*.lib.7z" for g in GROUPS], cwd=src)
++    raw = os.path.join(LIB, "raw")
++    for g in GROUPS:
++        (arc,) = glob.glob(os.path.join(src, "LIB", "NLDM", f"asap7sc7p5t_{g}_RVT_TT_*.lib.7z"))
++        sh(["7z", "x", "-y", f"-o{raw}", arc])
++    head, bodies, extra, seen = None, [], [], set()
++    for f in sorted(glob.glob(os.path.join(raw, "*.lib"))):
++        s = open(f).read()
++        i = s.index("cell (")
++        i = s.rfind("\n", 0, i) + 1
++        # table templates of this file (the SEQ file names its own templates)
++        for kind, name, block in templates(s[:i]):
++            if (kind, name) not in seen:
++                seen.add((kind, name))
++                if head is not None:
++                    extra.append(block)
++        if head is None:
++            head = s[:i]
++        body = s[i:]
++        bodies.append(body[:body.rstrip().rfind("}")])     # drop the library's closing brace
++    head = head + "\n".join(extra) + "\n"
++    lib_name = head[head.index("library (") + 9: head.index(")", head.index("library ("))]
++    head = head.replace(f"library ({lib_name})", "library (asap7_rvt_tt)", 1)
++    with open(out, "w", newline="\n") as f:
++        f.write(head + "\n".join(bodies) + "\n}\n")
++    print(f"written {out}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/run_synth.py b/scripts/run_synth.py
+new file mode 100644
+index 0000000..bcbf338
+--- /dev/null
++++ b/scripts/run_synth.py
+@@ -0,0 +1,294 @@
++"""C4: synthesize the Omni-LUT RTL with Yosys + ASAP7 (7 nm) and report area,
++timing and an estimated power for each block and for the 32x4 core.
++
++    python scripts/get_asap7.py                  # once: syn/lib/asap7_rvt_tt.lib
++    python scripts/run_synth.py                  # all blocks, 500 MHz
++    python scripts/run_synth.py --blocks lgu rac --period 2000
++
++Per block, in syn/build/<block>/: synth.ys (Yosys script), <block>.v (mapped
++netlist), stat.txt, <block>.sdc (clock constraint, also for PrimeTime) and,
++if OpenSTA (`sta`) is on PATH, sta.tcl + timing.txt + power.txt.
++Summary: syn/results.md and syn/results.json.
++
++What the numbers are:
++  * area: sum of ASAP7 cell areas from the liberty file (no placement, no
++    wires, no SRAM macros). Buffers in lut_core (activations, weights, the
++    accumulator storage) are SRAM in the paper and are not included.
++  * timing: OpenSTA on the mapped netlist with the liberty delays and no
++    wire load, i.e. optimistic. ABC maps for the 2 ns target (-D).
++  * power: ESTIMATE ONLY. OpenSTA report_power with a default switching
++    activity on every input (--activity, default 0.1 toggles per cycle) at
++    the clock frequency, no annotated activity from simulation. The paper's
++    numbers come from PrimeTime PX with gate-level switching activity.
++The same RTL and block list can be run through Synopsys DC / PrimeTime with
++syn/dc/ (see syn/README.md).
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++RTL = os.path.join(ROOT, "rtl")
++SYN = os.path.join(ROOT, "syn")
++LIB = os.path.join(SYN, "lib", "asap7_rvt_tt.lib")
++
++FP = ["fp/fp_add.v", "fp/fp_mul.v", "fp/fp16_to_fp32.v"]
++# name: (top module, files under rtl/, parameters, what it is)
++BLOCKS = {
++    "fp16_add":   ("fp_add", FP, dict(EW=5, MW=10), "FP16 adder (combinational)"),
++    "fp16_mul":   ("fp_mul", FP, dict(EW=5, MW=10), "FP16 multiplier (combinational)"),
++    "fp32_add":   ("fp_add", FP, dict(EW=8, MW=23), "FP32 adder (combinational)"),
++    "lgu":        ("lgu", FP + ["lut/lgu.v"], {}, "LUT Generation Unit, 2 stages"),
++    "rac":        ("rac", FP + ["lut/rac.v"], {}, "one RAC: read + z add + FP32 accumulate"),
++    "pe":         ("pe", FP + ["lut/rac.v", "lut/pe.v"], dict(NRAC=32), "PE: LUT reg + 32 RACs + weight reg"),
++    "fifo":       ("fifo", ["array/fifo.v"], dict(W=512, DEPTH=8), "one OS-V row Weight FIFO (128 x 4 bit x 8)"),
++    "acc_bank":   ("acc_adders", FP + ["../syn/wrappers/acc_adders.v"], dict(NRAC=32), "accumulator adders of one column (32 FP32)"),
++    "bqu":        ("bqu", FP + ["bqu/bqu.v"], dict(D=128, BMAX=4), "BQU, D = 128, 4 planes, pipelined"),
++}
++# the 32x4 core as counts of blocks (buffers / SRAM not included)
++CORE = [("PE array (128 PEs x 32 RACs)", "pe", 128),
++        ("LGUs (32)", "lgu", 32),
++        ("BQU", "bqu", 1),
++        ("Weight FIFOs (32)", "fifo", 32),
++        ("Accumulator adders (4 x 32 FP32)", "acc_bank", 4)]
++PAPER = {"PE array (128 PEs x 32 RACs)": 0.459, "LGUs (32)": 0.017, "BQU": 0.014,
++         "Weight FIFOs (32)": 0.030, "Accumulator adders (4 x 32 FP32)": None, "Total": 0.532}
++
++
++def run(cmd, cwd, log):
++    with open(log, "w") as f:
++        r = subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT)
++    return r.returncode
++
++
++def yosys_script(name, top, files, params, period_ps):
++    reads = "\n".join(f"read_verilog -DSYNTHESIS {os.path.join(RTL, f)}" for f in files)
++    chp = " ".join(f"-set {k} {v}" for k, v in params.items())
++    # the synthesized top is called <top>_syn (Yosys renames parameterized tops)
++    return f"""# generated by scripts/run_synth.py
++{reads}
++{('chparam ' + chp + ' ' + top) if chp else ''}
++hierarchy -check -top {top}
++rename -top {top}_syn
++synth -top {top}_syn
++dfflibmap -liberty {LIB}
++abc -D {period_ps} -liberty {LIB}
++opt_clean -purge
++hilomap -singleton -hicell TIEHIx1_ASAP7_75t_R H -locell TIELOx1_ASAP7_75t_R L
++stat -liberty {LIB}
++tee -o stat.txt stat -top {top}_syn -liberty {LIB}
++write_verilog -noattr -noexpr {name}.v
++"""
++
++
++def sdc(period_ps):
++    return f"""# 500 MHz unless --period says otherwise; ASAP7 liberty time unit = 1 ps.
++# Combinational blocks (no clk port) get a virtual clock: input-to-output paths
++# must fit in one period.
++if {{[llength [get_ports -quiet clk]] > 0}} {{
++    create_clock -name clk -period {period_ps} [get_ports clk]
++    set ins [all_inputs -no_clocks]
++}} else {{
++    create_clock -name clk -period {period_ps}
++    set ins [all_inputs]
++}}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++"""
++
++
++def sta_script(name, top, period_ps, activity):
++    has_clk = True
++    return f"""# generated by scripts/run_synth.py
++read_liberty {LIB}
++read_verilog {name}.v
++link_design {top}_syn
++{'source ' + name + '.sdc' if has_clk else ''}
++report_checks -path_delay max -digits 1 > timing.txt
++report_tns >> timing.txt
++report_wns >> timing.txt
++set_power_activity -input -activity {activity}
++report_power -digits 4 > power.txt
++"""
++
++
++def dc_script(name, top, files, params, period_ns):
++    """Synopsys Design Compiler script for the same block (not run here)."""
++    reads = " \\\n    ".join(os.path.join("$RTL", f) for f in files)
++    prm = ",".join(f"{k}={v}" for k, v in params.items())
++    elab = f"elaborate {top}" + (f" -parameters \"{prm}\"" if prm else "")
++    return f"""# Synopsys DC script for block '{name}', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/{name}.tcl | tee syn/dc/{name}.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_{name}
++analyze -format verilog -define SYNTHESIS [list \\
++    {reads} ]
++{elab}
++current_design {top}
++link
++uniquify
++if {{[sizeof_collection [get_ports -quiet clk]] > 0}} {{
++    create_clock -name clk -period {period_ns} [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++}} else {{
++    create_clock -name clk -period {period_ns}
++    set ins [all_inputs]
++}}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > {name}_area.rpt
++report_timing -max_paths 5  > {name}_timing.rpt
++report_power                > {name}_power_default.rpt
++write -format verilog -hierarchy -output {name}_netlist.v
++write_sdc {name}.sdc
++write_sdf {name}.sdf
++"""
++
++
++def pt_script(name, top):
++    """PrimeTime PX power with switching activity from a gate-level simulation."""
++    return f"""# PrimeTime PX power for block '{name}', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/{name}_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog {name}_netlist.v
++current_design {top}
++link
++read_sdc {name}.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > {name}_power.rpt
++"""
++
++
++def parse_area(stat_txt):
++    m = re.findall(r"Chip area for (?:top )?module '\\?([^']+)':\s*([\d.]+)", stat_txt)
++    return float(m[-1][1]) if m else None
++
++
++def parse_cells(stat_txt):
++    m = re.findall(r"Number of cells:\s*(\d+)", stat_txt)
++    return int(m[-1]) if m else None
++
++
++def parse_power(txt):
++    # OpenSTA: "Total  <internal> <switching> <leakage> <total> 100.0%" in W
++    for line in txt.splitlines():
++        if line.strip().startswith("Total"):
++            v = [float(x) for x in re.findall(r"[-\d.]+e[-+]\d+|\d+\.\d+", line)]
++            if len(v) >= 4:
++                return dict(internal=v[0], switching=v[1], leakage=v[2], total=v[3])
++    return None
++
++
++def parse_slack(txt):
++    m = re.search(r"wns\s+(?:max\s+)?([-\d.]+)", txt)
++    return float(m.group(1)) if m else None
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
++    ap.add_argument("--blocks", nargs="*", default=list(BLOCKS))
++    ap.add_argument("--period", type=float, default=2000, help="clock period in ps (2000 = 500 MHz)")
++    ap.add_argument("--activity", type=float, default=0.1, help="input toggle rate for the power estimate")
++    ap.add_argument("--emit-dc", action="store_true",
++                    help="only write Synopsys DC / PrimeTime scripts to syn/dc/ (nothing is run)")
++    args = ap.parse_args()
++    if args.emit_dc:
++        d = os.path.join(SYN, "dc")
++        os.makedirs(d, exist_ok=True)
++        for name in args.blocks:
++            top, files, params, _ = BLOCKS[name]
++            with open(os.path.join(d, f"{name}.tcl"), "w", newline="\n") as f:
++                f.write(dc_script(name, top, files, params, args.period / 1000))
++            with open(os.path.join(d, f"{name}_pt.tcl"), "w", newline="\n") as f:
++                f.write(pt_script(name, top))
++        print(f"DC / PrimeTime scripts written to {d}")
++        return
++    if not os.path.exists(LIB):
++        sys.exit("run scripts/get_asap7.py first")
++    if shutil.which("yosys") is None:
++        sys.exit("yosys not found on PATH")
++    sta = shutil.which("sta")
++    res = {}
++    old = os.path.join(SYN, "results.json")
++    if os.path.exists(old):
++        res = json.load(open(old)).get("blocks", {})
++    for name in args.blocks:
++        top, files, params, desc = BLOCKS[name]
++        d = os.path.join(SYN, "build", name)
++        os.makedirs(d, exist_ok=True)
++        with open(os.path.join(d, "synth.ys"), "w") as f:
++            f.write(yosys_script(name, top, files, params, int(args.period)))
++        with open(os.path.join(d, f"{name}.sdc"), "w") as f:
++            f.write(sdc(int(args.period)))
++        print(f"synth {name} ...", flush=True)
++        if run(["yosys", "-q", "-s", "synth.ys"], d, os.path.join(d, "yosys.log")) != 0:
++            print(f"  yosys failed, see {d}/yosys.log")
++            continue
++        st = open(os.path.join(d, "stat.txt")).read()
++        r = dict(desc=desc, top=top, params=params, area_um2=parse_area(st), cells=parse_cells(st))
++        if sta:
++            with open(os.path.join(d, "sta.tcl"), "w") as f:
++                f.write(sta_script(name, top, args.period, args.activity))
++            run([sta, "-no_init", "-exit", "sta.tcl"], d, os.path.join(d, "sta.log"))
++            t = open(os.path.join(d, "timing.txt")).read() if os.path.exists(os.path.join(d, "timing.txt")) else ""
++            p = open(os.path.join(d, "power.txt")).read() if os.path.exists(os.path.join(d, "power.txt")) else ""
++            r["wns_ps"] = parse_slack(t)
++            r["power_w_estimate"] = parse_power(p)
++        res[name] = r
++        print(f"  area {r['area_um2']:.1f} um2, {r['cells']} cells"
++              + (f", WNS {r.get('wns_ps')} ps" if sta else ""), flush=True)
++
++    core, total = [], 0.0
++    ptotal = 0.0
++    for label, blk, n in CORE:
++        if blk not in res:
++            continue
++        a = res[blk]["area_um2"] * n / 1e6
++        pw = (res[blk].get("power_w_estimate") or {}).get("total")
++        core.append((label, a, None if pw is None else pw * n * 1e3))
++        total += a
++        ptotal += (pw or 0) * n * 1e3
++    out = dict(period_ps=args.period, activity=args.activity, blocks=res,
++               core=[dict(part=l, area_mm2=a, power_mw_estimate=p) for l, a, p in core],
++               core_total_mm2=total)
++    json.dump(out, open(old, "w"), indent=1)
++
++    lines = ["# Synthesis results (Yosys + ASAP7 RVT TT, generated by scripts/run_synth.py)", "",
++             f"Clock {1e6 / args.period:.0f} MHz. Area = sum of cell areas (no wires, no SRAM). "
++             "Power = ESTIMATE (OpenSTA, default input activity "
++             f"{args.activity}), not from simulation activity.", "",
++             "## Blocks", "",
++             "| Block | What | Area (um²) | Cells | WNS (ps, 0 = met, unsized) | Power est. (mW) |",
++             "|---|---|---:|---:|---:|---:|"]
++    for name, r in res.items():
++        pw = (r.get("power_w_estimate") or {}).get("total")
++        lines.append(f"| {name} | {r['desc']} | {r['area_um2']:.1f} | {r['cells']} | "
++                     f"{r.get('wns_ps', '')} | {'' if pw is None else f'{pw * 1e3:.3f}'} |")
++    lines += ["", "## 32×4 core (sum of blocks)", "",
++              "| Part | Area (mm²) | Share | Paper (mm², Table VII) | Power est. (mW) |",
++              "|---|---:|---:|---:|---:|"]
++    for l, a, p in core:
++        pp = PAPER.get(l)
++        lines.append(f"| {l} | {a:.4f} | {a / total:.1%} | {'' if pp is None else pp} | "
++                     f"{'' if p is None else f'{p:.1f}'} |")
++    lines.append(f"| Total | {total:.4f} | 100% | {PAPER['Total']} (incl. control) | {ptotal:.1f} |")
++    open(os.path.join(SYN, "results.md"), "w").write("\n".join(lines) + "\n")
++    print("\n".join(lines[-len(core) - 4:]))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/syn/README.md b/syn/README.md
+new file mode 100644
+index 0000000..d6afc09
+--- /dev/null
++++ b/syn/README.md
+@@ -0,0 +1,76 @@
++# C4–C5: synthesis
++
++Open flow: **Yosys 0.33 + ABC** mapping to **ASAP7** (7 nm predictive PDK,
++7.5-track RVT cells, typical corner, 0.7 V; BSD-3, Arizona State Univ./ARM),
++**OpenSTA** for timing and a power estimate. 500 MHz like the paper (Table I).
++
++    python scripts/get_asap7.py        # once: syn/lib/asap7_rvt_tt.lib (needs git + 7z)
++    python scripts/run_synth.py        # ~4 min: syn/build/<block>/, syn/results.md/.json
++    python scripts/run_synth.py --emit-dc   # Synopsys DC + PrimeTime scripts in syn/dc/
++
++Runs on Linux / WSL (Yosys, 7z, OpenSTA `sta` on PATH; without `sta` you get
++area only). The tools are not needed for the RTL simulations.
++
++## How the core number is built
++
++The 32×4 core is not synthesized flat (4096 RACs is ~10 M cells for
++Yosys). Each block is synthesized once and the core is the sum:
++128 × PE (32 RACs each) + 32 × LGU + 1 × BQU + 32 × Weight FIFO + 4 × accumulator
++adder bank. Not included: on-chip buffers / accumulator storage (SRAM macros
++in the paper), the controller, wires. `syn/wrappers/acc_adders.v` is the
++accumulator's arithmetic without its storage.
++
++## First results (500 MHz, see results.md)
++
++| Part | Ours (mm²) | Paper Table VII (mm²) | Ratio |
++|---|---:|---:|---:|
++| PE array | 0.888 | 0.459 | 1.9× |
++| LGUs | 0.055 | 0.017 | 3.2× |
++| BQU | 0.047 | 0.014 | 3.3× |
++| Weight FIFOs | 0.070 | 0.030 | 2.3× |
++| Accumulator adders | 0.016 | (in control?) | |
++| Total | 1.075 | 0.532 | 2.0× |
++
++Per unit: FP16 adder 52 µm², FP16 multiplier 102 µm², FP32 adder 107 µm²,
++RAC 208 µm² (paper: 0.459 mm² / 4096 ≈ 112 µm² per RAC incl. its PE share).
++
++Where the gap comes from (in order of size):
++
++1. **Zero-point add in every RAC.** Each RAC has its own FP16 adder for
++   `v + z` on the first bit-plane (~52 µm² × 4096 ≈ 0.21 mm²). The paper
++   adds z *in the LGU*, to every table entry. With a half-LUT that needs
++   the full 16 entries on the first plane, but only 32 LGUs pay for it.
++   Bit-identical to what we have now (the golden model already proves that).
++2. **FP adders not optimized.** Ours are written for clarity (loop-based
++   leading-zero count and alignment); DC with DesignWare would give smaller
++   and much faster ones. The FP32 accumulator adder is half of a RAC.
++3. **BQU fully parallel.** 128 channels × (1 + 4 planes) FP16 adders,
++   one token per cycle. One plane per cycle (4 cycles per token, reusing
++   128 adders) would be roughly 3–4× smaller, about the paper's size.
++4. **FIFO depth 8**; 4 is enough for the timing we have (halves the FIFOs).
++5. **LGU has 4 extra multipliers + 3 adders** for the zero-point dot
++   product (our choice; the paper does not say how it is computed).
++
++## Timing and power: read with care
++
++* **Timing.** ABC maps for the 2 ns target, but nothing sizes gates or
++  buffers high-fanout nets after mapping (no placement, no
++  `repair_design`), so wide fanouts (FIFO read pointers, LUT select bits)
++  get huge delays: FIFO −21 ns, RAC −4.7 ns. As logic depth: FP16 add
++  ~2.2 ns, FP32 add ~3.5 ns, FP16 mul ~0.9 ns in this flow, so the RAC
++  (read + FP16 add + FP32 add in one cycle) needs a pipeline register or
++  faster adders to reach 500 MHz. A real answer needs DC (or OpenROAD).
++* **Power** is an **estimate**: OpenSTA `report_power` with an assumed 10%
++  toggle rate on every input, ideal clock (no clock tree), no wires.
++  ~1.1 W for the core this way. The paper uses PrimeTime PX with switching
++  activity from gate-level simulation of real tensors; `syn/dc/*_pt.tcl`
++  is set up for that.
++
++## Synopsys flow (when the lab has it)
++
++`python scripts/run_synth.py --emit-dc` writes, per block,
++`syn/dc/<block>.tcl` (DC: analyze, elaborate with the same parameters,
++500 MHz clock, `compile_ultra`, area/timing/power reports, netlist, SDC,
++SDF) and `syn/dc/<block>_pt.tcl` (PrimeTime PX with a VCD/SAIF). Set
++`RTL=<repo>/rtl` and `TARGET_DB=<your .db>`. The gate-level VCD can come
++from the existing testbenches run on the DC netlist + SDF.
+diff --git a/syn/dc/acc_bank.tcl b/syn/dc/acc_bank.tcl
+new file mode 100644
+index 0000000..b7768ed
+--- /dev/null
++++ b/syn/dc/acc_bank.tcl
+@@ -0,0 +1,32 @@
++# Synopsys DC script for block 'acc_bank', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/acc_bank.tcl | tee syn/dc/acc_bank.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_acc_bank
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v \
++    $RTL/../syn/wrappers/acc_adders.v ]
++elaborate acc_adders -parameters "NRAC=32"
++current_design acc_adders
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > acc_bank_area.rpt
++report_timing -max_paths 5  > acc_bank_timing.rpt
++report_power                > acc_bank_power_default.rpt
++write -format verilog -hierarchy -output acc_bank_netlist.v
++write_sdc acc_bank.sdc
++write_sdf acc_bank.sdf
+diff --git a/syn/dc/acc_bank_pt.tcl b/syn/dc/acc_bank_pt.tcl
+new file mode 100644
+index 0000000..f5aaa27
+--- /dev/null
++++ b/syn/dc/acc_bank_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'acc_bank', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/acc_bank_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog acc_bank_netlist.v
++current_design acc_adders
++link
++read_sdc acc_bank.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > acc_bank_power.rpt
+diff --git a/syn/dc/bqu.tcl b/syn/dc/bqu.tcl
+new file mode 100644
+index 0000000..af092d5
+--- /dev/null
++++ b/syn/dc/bqu.tcl
+@@ -0,0 +1,32 @@
++# Synopsys DC script for block 'bqu', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/bqu.tcl | tee syn/dc/bqu.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_bqu
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v \
++    $RTL/bqu/bqu.v ]
++elaborate bqu -parameters "D=128,BMAX=4"
++current_design bqu
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > bqu_area.rpt
++report_timing -max_paths 5  > bqu_timing.rpt
++report_power                > bqu_power_default.rpt
++write -format verilog -hierarchy -output bqu_netlist.v
++write_sdc bqu.sdc
++write_sdf bqu.sdf
+diff --git a/syn/dc/bqu_pt.tcl b/syn/dc/bqu_pt.tcl
+new file mode 100644
+index 0000000..d0d2be8
+--- /dev/null
++++ b/syn/dc/bqu_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'bqu', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/bqu_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog bqu_netlist.v
++current_design bqu
++link
++read_sdc bqu.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > bqu_power.rpt
+diff --git a/syn/dc/fifo.tcl b/syn/dc/fifo.tcl
+new file mode 100644
+index 0000000..6a43e83
+--- /dev/null
++++ b/syn/dc/fifo.tcl
+@@ -0,0 +1,29 @@
++# Synopsys DC script for block 'fifo', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/fifo.tcl | tee syn/dc/fifo.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_fifo
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/array/fifo.v ]
++elaborate fifo -parameters "W=512,DEPTH=8"
++current_design fifo
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > fifo_area.rpt
++report_timing -max_paths 5  > fifo_timing.rpt
++report_power                > fifo_power_default.rpt
++write -format verilog -hierarchy -output fifo_netlist.v
++write_sdc fifo.sdc
++write_sdf fifo.sdf
+diff --git a/syn/dc/fifo_pt.tcl b/syn/dc/fifo_pt.tcl
+new file mode 100644
+index 0000000..b60223c
+--- /dev/null
++++ b/syn/dc/fifo_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'fifo', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/fifo_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog fifo_netlist.v
++current_design fifo
++link
++read_sdc fifo.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > fifo_power.rpt
+diff --git a/syn/dc/fp16_add.tcl b/syn/dc/fp16_add.tcl
+new file mode 100644
+index 0000000..3c39b64
+--- /dev/null
++++ b/syn/dc/fp16_add.tcl
+@@ -0,0 +1,31 @@
++# Synopsys DC script for block 'fp16_add', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/fp16_add.tcl | tee syn/dc/fp16_add.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_fp16_add
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v ]
++elaborate fp_add -parameters "EW=5,MW=10"
++current_design fp_add
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > fp16_add_area.rpt
++report_timing -max_paths 5  > fp16_add_timing.rpt
++report_power                > fp16_add_power_default.rpt
++write -format verilog -hierarchy -output fp16_add_netlist.v
++write_sdc fp16_add.sdc
++write_sdf fp16_add.sdf
+diff --git a/syn/dc/fp16_add_pt.tcl b/syn/dc/fp16_add_pt.tcl
+new file mode 100644
+index 0000000..15f502e
+--- /dev/null
++++ b/syn/dc/fp16_add_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'fp16_add', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/fp16_add_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog fp16_add_netlist.v
++current_design fp_add
++link
++read_sdc fp16_add.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > fp16_add_power.rpt
+diff --git a/syn/dc/fp16_mul.tcl b/syn/dc/fp16_mul.tcl
+new file mode 100644
+index 0000000..b840243
+--- /dev/null
++++ b/syn/dc/fp16_mul.tcl
+@@ -0,0 +1,31 @@
++# Synopsys DC script for block 'fp16_mul', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/fp16_mul.tcl | tee syn/dc/fp16_mul.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_fp16_mul
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v ]
++elaborate fp_mul -parameters "EW=5,MW=10"
++current_design fp_mul
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > fp16_mul_area.rpt
++report_timing -max_paths 5  > fp16_mul_timing.rpt
++report_power                > fp16_mul_power_default.rpt
++write -format verilog -hierarchy -output fp16_mul_netlist.v
++write_sdc fp16_mul.sdc
++write_sdf fp16_mul.sdf
+diff --git a/syn/dc/fp16_mul_pt.tcl b/syn/dc/fp16_mul_pt.tcl
+new file mode 100644
+index 0000000..323eae6
+--- /dev/null
++++ b/syn/dc/fp16_mul_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'fp16_mul', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/fp16_mul_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog fp16_mul_netlist.v
++current_design fp_mul
++link
++read_sdc fp16_mul.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > fp16_mul_power.rpt
+diff --git a/syn/dc/fp32_add.tcl b/syn/dc/fp32_add.tcl
+new file mode 100644
+index 0000000..6ed8dc9
+--- /dev/null
++++ b/syn/dc/fp32_add.tcl
+@@ -0,0 +1,31 @@
++# Synopsys DC script for block 'fp32_add', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/fp32_add.tcl | tee syn/dc/fp32_add.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_fp32_add
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v ]
++elaborate fp_add -parameters "EW=8,MW=23"
++current_design fp_add
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > fp32_add_area.rpt
++report_timing -max_paths 5  > fp32_add_timing.rpt
++report_power                > fp32_add_power_default.rpt
++write -format verilog -hierarchy -output fp32_add_netlist.v
++write_sdc fp32_add.sdc
++write_sdf fp32_add.sdf
+diff --git a/syn/dc/fp32_add_pt.tcl b/syn/dc/fp32_add_pt.tcl
+new file mode 100644
+index 0000000..2ecad3c
+--- /dev/null
++++ b/syn/dc/fp32_add_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'fp32_add', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/fp32_add_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog fp32_add_netlist.v
++current_design fp_add
++link
++read_sdc fp32_add.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > fp32_add_power.rpt
+diff --git a/syn/dc/lgu.tcl b/syn/dc/lgu.tcl
+new file mode 100644
+index 0000000..2493cdd
+--- /dev/null
++++ b/syn/dc/lgu.tcl
+@@ -0,0 +1,32 @@
++# Synopsys DC script for block 'lgu', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/lgu.tcl | tee syn/dc/lgu.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_lgu
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v \
++    $RTL/lut/lgu.v ]
++elaborate lgu
++current_design lgu
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > lgu_area.rpt
++report_timing -max_paths 5  > lgu_timing.rpt
++report_power                > lgu_power_default.rpt
++write -format verilog -hierarchy -output lgu_netlist.v
++write_sdc lgu.sdc
++write_sdf lgu.sdf
+diff --git a/syn/dc/lgu_pt.tcl b/syn/dc/lgu_pt.tcl
+new file mode 100644
+index 0000000..d095ecf
+--- /dev/null
++++ b/syn/dc/lgu_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'lgu', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/lgu_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog lgu_netlist.v
++current_design lgu
++link
++read_sdc lgu.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > lgu_power.rpt
+diff --git a/syn/dc/pe.tcl b/syn/dc/pe.tcl
+new file mode 100644
+index 0000000..a69a9a9
+--- /dev/null
++++ b/syn/dc/pe.tcl
+@@ -0,0 +1,33 @@
++# Synopsys DC script for block 'pe', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/pe.tcl | tee syn/dc/pe.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_pe
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v \
++    $RTL/lut/rac.v \
++    $RTL/lut/pe.v ]
++elaborate pe -parameters "NRAC=32"
++current_design pe
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > pe_area.rpt
++report_timing -max_paths 5  > pe_timing.rpt
++report_power                > pe_power_default.rpt
++write -format verilog -hierarchy -output pe_netlist.v
++write_sdc pe.sdc
++write_sdf pe.sdf
+diff --git a/syn/dc/pe_pt.tcl b/syn/dc/pe_pt.tcl
+new file mode 100644
+index 0000000..fa4ff55
+--- /dev/null
++++ b/syn/dc/pe_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'pe', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/pe_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog pe_netlist.v
++current_design pe
++link
++read_sdc pe.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > pe_power.rpt
+diff --git a/syn/dc/rac.tcl b/syn/dc/rac.tcl
+new file mode 100644
+index 0000000..d50b034
+--- /dev/null
++++ b/syn/dc/rac.tcl
+@@ -0,0 +1,32 @@
++# Synopsys DC script for block 'rac', generated by scripts/run_synth.py.
++# Set the environment first:  RTL = <repo>/rtl,  TARGET_DB = your standard-cell .db
++#   dc_shell -f syn/dc/rac.tcl | tee syn/dc/rac.log
++set RTL $env(RTL)
++set_app_var target_library $env(TARGET_DB)
++set_app_var link_library "* $env(TARGET_DB)"
++define_design_lib WORK -path ./work_rac
++analyze -format verilog -define SYNTHESIS [list \
++    $RTL/fp/fp_add.v \
++    $RTL/fp/fp_mul.v \
++    $RTL/fp/fp16_to_fp32.v \
++    $RTL/lut/rac.v ]
++elaborate rac
++current_design rac
++link
++uniquify
++if {[sizeof_collection [get_ports -quiet clk]] > 0} {
++    create_clock -name clk -period 2.0 [get_ports clk]
++    set ins [remove_from_collection [all_inputs] [get_ports clk]]
++} else {
++    create_clock -name clk -period 2.0
++    set ins [all_inputs]
++}
++set_input_delay 0 -clock clk $ins
++set_output_delay 0 -clock clk [all_outputs]
++compile_ultra
++report_area -hierarchy      > rac_area.rpt
++report_timing -max_paths 5  > rac_timing.rpt
++report_power                > rac_power_default.rpt
++write -format verilog -hierarchy -output rac_netlist.v
++write_sdc rac.sdc
++write_sdf rac.sdf
+diff --git a/syn/dc/rac_pt.tcl b/syn/dc/rac_pt.tcl
+new file mode 100644
+index 0000000..fbd3629
+--- /dev/null
++++ b/syn/dc/rac_pt.tcl
+@@ -0,0 +1,13 @@
++# PrimeTime PX power for block 'rac', generated by scripts/run_synth.py.
++# Needs the DC netlist/SDC and a VCD or SAIF from a gate-level simulation of
++# the netlist with the golden test vectors (the paper's method, Sec. V-C).
++#   pt_shell -f syn/dc/rac_pt.tcl
++set_app_var power_enable_analysis true
++set_app_var link_library "* $env(TARGET_DB)"
++read_verilog rac_netlist.v
++current_design rac
++link
++read_sdc rac.sdc
++read_vcd -strip_path tb/dut $env(VCD)     ;# or: read_saif ...
++update_power
++report_power -hierarchy > rac_power.rpt
+diff --git a/syn/results.json b/syn/results.json
+new file mode 100644
+index 0000000..bfb9fb5
+--- /dev/null
++++ b/syn/results.json
+@@ -0,0 +1,179 @@
++{
++ "period_ps": 2000,
++ "activity": 0.1,
++ "blocks": {
++  "fp16_add": {
++   "desc": "FP16 adder (combinational)",
++   "top": "fp_add",
++   "params": {
++    "EW": 5,
++    "MW": 10
++   },
++   "area_um2": 51.59862,
++   "cells": 630,
++   "wns_ps": -160.19,
++   "power_w_estimate": {
++    "internal": 1.4262e-05,
++    "switching": 2.2163e-05,
++    "leakage": 4.5422e-08,
++    "total": 3.647e-05
++   }
++  },
++  "fp16_mul": {
++   "desc": "FP16 multiplier (combinational)",
++   "top": "fp_mul",
++   "params": {
++    "EW": 5,
++    "MW": 10
++   },
++   "area_um2": 102.24954,
++   "cells": 1176,
++   "wns_ps": 0.0,
++   "power_w_estimate": {
++    "internal": 3.0016e-05,
++    "switching": 4.8344e-05,
++    "leakage": 8.8747e-08,
++    "total": 7.8449e-05
++   }
++  },
++  "fp32_add": {
++   "desc": "FP32 adder (combinational)",
++   "top": "fp_add",
++   "params": {
++    "EW": 8,
++    "MW": 23
++   },
++   "area_um2": 107.25048,
++   "cells": 1312,
++   "wns_ps": -1503.23,
++   "power_w_estimate": {
++    "internal": 2.7609e-05,
++    "switching": 4.2612e-05,
++    "leakage": 9.0695e-08,
++    "total": 7.0312e-05
++   }
++  },
++  "lgu": {
++   "desc": "LUT Generation Unit, 2 stages",
++   "top": "lgu",
++   "params": {},
++   "area_um2": 1711.79406,
++   "cells": 19592,
++   "wns_ps": -2601.02,
++   "power_w_estimate": {
++    "internal": 0.00076682,
++    "switching": 0.00096518,
++    "leakage": 1.4895e-06,
++    "total": 0.0017335
++   }
++  },
++  "rac": {
++   "desc": "one RAC: read + z add + FP32 accumulate",
++   "top": "rac",
++   "params": {},
++   "area_um2": 207.86706,
++   "cells": 2523,
++   "wns_ps": -4651.61,
++   "power_w_estimate": {
++    "internal": 8.4849e-05,
++    "switching": 0.0001043,
++    "leakage": 1.7708e-07,
++    "total": 0.00018933
++   }
++  },
++  "pe": {
++   "desc": "PE: LUT reg + 32 RACs + weight reg",
++   "top": "pe",
++   "params": {
++    "NRAC": 32
++   },
++   "area_um2": 6934.3209,
++   "cells": 84105,
++   "wns_ps": -5165.77,
++   "power_w_estimate": {
++    "internal": 0.0031141,
++    "switching": 0.0035854,
++    "leakage": 5.9642e-06,
++    "total": 0.0067055
++   }
++  },
++  "fifo": {
++   "desc": "one OS-V row Weight FIFO (128 x 4 bit x 8)",
++   "top": "fifo",
++   "params": {
++    "W": 512,
++    "DEPTH": 8
++   },
++   "area_um2": 2179.25802,
++   "cells": 18490,
++   "wns_ps": -21368.47,
++   "power_w_estimate": {
++    "internal": 0.0035545,
++    "switching": 0.00026477,
++    "leakage": 1.7094e-06,
++    "total": 0.0038209
++   }
++  },
++  "acc_bank": {
++   "desc": "accumulator adders of one column (32 FP32)",
++   "top": "acc_adders",
++   "params": {
++    "NRAC": 32
++   },
++   "area_um2": 4017.0816,
++   "cells": 48256,
++   "wns_ps": -1639.19,
++   "power_w_estimate": {
++    "internal": 0.0016957,
++    "switching": 0.001461,
++    "leakage": 3.4384e-06,
++    "total": 0.0031601
++   }
++  },
++  "bqu": {
++   "desc": "BQU, D = 128, 4 planes, pipelined",
++   "top": "bqu",
++   "params": {
++    "D": 128,
++    "BMAX": 4
++   },
++   "area_um2": 46801.01268,
++   "cells": 456264,
++   "wns_ps": -7159.43,
++   "power_w_estimate": {
++    "internal": 0.046431,
++    "switching": 0.019827,
++    "leakage": 4.0392e-05,
++    "total": 0.066299
++   }
++  }
++ },
++ "core": [
++  {
++   "part": "PE array (128 PEs x 32 RACs)",
++   "area_mm2": 0.8875930752,
++   "power_mw_estimate": 858.304
++  },
++  {
++   "part": "LGUs (32)",
++   "area_mm2": 0.05477740992,
++   "power_mw_estimate": 55.472
++  },
++  {
++   "part": "BQU",
++   "area_mm2": 0.04680101268,
++   "power_mw_estimate": 66.29899999999999
++  },
++  {
++   "part": "Weight FIFOs (32)",
++   "area_mm2": 0.06973625664000001,
++   "power_mw_estimate": 122.2688
++  },
++  {
++   "part": "Accumulator adders (4 x 32 FP32)",
++   "area_mm2": 0.0160683264,
++   "power_mw_estimate": 12.6404
++  }
++ ],
++ "core_total_mm2": 1.07497608084
++}
+\ No newline at end of file
+diff --git a/syn/results.md b/syn/results.md
+new file mode 100644
+index 0000000..410cd30
+--- /dev/null
++++ b/syn/results.md
+@@ -0,0 +1,28 @@
++# Synthesis results (Yosys + ASAP7 RVT TT, generated by scripts/run_synth.py)
++
++Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (OpenSTA, default input activity 0.1), not from simulation activity.
++
++## Blocks
++
++| Block | What | Area (um²) | Cells | WNS (ps, 0 = met, unsized) | Power est. (mW) |
++|---|---|---:|---:|---:|---:|
++| fp16_add | FP16 adder (combinational) | 51.6 | 630 | -160.19 | 0.036 |
++| fp16_mul | FP16 multiplier (combinational) | 102.2 | 1176 | 0.0 | 0.078 |
++| fp32_add | FP32 adder (combinational) | 107.3 | 1312 | -1503.23 | 0.070 |
++| lgu | LUT Generation Unit, 2 stages | 1711.8 | 19592 | -2601.02 | 1.734 |
++| rac | one RAC: read + z add + FP32 accumulate | 207.9 | 2523 | -4651.61 | 0.189 |
++| pe | PE: LUT reg + 32 RACs + weight reg | 6934.3 | 84105 | -5165.77 | 6.705 |
++| fifo | one OS-V row Weight FIFO (128 x 4 bit x 8) | 2179.3 | 18490 | -21368.47 | 3.821 |
++| acc_bank | accumulator adders of one column (32 FP32) | 4017.1 | 48256 | -1639.19 | 3.160 |
++| bqu | BQU, D = 128, 4 planes, pipelined | 46801.0 | 456264 | -7159.43 | 66.299 |
++
++## 32×4 core (sum of blocks)
++
++| Part | Area (mm²) | Share | Paper (mm², Table VII) | Power est. (mW) |
++|---|---:|---:|---:|---:|
++| PE array (128 PEs x 32 RACs) | 0.8876 | 82.6% | 0.459 | 858.3 |
++| LGUs (32) | 0.0548 | 5.1% | 0.017 | 55.5 |
++| BQU | 0.0468 | 4.4% | 0.014 | 66.3 |
++| Weight FIFOs (32) | 0.0697 | 6.5% | 0.03 | 122.3 |
++| Accumulator adders (4 x 32 FP32) | 0.0161 | 1.5% |  | 12.6 |
++| Total | 1.0750 | 100% | 0.532 (incl. control) | 1115.0 |
+diff --git a/syn/wrappers/acc_adders.v b/syn/wrappers/acc_adders.v
+new file mode 100644
+index 0000000..c046e45
+--- /dev/null
++++ b/syn/wrappers/acc_adders.v
+@@ -0,0 +1,25 @@
++// Synthesis-only wrapper: the arithmetic of one accumulator bank
++// (rtl/array/accumulator.v) without its storage, which is an SRAM.
++// NRAC FP32 adders: old (read from the bank, or +0) + din, registered.
++`default_nettype none
++module acc_adders #(
++    parameter NRAC = 32
++) (
++    input  wire                clk,
++    input  wire                first,
++    input  wire                valid,
++    input  wire [32*NRAC-1:0]  old,
++    input  wire [32*NRAC-1:0]  din,
++    output reg  [32*NRAC-1:0]  sum_q
++);
++    wire [32*NRAC-1:0] base = first ? {32*NRAC{1'b0}} : old;
++    wire [32*NRAC-1:0] sum;
++    genvar j;
++    generate
++        for (j = 0; j < NRAC; j = j + 1) begin : g_add
++            fp_add #(.EW(8), .MW(23)) u_add (.a(base[32*j +: 32]), .b(din[32*j +: 32]), .y(sum[32*j +: 32]));
++        end
++    endgenerate
++    always @(posedge clk) if (valid) sum_q <= sum;
++endmodule
++`default_nettype wire

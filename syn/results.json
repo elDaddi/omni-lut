@@ -1,0 +1,179 @@
+{
+ "period_ps": 2000,
+ "activity": 0.1,
+ "blocks": {
+  "fp16_add": {
+   "desc": "FP16 adder (combinational)",
+   "top": "fp_add",
+   "params": {
+    "EW": 5,
+    "MW": 10
+   },
+   "area_um2": 51.59862,
+   "cells": 630,
+   "wns_ps": -160.19,
+   "power_w_estimate": {
+    "internal": 1.4262e-05,
+    "switching": 2.2163e-05,
+    "leakage": 4.5422e-08,
+    "total": 3.647e-05
+   }
+  },
+  "fp16_mul": {
+   "desc": "FP16 multiplier (combinational)",
+   "top": "fp_mul",
+   "params": {
+    "EW": 5,
+    "MW": 10
+   },
+   "area_um2": 102.24954,
+   "cells": 1176,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 3.0016e-05,
+    "switching": 4.8344e-05,
+    "leakage": 8.8747e-08,
+    "total": 7.8449e-05
+   }
+  },
+  "fp32_add": {
+   "desc": "FP32 adder (combinational)",
+   "top": "fp_add",
+   "params": {
+    "EW": 8,
+    "MW": 23
+   },
+   "area_um2": 107.25048,
+   "cells": 1312,
+   "wns_ps": -1503.23,
+   "power_w_estimate": {
+    "internal": 2.7609e-05,
+    "switching": 4.2612e-05,
+    "leakage": 9.0695e-08,
+    "total": 7.0312e-05
+   }
+  },
+  "lgu": {
+   "desc": "LUT Generation Unit, 2 stages",
+   "top": "lgu",
+   "params": {},
+   "area_um2": 1711.79406,
+   "cells": 19592,
+   "wns_ps": -2601.02,
+   "power_w_estimate": {
+    "internal": 0.00076682,
+    "switching": 0.00096518,
+    "leakage": 1.4895e-06,
+    "total": 0.0017335
+   }
+  },
+  "rac": {
+   "desc": "one RAC: read + z add + FP32 accumulate",
+   "top": "rac",
+   "params": {},
+   "area_um2": 207.86706,
+   "cells": 2523,
+   "wns_ps": -4651.61,
+   "power_w_estimate": {
+    "internal": 8.4849e-05,
+    "switching": 0.0001043,
+    "leakage": 1.7708e-07,
+    "total": 0.00018933
+   }
+  },
+  "pe": {
+   "desc": "PE: LUT reg + 32 RACs + weight reg",
+   "top": "pe",
+   "params": {
+    "NRAC": 32
+   },
+   "area_um2": 6934.3209,
+   "cells": 84105,
+   "wns_ps": -5165.77,
+   "power_w_estimate": {
+    "internal": 0.0031141,
+    "switching": 0.0035854,
+    "leakage": 5.9642e-06,
+    "total": 0.0067055
+   }
+  },
+  "fifo": {
+   "desc": "one OS-V row Weight FIFO (128 x 4 bit x 8)",
+   "top": "fifo",
+   "params": {
+    "W": 512,
+    "DEPTH": 8
+   },
+   "area_um2": 2179.25802,
+   "cells": 18490,
+   "wns_ps": -21368.47,
+   "power_w_estimate": {
+    "internal": 0.0035545,
+    "switching": 0.00026477,
+    "leakage": 1.7094e-06,
+    "total": 0.0038209
+   }
+  },
+  "acc_bank": {
+   "desc": "accumulator adders of one column (32 FP32)",
+   "top": "acc_adders",
+   "params": {
+    "NRAC": 32
+   },
+   "area_um2": 4017.0816,
+   "cells": 48256,
+   "wns_ps": -1639.19,
+   "power_w_estimate": {
+    "internal": 0.0016957,
+    "switching": 0.001461,
+    "leakage": 3.4384e-06,
+    "total": 0.0031601
+   }
+  },
+  "bqu": {
+   "desc": "BQU, D = 128, 4 planes, pipelined",
+   "top": "bqu",
+   "params": {
+    "D": 128,
+    "BMAX": 4
+   },
+   "area_um2": 46801.01268,
+   "cells": 456264,
+   "wns_ps": -7159.43,
+   "power_w_estimate": {
+    "internal": 0.046431,
+    "switching": 0.019827,
+    "leakage": 4.0392e-05,
+    "total": 0.066299
+   }
+  }
+ },
+ "core": [
+  {
+   "part": "PE array (128 PEs x 32 RACs)",
+   "area_mm2": 0.8875930752,
+   "power_mw_estimate": 858.304
+  },
+  {
+   "part": "LGUs (32)",
+   "area_mm2": 0.05477740992,
+   "power_mw_estimate": 55.472
+  },
+  {
+   "part": "BQU",
+   "area_mm2": 0.04680101268,
+   "power_mw_estimate": 66.29899999999999
+  },
+  {
+   "part": "Weight FIFOs (32)",
+   "area_mm2": 0.06973625664000001,
+   "power_mw_estimate": 122.2688
+  },
+  {
+   "part": "Accumulator adders (4 x 32 FP32)",
+   "area_mm2": 0.0160683264,
+   "power_mw_estimate": 12.6404
+  }
+ ],
+ "core_total_mm2": 1.07497608084
+}

@@ -12,7 +12,10 @@ Figures (PNG, 16:9, 200 dpi) and a CSV of the numbers behind each one:
 
 Where our numbers come from (re-run this script after any of them changes):
   fig1  results/a1_naive_uniform.jsonl (FP16), results/a3_omni_opt1.3b.jsonl,
-        results/a6_w4g64_opt1.3b.jsonl
+        results/a6_w4g64_opt1.3b.jsonl, results/bcq_gap_opt1.3b.jsonl. "Ours" = the
+        current defaults (calibration keep_first 1, BCQ key offset at the BC-UQ
+        midpoint, label "-zpmid"); rows from before that fix (keep_first 0, joint
+        offset) are drawn as "before the fix".
   fig2  results/a6_zeroshot_opt6.7b.jsonl, plus any --zeroshot-log file (the JSON or
         "RESULT ... | <config>" lines that scripts/zeroshot.py prints), plus the
         ZEROSHOT_SEEN rows below for configs found nowhere else
@@ -21,7 +24,8 @@ Where our numbers come from (re-run this script after any of them changes):
         table in configs/sim/omni_opt6.7b.yaml and once with
         configs/sim/energy_synth_asap7.yaml (Yosys power estimates)
 Only the default (paper-faithful) settings are plotted: AS-Bit 25 %, greedy encoder,
-BC-UQ values in groups of 64, no sink-token fix, W4 = BCQ in groups of 64.
+BC-UQ values in groups of 64, no sink-token fix, W4 = BCQ in groups of 64,
+calibration keeps the first token of each window, BCQ key offset = BC-UQ midpoint.
 Needs matplotlib and pyyaml.
 """
 import argparse
@@ -117,7 +121,7 @@ def _save(fig, out_dir, name, rows, header):
 
 
 # ---------------------------------------------------------------- reading results
-DEFAULT_KV = re.compile(r"^K(\d)V\1-k(bcq|bcuq)-greedy-as25-vbcuqg64$")
+DEFAULT_KV = re.compile(r"^K(\d)V\1-k(bcq|bcuq)-greedy(-zpmid)?-as25-vbcuqg64$")
 
 
 def classify(label):
@@ -158,30 +162,44 @@ def zs_name(c):
 
 # ---------------------------------------------------------------- figure 1
 def fig_ppl(out_dir):
-    ours = {}
+    ours, before = {}, {}
     for r in read_jsonl(os.path.join(ROOT, "results/a1_naive_uniform.jsonl")):
         if r["model"].endswith("opt-1.3b") and r["config"] == "none":
             ours["FP16"] = r["ppl"]
-    for fn in ["results/a3_omni_opt1.3b.jsonl", "results/a6_w4g64_opt1.3b.jsonl"]:
+    for fn in ["results/a3_omni_opt1.3b.jsonl", "results/a6_w4g64_opt1.3b.jsonl",
+               "results/bcq_gap_opt1.3b.jsonl"]:
         for r in read_jsonl(os.path.join(ROOT, fn)):
+            if not r["model"].endswith("opt-1.3b") or r.get("fp_first_tokens", 0) != 0:
+                continue
             c = classify(r["config"])
-            if c and c[1] and r.get("fp_first_tokens", 0) == 0:
-                key = (("W4" if c[0] == "W4" else "") + c[1], c[2])
-                ours[key] = r["ppl"]  # last row wins (re-runs)
+            if not (c and c[1]):
+                continue
+            key = (("W4" if c[0] == "W4" else "") + c[1], c[2])
+            kf = (r.get("calib") or {}).get("keep_first", 0)
+            mid = "-zpmid" in r["config"]
+            if kf == 1 and (c[2] == "bcuq" or mid):
+                ours[key] = r["ppl"]  # current defaults; last row wins (re-runs)
+            elif kf == 0 and not mid:
+                before[key] = r["ppl"]  # before the BCQ-gap fix
     fp = ours.get("FP16", PAPER_PPL["FP16"])
 
     cats = [("KV4", "bcuq"), ("KV4", "bcq"), ("KV3", "bcuq"), ("KV3", "bcq"),
             ("W4KV4", "bcuq"), ("W4KV4", "bcq")]
     name = {"bcq": "BCQ keys", "bcuq": "BC-UQ keys"}
     fig, ax = plt.subplots(figsize=SIZE)
-    fig.subplots_adjust(left=0.18, right=0.74, top=0.8, bottom=0.12)
+    fig.subplots_adjust(left=0.18, right=0.70, top=0.8, bottom=0.12)
     ys = list(range(len(cats)))[::-1]
     rows = []
     xmax = 0
     for y, c in zip(ys, cats):
-        p, o = PAPER_PPL[c], ours.get(c)
+        p, o, bf = PAPER_PPL[c], ours.get(c), before.get(c)
         rows.append([f"{c[0]} {name[c[1]]}", p, "" if o is None else round(o, 2),
-                     "" if o is None else round(o - p, 2)])
+                     "" if o is None else round(o - p, 2), "" if bf is None else round(bf, 2)])
+        if bf is not None and c[1] == "bcq":
+            ax.scatter([bf], [y], s=60, marker="x", color=INK2, linewidth=1.8, zorder=3)
+            ax.plot([o if o is not None else p, bf], [y, y], color=GRID, linewidth=1.5,
+                    linestyle=(0, (3, 2)), zorder=0)
+            xmax = max(xmax, bf)
         if o is not None:
             ax.plot([p, o], [y, y], color=AXIS, linewidth=2, zorder=1)
             ax.scatter([o], [y], s=70, color=OURS_C, zorder=5)
@@ -193,10 +211,12 @@ def fig_ppl(out_dir):
     right = xmax + 0.15
     ax.set_xlim(fp - 0.25, right + (right - fp) * 0.02)
     for y, c in zip(ys, cats):
-        p, o = PAPER_PPL[c], ours.get(c)
+        p, o, bf = PAPER_PPL[c], ours.get(c), before.get(c)
         txt = f"paper {p:.2f}   ours " + ("pending" if o is None else f"{o:.2f}  ({o - p:+.2f})")
+        if bf is not None and c[1] == "bcq":
+            txt += f"\nbefore the fix {bf:.2f}"
         ax.annotate(txt, (1.01, y), xycoords=("axes fraction", "data"), va="center", fontsize=10.5,
-                    color=INK)
+                    color=INK, linespacing=1.3)
     ax.set_yticks(ys, [f"{c[0]}  ·  {name[c[1]]}" for c in cats], fontsize=11.5, color=INK)
     ax.set_ylim(-0.6, len(cats) - 0.2)
     ax.set_xlabel("WikiText-2 perplexity (lower is better)")
@@ -205,11 +225,13 @@ def fig_ppl(out_dir):
         ax.axhline(y, color=GRID, linewidth=0.8)
     h1 = ax.scatter([], [], s=90, facecolor=SURFACE, edgecolor=PAPER_C, linewidth=2.2, label="Paper (Tables II, III)")
     h2 = ax.scatter([], [], s=90, color=OURS_C, label="Ours")
-    ax.legend(handles=[h1, h2], loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, fontsize=10.5)
-    _title(fig, "OPT-1.3B perplexity: BC-UQ keys match the paper, BCQ keys fall short",
-           "WikiText-2, seq 2048. AS-Bit 25 %, BC-UQ values (group 64). W4 = BCQ weights, group 64. "
-           "Gap to the paper in brackets.")
-    _save(fig, out_dir, "fig1_ppl_opt1.3b", rows, ["config", "paper_ppl", "ours_ppl", "ours_minus_paper"])
+    h3 = ax.scatter([], [], s=60, marker="x", color=INK2, linewidth=1.8, label="BCQ keys before the fix")
+    ax.legend(handles=[h1, h2, h3], loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=3, fontsize=10.5)
+    _title(fig, "OPT-1.3B perplexity: BC-UQ and BCQ keys both match the paper",
+           "WikiText-2, seq 2048, AS-Bit 25 %, W4 = BCQ group 64. BCQ fix: calibration keeps each "
+           "window's first token, key offset = BC-UQ midpoint.")
+    _save(fig, out_dir, "fig1_ppl_opt1.3b", rows,
+          ["config", "paper_ppl", "ours_ppl", "ours_minus_paper", "ours_before_fix"])
 
 
 # ---------------------------------------------------------------- figure 2

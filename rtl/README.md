@@ -1,4 +1,4 @@
-# Track C RTL: LUT datapath (C1) and the 32×4 array (C2)
+# Track C RTL: LUT datapath (C1), the 32×4 array (C2) and the BQU (C3)
 
 Verilog for the part of Omni-LUT that does the multiplications: the **LGU**
 (LUT Generation Unit, paper Sec. IV-C, Fig. 8) and the **PE with RAC units**
@@ -20,9 +20,11 @@ number formats).
 | `array/lut_core.v` | C2: buffers (activations, α, zp, step list, binary weights) + the dataflow controller (FSM) + `lut_array`. Start it, wait for `done`, read results from the accumulator. |
 | `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds the WS folds; stores the OS-V tiles. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
+| `bqu/bqu.v` | C3: BCQ Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree, zp, step, α) for Values, calibrated per-channel zp/α for Keys, then the greedy BEA, one bit-plane per pipeline stage. Latency 4 + BMAX. |
 | `tb/tb_fp.v` | Checks each FP unit on ~240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
 | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each half-LUT and each `z`. |
 | `tb/tb_pe_row.v` | One array row: LGU + 4 PEs × 32 RACs. Checks every partial sum after every step in OS-V mode (and the final outputs), then again in WS mode with `psum_in` taken from the golden partial sums. |
+| `tb/tb_bqu.v` | BQU on one golden case (`scripts/export_bqu_vectors.py`): every token's bit-planes, zp and α. |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`), checks every output, prints the cycle count. Array size by parameters (`-Ptb_core.ROWS=4` ...). |
 
 ## The array (C2)
@@ -98,9 +100,32 @@ start-up per run, ~0.1 ms per RAC update), hence the small array by default.
 * RAC read + FP16 `z` add + FP32 add is one combinational path, registered
   once. Fine for function; pipelining for 500 MHz is a C4/C5 (synthesis) question.
 
+## The BQU (C3)
+
+Golden model: `omnilut/lut/golden_model/bqu.py` (tests: `tests/test_bqu.py`).
+Every step is one FP16 operation, as in the RTL:
+
+    Value (TSE):  x_min, x_max by a pairwise tree; zp = (x_max + x_min)·0.5;
+                  δ = (x_max − x_min)·fp16(1/(2^b−1)); α_i = δ·2^(b−2−i)
+    Key:          zp_c, α_{i,c} from calibration (α = 0 on planes a channel lacks)
+    BEA:          r = x − zp;  s_i = sign(r) (sign(±0) = +1);  r = r − s_i·α_i
+
+Choices the paper leaves open: FP16 arithmetic throughout; divide by 2^b−1
+as a multiply by the rounded reciprocal; a constant token gives δ = 0
+(software clamps δ to 1e-8). Because the A2–A4 software quantizers decide in
+FP32 (values: exact comparison with the level centres), the FP16 BQU picks
+the neighbouring level for about 0.02–0.1% of elements, always values
+within FP16 rounding of a decision boundary (`tests/test_bqu.py` checks
+"at most one level off, under 0.3%"). Not yet measured: whether that
+changes perplexity (it should not; worth one run later).
+
+Not in C3 yet: writing the BQU's bit-planes into the array's weight buffer
+(the Key path transposes: tokens become columns), i.e. a full
+quantize-then-attend run in RTL.
+
 ## Next stages
 
-* C3: BQU (TSE + BEA), the online K/V quantizer feeding the weight buffer.
+* C3b: connect the BQU to the weight buffer (KV-cache write path).
 * C4–C5: synthesis. Yosys reads and elaborates everything (`lgu`, `rac` and
   a small `lut_array` were synthesized to generic cells; no timing or area
   numbers yet). The buffers in `lut_core` are plain register arrays and

@@ -1,0 +1,164 @@
+// One row of the array against the golden model: the LGU feeding NPE PEs of
+// NRAC RACs each (default 4 x 32 = 128 columns, one row of the 32x4 array).
+// The LUT goes to all PEs at once (as in OS-V broadcast). Output column n is
+// RAC n % NRAC of PE n / NRAC; columns >= N are unused.
+//
+// Two passes over every activation row m of the case:
+//   OS-V: patterns from w_stream, accumulate in place; after every step all N
+//         partial sums must equal acc.hex, and the end result out.hex.
+//   WS:   patterns loaded into the weight registers, psum_in = the golden
+//         partial sum of the previous step; after every step psum_out must
+//         equal acc.hex (checks the WS read-add path step by step).
+//   vvp tb_pe_row +dir=results/test_vectors/<case>
+`timescale 1ns/1ps
+`default_nettype none
+module tb_pe_row;
+    parameter NRAC = 32;
+    parameter NPE  = 4;
+    localparam NC   = NRAC * NPE;
+    localparam MAXW = 1 << 16;
+
+    reg clk = 0, rst = 1;
+    always #5 clk = ~clk;
+
+    // ---------------- DUT: LGU + NPE PEs ----------------
+    reg          in_valid = 0, in_first = 0;
+    reg  [63:0]  in_a = 0, in_alpha = 0, in_zp = 0;
+    wire         l_valid, l_first;
+    wire [127:0] l_lut;
+    wire [15:0]  l_z;
+    lgu u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+               .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
+               .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut), .out_z(l_z));
+
+    reg              mode_ws = 0, acc_clr = 0;
+    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of the step in d3 / d2
+    reg  [32*NC-1:0] psum_in;
+    wire [32*NC-1:0] psum_out;
+    reg              d1 = 0, d2 = 0, d3 = 0, d4 = 0;   // step valid, delayed
+    integer          s1, s2, s3, s4;                   // step index, delayed
+
+    genvar p;
+    generate
+        for (p = 0; p < NPE; p = p + 1) begin : g_pe
+            pe #(.NRAC(NRAC)) u_pe (
+                .clk(clk), .rst(rst), .mode_ws(mode_ws),
+                .lut_load(l_valid), .lut_in(l_lut), .z_in(l_z), .first_in(l_first),
+                .lut_out(), .z_out(), .first_out(),
+                .w_load(d2), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
+                .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
+                .rac_en(d3), .acc_clr(acc_clr),
+                .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
+                .psum_out(psum_out[32*NRAC*p +: 32*NRAC]));
+        end
+    endgenerate
+
+    // ---------------- golden data ----------------
+    reg [15:0] a_m [0:MAXW-1];
+    reg [15:0] alpha_m [0:MAXW-1];
+    reg [15:0] zp_m [0:MAXW-1];
+    reg [3:0]  sg_m [0:MAXW-1];       // (step, n)
+    reg [31:0] acc_m [0:4*MAXW-1];    // (step, m, n)
+    reg [31:0] out_m [0:MAXW-1];      // (m, n)
+    integer st_g [0:MAXW-1], st_i [0:MAXW-1];
+    integer M, Kp, N, B, NS, NG;
+
+    reg [8*512-1:0] dir, f;
+    integer fd, rc, s, m, j, n, errors, checks, cur_m, pass;
+
+    // tag pipeline, aligned with: d2 = LGU output, d3 = PE LUT register / rac_en,
+    // d4 = accumulators updated
+    reg [31:0] cur_s;
+    always @(posedge clk) begin
+        d1 <= in_valid; s1 <= cur_s;
+        d2 <= d1;       s2 <= s1;
+        d3 <= d2;       s3 <= s2;
+        d4 <= d3;       s4 <= s3;
+    end
+    // (recomputed on every clock edge, after the tags move; own loop variable)
+    integer q;
+    always @(s2 or s3 or cur_m or d2 or d3) begin
+        pat_now = 0; pat_next = 0; psum_in = 0;
+        for (q = 0; q < N; q = q + 1) begin
+            pat_now[4*q +: 4]  = sg_m[s3*N + q];
+            pat_next[4*q +: 4] = sg_m[s2*N + q];
+            psum_in[32*q +: 32] = (s3 == 0) ? 32'd0 : acc_m[((s3-1)*M + cur_m)*N + q];
+        end
+    end
+
+    // check the partial sums one cycle after each rac_en
+    integer c;
+    always @(negedge clk) if (!rst && d4) begin
+        for (c = 0; c < N; c = c + 1) begin
+            checks = checks + 1;
+            if (psum_out[32*c +: 32] !== acc_m[(s4*M + cur_m)*N + c]) begin
+                errors = errors + 1;
+                if (errors <= 10)
+                    $display("MISMATCH %0s step %0d row %0d col %0d: got %h want %h",
+                             mode_ws ? "WS" : "OS-V", s4, cur_m, c,
+                             psum_out[32*c +: 32], acc_m[(s4*M + cur_m)*N + c]);
+            end
+        end
+    end
+
+    initial begin
+        if (!$value$plusargs("dir=%s", dir)) begin $display("FAIL: give +dir=<case>"); $finish; end
+        $sformat(f, "%0s/dims.txt", dir);
+        fd = $fopen(f, "r");
+        if (fd == 0) begin $display("FAIL: cannot open %0s", f); $finish; end
+        rc = $fscanf(fd, "%d %d %d %d %d %d", M, Kp, N, B, NS, NG);
+        $fclose(fd);
+        if (N > NC) begin $display("FAIL: N=%0d > %0d columns", N, NC); $finish; end
+        $sformat(f, "%0s/steps.txt", dir);
+        fd = $fopen(f, "r");
+        for (s = 0; s < NS; s = s + 1) rc = $fscanf(fd, "%d %d", st_g[s], st_i[s]);
+        $fclose(fd);
+        $sformat(f, "%0s/a.hex", dir);     $readmemh(f, a_m, 0, M*Kp-1);
+        $sformat(f, "%0s/alpha.hex", dir); $readmemh(f, alpha_m, 0, Kp*B-1);
+        $sformat(f, "%0s/zp.hex", dir);    $readmemh(f, zp_m, 0, Kp-1);
+        $sformat(f, "%0s/signs.hex", dir); $readmemh(f, sg_m, 0, NS*N-1);
+        $sformat(f, "%0s/acc.hex", dir);   $readmemh(f, acc_m, 0, NS*M*N-1);
+        $sformat(f, "%0s/out.hex", dir);   $readmemh(f, out_m, 0, M*N-1);
+        errors = 0; checks = 0; cur_m = 0; cur_s = 0;
+        repeat (2) @(posedge clk);
+        rst <= 0;
+        for (pass = 0; pass < 2; pass = pass + 1) begin
+            mode_ws <= (pass == 1);
+            for (m = 0; m < M; m = m + 1) begin
+                @(posedge clk);
+                cur_m   <= m;
+                acc_clr <= 1;
+                @(posedge clk);
+                acc_clr <= 0;
+                for (s = 0; s < NS; s = s + 1) begin      // one step per cycle
+                    in_valid <= 1;
+                    cur_s    <= s;
+                    in_first <= (st_i[s] == 0);
+                    for (j = 0; j < 4; j = j + 1) begin
+                        in_a[16*j +: 16]     <= a_m[m*Kp + 4*st_g[s] + j];
+                        in_alpha[16*j +: 16] <= alpha_m[(4*st_g[s] + j)*B + st_i[s]];
+                        in_zp[16*j +: 16]    <= zp_m[4*st_g[s] + j];
+                    end
+                    @(posedge clk);
+                end
+                in_valid <= 0;
+                repeat (6) @(posedge clk);
+                if (pass == 0)                                // OS-V end result
+                    for (n = 0; n < N; n = n + 1) begin
+                        checks = checks + 1;
+                        if (psum_out[32*n +: 32] !== out_m[m*N + n]) begin
+                            errors = errors + 1;
+                            if (errors <= 10)
+                                $display("MISMATCH out row %0d col %0d: got %h want %h",
+                                         m, n, psum_out[32*n +: 32], out_m[m*N + n]);
+                        end
+                    end
+            end
+        end
+        if (errors == 0) $display("PASS pe_row %0s: M=%0d N=%0d steps=%0d, %0d words checked (OS-V + WS)",
+                                  dir, M, N, NS, checks);
+        else             $display("FAIL pe_row %0s: %0d errors", dir, errors);
+        $finish;
+    end
+endmodule
+`default_nettype wire

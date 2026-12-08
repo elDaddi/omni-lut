@@ -8,3 +8,6 @@ results/*.jsonl
 results/calib_cache/
 results/calib_params/
 results/sim/
+rtl/build/
+results/test_vectors/*/
+*.vcd

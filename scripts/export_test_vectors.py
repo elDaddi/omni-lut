@@ -17,6 +17,8 @@ Each case gets a folder results/test_vectors/<case>/ with:
     z.hex         per (group, activation row m): zero-point term, lut format
     acc.hex       per (step, m): the N partial sums after that step, acc format
     out.hex       final outputs M x N, row-major, acc format (= last acc rows)
+    steps.txt     one step per line: "group plane", in execution order
+    dims.txt      "M K_padded N b_max n_steps n_groups" (for the Verilog testbenches)
     case.pt       the same tensors for Python
 Steps are listed in meta.json["steps"] as [group, plane] in execution order.
 
@@ -125,6 +127,9 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool):
     write_lines(os.path.join(d, "z.hex"), zs)
     write_lines(os.path.join(d, "acc.hex"), accs)
     write_lines(os.path.join(d, "out.hex"), to_hex(out, A))
+    write_lines(os.path.join(d, "steps.txt"), [f"{t['group']} {t['plane']}" for t in st.trace])
+    n_groups = sum(t["z"] is not None for t in st.trace)
+    write_lines(os.path.join(d, "dims.txt"), [f"{M} {Kp} {N} {b} {len(st.trace)} {n_groups}"])
 
     ref = a.double() @ W.dequant()
     meta = dict(

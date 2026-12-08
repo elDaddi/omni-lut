@@ -146,6 +146,34 @@
     "leakage": 4.0392e-05,
     "total": 0.066299
    }
+  },
+  "fpe_pe": {
+   "desc": "baseline: FPE PE, FP16 mul + FP32 accumulate, WS",
+   "top": "fpe_pe",
+   "params": {},
+   "area_um2": 248.25366,
+   "cells": 2841,
+   "wns_ps": -3988.02,
+   "power_w_estimate": {
+    "internal": 0.00012056,
+    "switching": 0.00012636,
+    "leakage": 2.1145e-07,
+    "total": 0.00024713
+   }
+  },
+  "figlut_lgu": {
+   "desc": "baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages",
+   "top": "figlut_lgu",
+   "params": {},
+   "area_um2": 849.2121,
+   "cells": 9895,
+   "wns_ps": -391.99,
+   "power_w_estimate": {
+    "internal": 0.00046891,
+    "switching": 0.00046497,
+    "leakage": 7.3789e-07,
+    "total": 0.00093461
+   }
   }
  },
  "core": [

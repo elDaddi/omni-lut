@@ -15,6 +15,8 @@ Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (O
 | fifo | one OS-V row Weight FIFO (128 x 4 bit x 8) | 2179.3 | 18490 | -21368.47 | 3.821 |
 | acc_bank | accumulator adders of one column (32 FP32) | 4017.1 | 48256 | -1639.19 | 3.160 |
 | bqu | BQU, D = 128, 4 planes, pipelined | 46801.0 | 456264 | -7159.43 | 66.299 |
+| fpe_pe | baseline: FPE PE, FP16 mul + FP32 accumulate, WS | 248.3 | 2841 | -3988.02 | 0.247 |
+| figlut_lgu | baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages | 849.2 | 9895 | -391.99 | 0.935 |
 
 ## 32×4 core (sum of blocks)
 

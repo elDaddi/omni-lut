@@ -50,6 +50,9 @@ BLOCKS = {
     "fifo":       ("fifo", ["array/fifo.v"], dict(W=512, DEPTH=8), "one OS-V row Weight FIFO (128 x 4 bit x 8)"),
     "acc_bank":   ("acc_adders", FP + ["../syn/wrappers/acc_adders.v"], dict(NRAC=32), "accumulator adders of one column (32 FP32)"),
     "bqu":        ("bqu", FP + ["bqu/bqu.v"], dict(D=128, BMAX=4), "BQU, D = 128, 4 planes, pipelined"),
+    # baselines (sim/fp_array.py), priced in the simulator like the Omni-LUT blocks; not in the core sum
+    "fpe_pe":     ("fpe_pe", FP + ["baseline/fpe_pe.v"], {}, "baseline: FPE PE, FP16 mul + FP32 accumulate, WS"),
+    "figlut_lgu": ("figlut_lgu", FP + ["baseline/figlut_lgu.v"], {}, "baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages"),
 }
 # the 32x4 core as counts of blocks (buffers / SRAM not included)
 CORE = [("PE array (128 PEs x 32 RACs)", "pe", 128),

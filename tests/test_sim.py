@@ -141,6 +141,29 @@ def test_all_zero_table_gives_zero_energy():
     assert run(cfg(), e).total.energy_j == 0.0
 
 
+def test_block_level_keys_replace_primitive_formulas():
+    e = load_energy_table(ENERGY)
+    r1 = run(cfg(), e)
+    look = r1.total.energy_pj["pe_array"]
+    e2 = load_energy_table(ENERGY)
+    e2.values.update(rac_lookup=e2["lut_read"] + e2["fp16_add"], bqu_vector=0.0)
+    r2 = run(cfg(), e2)
+    assert r2.total.energy_pj["pe_array"] == pytest.approx(look)    # same price -> same energy
+    assert r2.total.energy_pj["bqu"] == 0.0
+    e3 = load_energy_table(ENERGY)
+    e3.values.update(lgu_lut_build=0.0, lgu_zp_extra=0.0)
+    assert run(cfg(), e3).total.energy_pj["lgu"] == 0.0
+
+
+def test_synth_energy_table_loads():
+    path = os.path.join(os.path.dirname(ENERGY), "energy_synth_asap7.yaml")
+    if not os.path.exists(path):
+        pytest.skip("run scripts/synth_to_energy.py first")
+    e = load_energy_table(path)
+    assert not e.is_placeholder and e["rac_lookup"] > 0
+    assert run(cfg(), e).total.energy_j > 0
+
+
 # --- B2 calibration (Fig. 10) ------------------------------------------------
 
 def test_fold_pipelining_never_slower():

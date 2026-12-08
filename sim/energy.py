@@ -15,6 +15,19 @@ REQUIRED = [
     "dram_bit", "static_power_mw",
 ]
 
+# Optional block-level energies (pJ), e.g. from synthesis (configs/sim/energy_synth_asap7.yaml).
+# When a key is present it replaces the primitive-op formula for that block;
+# when absent the formula below is used (energy_pratyush.yaml has none of them).
+#   rac_lookup      one RAC operation (LUT read + sign flip + accumulate), replaces lut_read + fp16_add
+#   lgu_lut_build   one LUT built by an LGU (all pipeline stages), replaces 4 mul + 12 add
+#   lgu_zp_extra    extra energy of a LUT that carries the zero-point term (first bit-plane)
+#   accum_add       one add in the output accumulator, replaces fp16_add there
+#   bqu_vector      one key or value head vector quantized by the BQU, replaces the compare/add/mul count
+#   fp_mac          one MAC of the baselines' FP16 PE (incl. its registers), replaces fp16_mul + fp16_add
+#   figlut_lut_build  one FIGLUT LUT (adders only), replaces figlut_lut_adds x fp16_add
+OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
+            "fp_mac", "figlut_lut_build"]
+
 COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
 # fp_array: FP16 systolic array of the baselines (FPE, FIGLUT's AA backend), incl. FPE's INT4->FP16 dequantizers
@@ -27,6 +40,10 @@ class EnergyTable:
 
     def __getitem__(self, k):
         return self.values[k]
+
+    def get(self, k, default=None):
+        v = self.values.get(k)
+        return default if v is None else v
 
     @property
     def is_placeholder(self):
@@ -46,22 +63,28 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     """Energy (pJ) of one op, split into components. cost: ArrayCost, bqu: BquCost."""
     g = hw.group_size
     out = dict.fromkeys(COMPONENTS, 0.0)
-    out["pe_array"] = (cost.lookups * (e["lut_read"] + e["fp16_add"])
+    lookup = e.get("rac_lookup", e["lut_read"] + e["fp16_add"])
+    accum = e.get("accum_add", e["fp16_add"])
+    out["pe_array"] = (cost.lookups * lookup
                        + cost.lut_entry_moves * e["lut_entry_move"]
                        + cost.weight_reg_bits * e["weight_reg_bit"])
     # LGU: scaling stage (4 multiplies) + table stage (6 add + 6 sub) per LUT;
     # zero-point term on the first bit-plane: 4-element dot product (4 mul + 3 add)
     # added to every stored entry (lut_entries adds).
-    per_lut = g * e["fp16_mul"] + 12 * e["fp16_add"]
-    per_zp = g * e["fp16_mul"] + (g - 1) * e["fp16_add"] + hw.lut_entries * e["fp16_add"]
+    per_lut = e.get("lgu_lut_build", g * e["fp16_mul"] + 12 * e["fp16_add"])
+    per_zp = e.get("lgu_zp_extra", g * e["fp16_mul"] + (g - 1) * e["fp16_add"] + hw.lut_entries * e["fp16_add"])
     out["lgu"] = cost.lut_builds * per_lut + cost.lut_builds_zp * per_zp
-    out["bqu"] = bqu.compares * e["compare"] + bqu.addsubs * e["fp16_add"] + bqu.muls * e["fp16_mul"]
+    if e.get("bqu_vector") is not None:
+        out["bqu"] = bqu.vectors * e["bqu_vector"]
+    else:
+        out["bqu"] = bqu.compares * e["compare"] + bqu.addsubs * e["fp16_add"] + bqu.muls * e["fp16_mul"]
     out["fifo"] = cost.fifo_bits * e["fifo_bit"]
-    out["accumulator"] = (cost.accum_adds * e["fp16_add"]
-                          + cost.post_scale_muls * (e["fp16_mul"] + e["fp16_add"])   # FIGLUT post-lookup scaling
-                          + cost.post_adds * e["fp16_add"])                          # FIGLUT offset
-    out["lgu"] += cost.lut_builds_unscaled * hw.figlut_lut_adds * e["fp16_add"]       # FIGLUT LUT generator
-    out["fp_array"] = (cost.fp_macs + cost.dequant_ops) * (e["fp16_mul"] + e["fp16_add"])
+    out["accumulator"] = (cost.accum_adds * accum
+                          + cost.post_scale_muls * (e["fp16_mul"] + accum)           # FIGLUT post-lookup scaling
+                          + cost.post_adds * accum)                                  # FIGLUT offset
+    out["lgu"] += cost.lut_builds_unscaled * e.get("figlut_lut_build", hw.figlut_lut_adds * e["fp16_add"])  # FIGLUT LUT generator
+    out["fp_array"] = (cost.fp_macs * e.get("fp_mac", e["fp16_mul"] + e["fp16_add"])
+                       + cost.dequant_ops * (e["fp16_mul"] + e["fp16_add"]))      # INT4 -> FP16 dequantizers
     # SRAM: array-side reads/writes, plus DRAM fills (written into SRAM) and
     # write-backs (read out of SRAM).
     sram_reads = cost.sram_act_bits + cost.sram_weight_bits + dram_write_bytes * 8

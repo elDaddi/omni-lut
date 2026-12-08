@@ -12,7 +12,8 @@ synthesis):
     python scripts/sim_compare.py --fig12        # + Fig. 12 TOPS/W over models and contexts
     python scripts/sim_compare.py --all
 
-The hardware block (calibration) and energy file come from --config.
+The hardware block (calibration) and energy file come from --config;
+--energy overrides the energy file, e.g. configs/sim/energy_synth_asap7.yaml.
 """
 import argparse
 import os
@@ -35,9 +36,11 @@ DESIGNS = [
 
 
 class Runner:
-    def __init__(self, config_path):
+    def __init__(self, config_path, energy=None):
         with open(config_path) as f:
             self.base = yaml.safe_load(f) or {}
+        if energy:
+            self.base["energy"] = energy
 
     def run(self, design, kv_bits, model=None, tin=None, tout=None):
         d = dict(self.base)
@@ -124,11 +127,13 @@ def fig12(rn):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="configs/sim/omni_opt6.7b.yaml")
+    ap.add_argument("--energy", default=None, help="energy table, overrides the one in --config")
     ap.add_argument("--fig11", action="store_true")
     ap.add_argument("--fig12", action="store_true")
     ap.add_argument("--all", action="store_true")
     args = ap.parse_args()
-    rn = Runner(args.config)
+    rn = Runner(args.config, args.energy)
+    print(f"energy table: {rn.base.get('energy')}")
     if load_config(rn.base).energy and rn.run("omni", 4, tin=128, tout=1).energy_is_placeholder:
         print("NOTE: energy table still marked placeholder: true")
     table_vi(rn)

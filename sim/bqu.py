@@ -23,11 +23,13 @@ class BquCost:
     compares: float = 0.0
     addsubs: float = 0.0
     muls: float = 0.0
+    vectors: float = 0.0       # head vectors quantized (for a per-vector energy, e.g. from synthesis)
 
     def __iadd__(self, o):
         self.compares += o.compares
         self.addsubs += o.addsubs
         self.muls += o.muls
+        self.vectors += o.vectors
         return self
 
 
@@ -45,9 +47,10 @@ def op_cost(op, head_dim, quant):
     c = BquCost()
     if op.bqu_key_vectors:
         k = key_vector(head_dim, quant)
-        c += BquCost(k.compares * op.bqu_key_vectors, k.addsubs * op.bqu_key_vectors, k.muls * op.bqu_key_vectors)
+        c += BquCost(k.compares * op.bqu_key_vectors, k.addsubs * op.bqu_key_vectors, k.muls * op.bqu_key_vectors,
+                     op.bqu_key_vectors)
     if op.bqu_value_vectors:
         v = value_vector(head_dim, quant)
         n = op.bqu_value_vectors
-        c += BquCost(v.compares * n, v.addsubs * n, v.muls * n)
+        c += BquCost(v.compares * n, v.addsubs * n, v.muls * n, n)
     return c

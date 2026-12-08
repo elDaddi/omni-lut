@@ -1,0 +1,46 @@
+# Per-event energies derived from synthesis (Yosys + ASAP7 7 nm RVT TT, 500 MHz),
+# by scripts/synth_to_energy.py from syn/results.json. Units: pJ per event (static: mW).
+#
+# ESTIMATE: block power from OpenSTA with default input activity 0.1, ideal clock,
+# no gate sizing, no simulation activity. Energy per event = power x 2 ns (one
+# operation per cycle). Rerun the script after a new synthesis run (or DC/PrimeTime).
+#
+# Not from synthesis: compare, lut_read, weight_reg_bit, sram_read_bit, sram_write_bit, dram_bit (copied from energy_pratyush.yaml).
+# lut_read and compare are unused here (rac_lookup and bqu_vector replace them).
+placeholder: false
+
+# --- From synthesis ---
+fp16_add: 0.07294
+# ^ FP16 adder block. Used by the baselines' FP16 array (FPE, FIGLUT backend) and FIGLUT's LUT generator.
+fp16_mul: 0.1569
+# ^ FP16 multiplier block. Same users as fp16_add (+ FIGLUT post-lookup scaling).
+rac_lookup: 0.2844
+# ^ one RAC (LUT read + sign flip + FP32 accumulate) per cycle. Replaces lut_read + fp16_add.
+lut_entry_move: 0.1929
+# ^ (PE - 32 x RAC) per cycle = LUT + weight registers of one PE, spread over the 8 half-LUT entries the sim counts per delivered LUT.
+lgu_lut_build: 5.393
+# ^ one LGU (3 stages, z folded in) per cycle = one LUT built. Replaces 4 mul + 12 add.
+lgu_zp_extra: 0
+# ^ 0: the z-fold adders are inside the LGU block estimate above (activity 0.1 on all inputs).
+fifo_bit: 0.01493
+# ^ one row FIFO per cycle / 512 bits. Mostly clock (internal) power of its flops.
+accum_add: 0.1975
+# ^ accumulator bank of one column per cycle / 32 FP32 adders.
+bqu_vector: 132.6
+# ^ BQU (D = 128, 4 planes, pipelined) per cycle = one key or value head vector. Replaces compare/add/mul counts.
+static_power_mw: 0.7697
+# ^ summed cell leakage of the core: 128 PE + 32 LGU + 32 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.
+
+# --- Baselines from synthesis (same flow) ---
+fp_mac: 0.4943
+# ^ baseline FPE PE (FP16 mul + FP32 accumulate + registers) per cycle = one MAC. FPE and FIGLUT's FP backend.
+figlut_lut_build: 1.869
+# ^ baseline FIGLUT LUT generator (14 FP16 adds, 3 stages) per cycle = one LUT.
+
+# --- Copied from energy_pratyush.yaml (not synthesized) ---
+compare: 0.005
+lut_read: 0.02
+weight_reg_bit: 0.001
+sram_read_bit: 0.02
+sram_write_bit: 0.025
+dram_bit: 4.5

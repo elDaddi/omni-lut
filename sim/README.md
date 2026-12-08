@@ -186,3 +186,50 @@ model only captures through `static_power_mw`.
   with gate-level runs; we can only check against Fig. 10 and Table VI.
 * **B4**: first version done (above). Open: idle/clock power per design; Tender is not modelled.
 * **Join with Track A**: sweep `as_bit_frac` and bit widths here, take PPL from Track A, plot PPL vs energy (Fig. 15).
+
+## Energy from synthesis (`energy_synth_asap7.yaml`)
+
+`scripts/synth_to_energy.py` turns `syn/results.json` (Yosys + ASAP7, C4b z-fold) into an
+energy table: energy per event = estimated block power x 2 ns (one operation per cycle).
+It uses block-level keys that `energy.py` takes when present (`rac_lookup`, `lgu_lut_build`,
+`lgu_zp_extra`, `accum_add`, `bqu_vector`, and for the baselines `fp_mac`, `figlut_lut_build`);
+`energy_pratyush.yaml` has none of them, so its results are unchanged. SRAM, DRAM and the
+weight register are copied from `energy_pratyush.yaml`. Static power is the core's summed cell
+leakage (0.77 mW): no clock tree, no SRAM, unlike the 100 mW chosen in `energy_pratyush.yaml`.
+
+```
+python scripts/sim_compare.py --all --energy configs/sim/energy_synth_asap7.yaml
+```
+
+The baselines are synthesized in the same flow (`rtl/baseline/`, synthesis only):
+`fpe_pe` is one PE of the 64x64 FP16 array (FP16 multiply + FP32 accumulate + registers,
+0.49 pJ per MAC, 248 um2), used for FPE and FIGLUT's FP backend; `figlut_lgu` is FIGLUT's
+adder-only LUT generator (14 FP16 adds, 3 stages, 1.87 pJ per LUT, 849 um2). FIGLUT's
+lookups use the Omni-LUT RAC energy; its post-lookup alpha scaling uses the FP16 multiplier
+and the FP32 accumulator add. 4096 FPE PEs are 1.02 mm2 in this flow (paper Table I 0.64 mm2,
+1.6x), close to the 1.8x of the Omni-LUT core, so the flow is about equally pessimistic for both.
+
+The power is an ESTIMATE (OpenSTA default input activity 0.1 on every block, ideal clock,
+no gate sizing). Real activity differs per block (a RAC accumulator toggles more than 10%).
+
+OPT-6.7B, 8192 in / 512 out (Table VI setting):
+
+| | Paper | energy_pratyush (100 mW static) | synth, Omni only | synth, Omni + baselines |
+|---|---:|---:|---:|---:|
+| Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.7 / 5.5 | 16.3 / 22.5 / 25.5 / 24.5 | 33.8 / 25.5 / 25.5 / 24.5 |
+| Compute ratio FPE / Omni-KV4 | 2.55 | 2.47 | 0.64 | 1.33 |
+| Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.21 | 0.88 | 1.00 |
+| Total energy Omni-KV4 vs FPE | -50% | -46% | -32% | -39% |
+| Total energy Omni-KV4 vs FIGLUT | -38% | -45% | -35% | -36% |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25-1.91x | 1.12-2.12x | 1.01-1.83x | 1.01-1.87x |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25-1.91x | 1.06-1.33x | 0.83-0.92x | 0.93-1.02x |
+
+"Omni only" is the first version of the table, where the baselines were still priced as a bare
+combinational FP16 mul + add (0.23 pJ per MAC). Latency and TOPS do not depend on the energy
+table (Omni-KV4 78.1 s, 1.70 TOPS).
+
+Why compute does not reach the paper's ratios: per 4-bit MAC Omni-LUT spends one RAC lookup
+(0.28 pJ, mostly the FP32 accumulate add) plus its PE register share (0.05 pJ), against 0.49 pJ
+for an FP16 MAC: a 1.5x saving, not 2.5x. The LGU (5.4 pJ per LUT, with the z-fold hardware)
+is 2.9x FIGLUT's generator (1.9 pJ), which eats the gain from dropping FIGLUT's post-lookup
+scaling. Activity-annotated power (PrimeTime PX) and optimized FP adders would change both.

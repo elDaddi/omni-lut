@@ -10,12 +10,25 @@ the paper), with forward hooks on each attention block's q_proj and k_proj:
   q_energy  E[Q^2]_d = mean over *all* calibration tokens of q_d^2
             (paper Eq. 3), accumulated as a running sum.
 
+Sampling options (the paper mentions "the proposed sampling method" in
+Sec. VI-A but never defines it). keep_first=1 is the default: with it (and the
+BCQ offset fixed at the midpoint) OPT-1.3B KV4-BCQ gives 14.73 vs the paper's
+14.74; the old sampling (keep_first=0) gave 16.53.
+  keep_first    always keep the first n positions of every window in the
+                token subset, so the attention-sink position is represented
+                in every window, not in ~1/8 of them;
+  window_start  "random" (default): windows at random token offsets of the
+                tokenized corpus; "doc": each window starts at a WikiText
+                article heading and is tokenized on its own, so it begins with
+                BOS + the article title, like a fresh prompt.
+
 Keys and queries are taken at the projection outputs, i.e. what the A1 hook
 quantizes (for OPT this is exactly what the KV cache holds; for Llama it is
 before RoPE).
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -32,6 +45,17 @@ class CalibConfig:
     tokens_per_sample: int = 256
     seed: int = 0
     data_file: str | None = None     # local wiki.train.raw instead of HF datasets
+    keep_first: int = 1              # always keep positions [0, n) of each window (0 = old sampling)
+    window_start: str = "random"     # "random" | "doc" (article starts)
+
+    def tag(self) -> str:
+        """Suffix for cache file names; empty for the default sampling."""
+        s = ""
+        if self.keep_first:
+            s += f"_kf{self.keep_first}"      # default 1, so default caches end in _kf1
+        if self.window_start != "random":
+            s += f"_{self.window_start}"
+        return s
 
 
 @dataclass
@@ -69,14 +93,55 @@ def sample_windows(ids: torch.Tensor, nsamples: int, seqlen: int, seed: int):
     return [ids[:, s:s + seqlen] for s in starts.tolist()]
 
 
+_HEADING = re.compile(r"\n = [^=\n][^\n]* = \n")
+
+
+def doc_windows(text: str, tokenizer, nsamples: int, seqlen: int, seed: int):
+    """nsamples windows that each start at a top-level WikiText article
+    heading (" = Title = "), tokenized on their own (so with BOS when the
+    tokenizer adds one), cut to seqlen tokens. Articles are drawn without
+    replacement; a short article simply runs on into the next one."""
+    starts = [m.start() + 1 for m in _HEADING.finditer(text)]
+    if not starts:
+        raise ValueError("no article headings found in the calibration text")
+    g = torch.Generator().manual_seed(seed)
+    order = torch.randperm(len(starts), generator=g).tolist()
+    out = []
+    for i in order:
+        chunk = text[starts[i]:starts[i] + seqlen * 12]
+        ids = tokenizer(chunk, return_tensors="pt").input_ids[:, :seqlen]
+        if ids.shape[1] == seqlen:
+            out.append(ids)
+        if len(out) == nsamples:
+            return out
+    raise ValueError(f"only {len(out)} article windows of {seqlen} tokens available")
+
+
+def keep_rows(T: int, tokens_per_sample: int, keep_first: int, g: torch.Generator):
+    """Sorted token positions to keep from one window of length T, or None
+    for all. Positions [0, keep_first) are always kept; the rest of the
+    budget is drawn at random from the other positions."""
+    if not tokens_per_sample or tokens_per_sample >= T:
+        return None
+    kf = min(keep_first, tokens_per_sample)
+    rest = torch.randperm(T - kf, generator=g)[:tokens_per_sample - kf] + kf
+    return torch.cat([torch.arange(kf), rest]).sort().values
+
+
 @torch.no_grad()
 def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
                         device=None, ids: torch.Tensor | None = None) -> CalibStats:
     """Run the calibration pass. `ids` (1, N) overrides loading the text."""
     device = device or next(model.parameters()).device
-    if ids is None:
-        ids = tokenizer(load_wikitext2_train(cfg.data_file), return_tensors="pt").input_ids
-    windows = sample_windows(ids, cfg.nsamples, cfg.seqlen, cfg.seed)
+    if cfg.window_start == "doc":
+        windows = doc_windows(load_wikitext2_train(cfg.data_file), tokenizer,
+                              cfg.nsamples, cfg.seqlen, cfg.seed)
+    elif cfg.window_start == "random":
+        if ids is None:
+            ids = tokenizer(load_wikitext2_train(cfg.data_file), return_tensors="pt").input_ids
+        windows = sample_windows(ids, cfg.nsamples, cfg.seqlen, cfg.seed)
+    else:
+        raise ValueError(f"unknown window_start {cfg.window_start!r}")
     g = torch.Generator().manual_seed(cfg.seed + 1)
 
     stats = CalibStats(config=dict(vars(cfg)))
@@ -109,7 +174,10 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
         t0 = time.time()
         for i, w in enumerate(windows):
             T = w.shape[1]
-            if cfg.tokens_per_sample and cfg.tokens_per_sample < T:
+            if cfg.keep_first:
+                state["keep"] = keep_rows(T, cfg.tokens_per_sample, cfg.keep_first, g)
+            elif cfg.tokens_per_sample and cfg.tokens_per_sample < T:
+                # default path kept as before so existing calibration caches stay valid
                 state["keep"] = torch.randperm(T, generator=g)[:cfg.tokens_per_sample].sort().values
             else:
                 state["keep"] = None

@@ -1,0 +1,14 @@
+# BCQ key gap, step 1: calibration sampling ("the proposed sampling method",
+# paper Sec. VI-A, never defined). This file: windows start at article headings, each with BOS (like fresh prompts).
+# BC-UQ row checks the sampling doesn't hurt the method that already matches
+# (KV4 14.84 with default sampling). Paper: KV4-BCQ 14.74, KV4-BCUQ 14.81.
+# Own calibration cache file (suffix _doc).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/bcq_gap_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, window_start: doc}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64, k_bits: 4, v_bits: 4}
+kv_configs:
+  - {k_quant: bcq}
+  - {k_quant: bcuq}

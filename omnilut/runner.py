@@ -53,7 +53,7 @@ def get_calib_stats(model, tok, model_name, calib_cfg, device, cache_dir,
         c = calib_cfg
         wtag = f"_{wcfg.label()}" if wcfg is not None and wcfg.enabled else ""
         path = os.path.join(cache_dir, f"{slug(model_name)}{wtag}_n{c.nsamples}_L{c.seqlen}"
-                                       f"_t{c.tokens_per_sample}_s{c.seed}.pt")
+                                       f"_t{c.tokens_per_sample}_s{c.seed}{c.tag()}.pt")
         if os.path.exists(path):
             print(f"calibration: loading {path}", flush=True)
             return CalibStats.load(path)

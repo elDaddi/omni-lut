@@ -93,7 +93,7 @@ def test_save_load(tmp_path, stats):
 def test_labels():
     assert KVQuantConfig("uniform", 3, 3).label() == "K3V3"
     c = KVQuantConfig("omni", 3, 3, k_quant="bcq", as_bit_frac=0.25, v_group_size=64)
-    assert c.label() == "K3V3-kbcq-greedy-as25-vbcuqg64"
+    assert c.label() == "K3V3-kbcq-greedy-zpmid-as25-vbcuqg64"
 
 
 def test_fp_first_tokens(tiny_opt, ids):

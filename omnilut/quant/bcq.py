@@ -25,9 +25,26 @@ import torch
 from .binary_coding import decode, normalize_alpha, optimal_encode, sign_pm1
 
 
-def greedy_init(k: torch.Tensor, bits: int):
-    """k: (R, N). Returns zp (R,), alpha (R, b), signs (R, N, b)."""
-    zp = k.mean(dim=1)
+OFFSETS = ("joint", "mean", "mid")
+
+
+def fixed_offset(k: torch.Tensor, offset: str) -> torch.Tensor:
+    """Per-row offset that Algorithm 1 then keeps fixed (offset != "joint").
+
+    "mean" is GREEDY_INIT's zero point; "mid" is the BC-UQ midpoint
+    (max + min) / 2 of the calibration data (paper Eq. 2).
+    """
+    if offset == "mean":
+        return k.mean(dim=1)
+    if offset == "mid":
+        return (k.amax(1) + k.amin(1)) / 2
+    raise ValueError(f"unknown fixed offset {offset!r}")
+
+
+def greedy_init(k: torch.Tensor, bits: int, zp: torch.Tensor | None = None):
+    """k: (R, N). Returns zp (R,), alpha (R, b), signs (R, N, b).
+    zp defaults to the row mean."""
+    zp = k.mean(dim=1) if zp is None else zp
     r = k - zp[:, None]
     alphas, signs = [], []
     for _ in range(bits):
@@ -62,6 +79,16 @@ def least_squares(k: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
     return sol[:, 0], sol[:, 1:]
 
 
+def least_squares_alpha(y: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
+    """alpha = argmin || y - B alpha ||^2 per row, offset already removed
+    (y = k - zp). y: (R, N), signs: (R, N, b). Returns alpha (R, b)."""
+    R, N, b = signs.shape
+    S = signs.double()
+    G = S.transpose(1, 2) @ S + ridge * N * torch.eye(b, dtype=torch.float64, device=y.device)
+    rhs = S.transpose(1, 2) @ y.double().unsqueeze(-1)
+    return torch.linalg.solve(G, rhs).squeeze(-1).to(y.dtype)
+
+
 def uniform_init(k: torch.Tensor, bits: int):
     """BC-UQ starting point: min/max range, power-of-two basis, nearest codes."""
     from .bcuq import pow2_basis
@@ -73,36 +100,55 @@ def uniform_init(k: torch.Tensor, bits: int):
 
 
 def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
-            init: str = "greedy"):
+            init: str = "greedy", offset: str = "joint"):
     """Algorithm 1 on calibration data k of shape (R, N) (rows = channels).
 
     init "greedy" is the paper's GREEDY_INIT. Alternating minimisation only
     finds a local optimum, so "uniform" starts from the BC-UQ solution instead
     and "best" runs both and keeps, per channel, the one with lower MSE.
 
+    offset "joint" solves the zero point together with alpha in every
+    least-squares step (bcq_fit's default, used for weights). "mean" / "mid" fix it once
+    (row mean, or BC-UQ midpoint) and Algorithm 1 then updates alpha only,
+    which is another reading of LEAST_SQUARES(B, K_cal, alpha). The key path
+    uses "mid" (see key_channel.fit_channel_params).
+    rounds = 0 returns the init with one alpha least-squares step.
+
     Returns dict(zp (R,), alpha (R, b) non-negative and sorted largest first,
     rounds_run, mse (R,) of the final optimal encoding).
     The normal equations are solved in float64.
     """
     k = k.float()
+    if offset not in OFFSETS:
+        raise ValueError(f"unknown offset {offset!r}")
     if init == "best":
-        a = bcq_fit(k, bits, rounds, verbose, "greedy")
-        b = bcq_fit(k, bits, rounds, verbose, "uniform")
+        a = bcq_fit(k, bits, rounds, verbose, "greedy", offset)
+        b = bcq_fit(k, bits, rounds, verbose, "uniform", offset)
         pick_b = b["mse"] < a["mse"]
         return dict(zp=torch.where(pick_b, b["zp"], a["zp"]),
                     alpha=torch.where(pick_b[:, None], b["alpha"], a["alpha"]),
                     rounds_run=max(a["rounds_run"], b["rounds_run"]),
                     mse=torch.minimum(a["mse"], b["mse"]))
+    zp_fixed = None if offset == "joint" else fixed_offset(k, offset)
     if init == "greedy":
-        zp, alpha, signs = greedy_init(k, bits)
+        zp, alpha, signs = greedy_init(k, bits, zp_fixed)
     elif init == "uniform":
         zp, alpha, signs = uniform_init(k, bits)
+        if zp_fixed is not None:
+            zp = zp_fixed
+            signs = optimal_encode(k, zp, alpha)
     else:
         raise ValueError(f"unknown init {init!r}")
     alpha, signs = normalize_alpha(alpha, signs)
+
+    def ls(signs):
+        if zp_fixed is None:
+            return least_squares(k, signs)
+        return zp_fixed, least_squares_alpha(k - zp_fixed[:, None], signs)
+
     ran = 0
     for ran in range(1, rounds + 1):
-        zp, alpha = least_squares(k, signs)
+        zp, alpha = ls(signs)
         alpha, _ = normalize_alpha(alpha)
         new = optimal_encode(k, zp, alpha)
         changed = (new != signs).any(-1).sum().item()
@@ -113,7 +159,7 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
         if changed == 0:
             break
     # One more least-squares step so alpha is optimal for the final codes.
-    zp, alpha = least_squares(k, signs)
+    zp, alpha = ls(signs)
     alpha, signs = normalize_alpha(alpha, signs)
     mse = (k - decode(signs, zp[:, None], alpha[:, None, :])).pow(2).mean(1)
     return dict(zp=zp.float(), alpha=alpha.float(), rounds_run=ran, mse=mse.float())
@@ -144,7 +190,8 @@ def bcq_fit_range(k: torch.Tensor, bits: int, rounds: int = 20, ridge: float = 1
     ran = 0
     for ran in range(1, rounds + 1):
         S = signs.double()
-        G = S.transpose(1, 2) @ S + ridge * k.shape[1] * torch.eye(bits, dtype=torch.float64)
+        G = S.transpose(1, 2) @ S + ridge * k.shape[1] * torch.eye(bits, dtype=torch.float64,
+                                                                    device=k.device)
         b = (S.transpose(1, 2) @ y.unsqueeze(-1)).squeeze(-1)           # (R, b)
         Gi_b = torch.linalg.solve(G, b.unsqueeze(-1)).squeeze(-1)
         Gi_1 = torch.linalg.solve(G, ones.expand_as(b).unsqueeze(-1)).squeeze(-1)

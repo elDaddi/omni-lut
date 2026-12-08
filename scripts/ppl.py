@@ -71,6 +71,7 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                            w_group_size=wcfg.w_group_size, w_rel_mse=wsum["rel_mse"])
             if cfg.mode == "omni":
                 row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
+                           bcq_offset=cfg.bcq_offset, bcq_rounds=cfg.bcq_rounds,
                            k_encoder=cfg.k_encoder if cfg.needs_calibration else None,
                            as_bit_frac=cfg.as_bit_frac, as_bit_score=cfg.as_bit_score,
                            avg_k_bits=avg_k_bits,
@@ -109,6 +110,7 @@ def main():
     p.add_argument("--k-encoder", default="greedy", choices=["greedy", "optimal"])
     p.add_argument("--bcq-rounds", type=int, default=20)
     p.add_argument("--bcq-init", default="greedy", choices=["greedy", "uniform", "best"])
+    p.add_argument("--bcq-offset", default="mid", choices=["joint", "mean", "mid"])
     p.add_argument("--as-bit-frac", type=float, default=0.0)
     p.add_argument("--as-bit-high", type=int, default=None)
     p.add_argument("--as-bit-score", default="attention", choices=["attention", "mse"])
@@ -121,6 +123,10 @@ def main():
     p.add_argument("--calib-nsamples", type=int, default=None)
     p.add_argument("--calib-tokens-per-sample", type=int, default=None)
     p.add_argument("--calib-seed", type=int, default=None)
+    p.add_argument("--calib-keep-first", type=int, default=None,
+                   help="always keep the first n positions of each calibration window")
+    p.add_argument("--calib-window-start", default=None, choices=["random", "doc"],
+                   help="calibration windows at random offsets or at article starts")
     p.add_argument("--calib-seqlen", type=int, default=None,
                    help="calibration window length (default: --seqlen)")
     p.add_argument("--calib-data-file", default=None, help="local wiki.train.raw")
@@ -146,7 +152,8 @@ def main():
         wcfg = WeightQuantConfig(a.w_bits, a.w_quant, a.w_group_size or None)
         cfgs = [(wcfg, KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
                               k_quant=a.k_quant, v_quant=a.v_quant, k_encoder=a.k_encoder,
-                              bcq_rounds=a.bcq_rounds, bcq_init=a.bcq_init, as_bit_frac=a.as_bit_frac,
+                              bcq_rounds=a.bcq_rounds, bcq_init=a.bcq_init,
+                              bcq_offset=a.bcq_offset, as_bit_frac=a.as_bit_frac,
                               as_bit_high=a.as_bit_high, as_bit_score=a.as_bit_score,
                               fp_first_tokens=a.fp_first_tokens))]
         models, seqlen, out = [a.model], a.seqlen, a.out
@@ -155,7 +162,7 @@ def main():
         calib.seqlen = a.calib_seqlen
     elif "seqlen" not in y.get("calib", {}):
         calib.seqlen = seqlen      # calibration windows as long as eval chunks
-    for k in ("nsamples", "tokens_per_sample", "seed"):
+    for k in ("nsamples", "tokens_per_sample", "seed", "keep_first", "window_start"):
         v = getattr(a, f"calib_{k}")
         if v is not None:
             setattr(calib, k, v)

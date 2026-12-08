@@ -16,6 +16,16 @@ Everything is relative to A1's dynamic uniform (min/max over each chunk),
 reported as its own row. Run:
 
   python scripts/diag_keys.py --model facebook/opt-125m --bits 3 4
+
+Key-quantizer variants are given with --variants as specs
+  name                       uniform-dyn | bcuq | bcq | bcq_range
+  name:opt=val,opt=val       options for bcq: init (greedy|uniform|best),
+                             offset (mid (default)|joint|mean), rounds (int),
+                             enc (greedy|optimal)
+e.g.  --variants bcuq bcq bcq:offset=mid bcq:init=uniform,rounds=2
+The default list is the earlier fixed set plus the paper-faithful
+candidates for the BCQ gap. Calibration sampling is set with the
+--calib-* flags (one sampling per run; each gets its own cache file).
 """
 from __future__ import annotations
 
@@ -46,8 +56,9 @@ def test_qk(model, ids, n_chunks, seqlen):
             lambda m, i, o, n=name: ks.setdefault(n, []).append(o[0].float().cpu())))
         hs.append(mods[name].q_proj.register_forward_hook(
             lambda m, i, o, n=name: qs.setdefault(n, []).append(o[0].float().cpu())))
+    dev = next(model.parameters()).device
     for c in range(n_chunks):
-        model(ids[:, c * seqlen:(c + 1) * seqlen], use_cache=False)
+        model(ids[:, c * seqlen:(c + 1) * seqlen].to(dev), use_cache=False)
     for h in hs:
         h.remove()
     return ({n: torch.stack(v) for n, v in ks.items()},
@@ -58,7 +69,7 @@ def logit_err(q, k, kh, n_heads):
     """Relative causal logit error per head, averaged; and for column 0."""
     N, T, C = k.shape
     d = C // n_heads
-    mask = torch.tril(torch.ones(T, T, dtype=torch.bool))
+    mask = torch.tril(torch.ones(T, T, dtype=torch.bool, device=k.device))
     num = den = num0 = den0 = 0.0
     for h in range(n_heads):
         sl = slice(h * d, (h + 1) * d)
@@ -70,6 +81,30 @@ def logit_err(q, k, kh, n_heads):
         num0 += err[:, :, 0].pow(2).sum().item()
         den0 += ref[:, :, 0].pow(2).sum().item()
     return num / den, num0 / den0
+
+
+DEFAULT_VARIANTS = [
+    "uniform-dyn", "bcuq", "bcq", "bcq:enc=optimal", "bcq:init=best", "bcq_range",
+    # other Algorithm 1 readings (bcq alone = greedy init, offset fixed at mid)
+    "bcq:offset=joint", "bcq:offset=mean", "bcq:init=uniform",
+    "bcq:init=uniform,rounds=1", "bcq:init=uniform,rounds=3", "bcq:rounds=1", "bcq:rounds=3",
+    "bcq:init=uniform,offset=joint",
+]
+
+
+def parse_variant(spec: str):
+    """'bcq:init=uniform,rounds=2' -> (label, method, encoder, kwargs)."""
+    name, _, opts = spec.partition(":")
+    if name not in ("uniform-dyn", "bcuq", "bcq", "bcq_range"):
+        raise ValueError(f"unknown variant {name!r}")
+    kw = dict(kv.split("=", 1) for kv in opts.split(",") if kv)
+    enc = kw.pop("enc", "greedy")
+    unknown = set(kw) - {"init", "offset", "rounds"}
+    if unknown:
+        raise ValueError(f"unknown options {sorted(unknown)} in {spec!r}")
+    fit = dict(bcq_init=kw.get("init", "greedy"), bcq_offset=kw.get("offset", "mid"),
+               rounds=int(kw.get("rounds", 20)))
+    return spec, (None if name == "uniform-dyn" else name), enc, fit
 
 
 def main():
@@ -85,39 +120,45 @@ def main():
     p.add_argument("--calib-data-file", default=None, help="local wiki.train.raw")
     p.add_argument("--per-layer", action="store_true", help="print every layer")
     p.add_argument("--layers", default=None, help="comma list of layer indices (default all)")
+    p.add_argument("--calib-keep-first", type=int, default=1)
+    p.add_argument("--calib-window-start", default="random", choices=["random", "doc"])
+    p.add_argument("--calib-seed", type=int, default=0)
+    p.add_argument("--variants", nargs="+", default=DEFAULT_VARIANTS)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--dtype", default="fp32", choices=["fp16", "bf16", "fp32"])
     a = p.parse_args()
 
-    model, tok = load_model(a.model, "fp32", "cpu")
+    methods = [parse_variant(v) for v in a.variants]
+    model, tok = load_model(a.model, a.dtype, a.device)
     n_heads = model.config.num_attention_heads
     calib = CalibConfig(nsamples=a.calib_nsamples, tokens_per_sample=a.calib_tokens_per_sample,
-                        seqlen=a.seqlen, data_file=a.calib_data_file)
-    stats = get_calib_stats(model, tok, a.model, calib, "cpu", a.calib_cache)
+                        seqlen=a.seqlen, data_file=a.calib_data_file, seed=a.calib_seed,
+                        keep_first=a.calib_keep_first, window_start=a.calib_window_start)
+    stats = get_calib_stats(model, tok, a.model, calib, a.device, a.calib_cache)
     ids = tok(load_wikitext2_test(a.data_file), return_tensors="pt").input_ids
     K, Q = test_qk(model, ids, a.test_chunks, a.seqlen)
     names = list(K)
     if a.layers:
         names = [names[int(i)] for i in a.layers.split(",")]
 
-    methods = [("uniform-dyn", None, None, None), ("bcuq", "bcuq", "greedy", None),
-               ("bcq-greedy", "bcq", "greedy", "greedy"), ("bcq-optimal", "bcq", "optimal", "greedy"),
-               ("bcq-best", "bcq", "greedy", "best"), ("bcq_range", "bcq_range", "greedy", None)]
     cols = ["mse_cal", "mse_test", "clip", "mse_pos0", "logit", "logit_p0"]
     for b in a.bits:
         print(f"\n=== {b} bits ===", flush=True)
         agg = {m[0]: torch.zeros(len(cols)) for m in methods}
         for li, name in enumerate(names):
-            k_cal = stats.keys[name].float()
-            k, q = K[name], Q[name]
+            # Fits and metrics run on --device (the keys are cached on the CPU).
+            k_cal = stats.keys[name].to(a.device).float()
+            k, q = K[name].to(a.device), Q[name].to(a.device)
             if a.per_layer:
                 print(f"-- layer {li} {name}  (calib tokens {k_cal.shape[0]}, "
                   f"test |k| max {k.abs().max():.2f}, calib |k| max {k_cal.abs().max():.2f})")
-            for label, meth, enc, init in methods:
+            for label, meth, enc, fit in methods:
                 if meth is None:
                     kh = fake_quant_asym(k, b, dim=1)
                     mse_cal = float("nan")
                     clip = 0.0
                 else:
-                    qz = calibrate_key_quantizer(k_cal, b, meth, encoder=enc, bcq_init=init or "greedy")
+                    qz = calibrate_key_quantizer(k_cal, b, meth, encoder=enc, **fit)
                     kh = qz(k)
                     mse_cal = (qz(k_cal) - k_cal).pow(2).mean().item()
                     top = qz.zp + qz.alpha.sum(-1)
@@ -129,10 +170,10 @@ def main():
                 row = torch.tensor([mse_cal, mse_test, clip, mse_p0, le, le0])
                 agg[label] += row / len(names)
                 if a.per_layer:
-                    print(f"   {label:12s} " + "  ".join(f"{c}={v:.4g}" for c, v in zip(cols, row.tolist())))
+                    print(f"   {label:30s} " + "  ".join(f"{c}={v:.4g}" for c, v in zip(cols, row.tolist())))
         print(f"\n=== {b} bits, mean over {len(names)} layers ===")
         for label, row in agg.items():
-            print(f"   {label:12s} " + "  ".join(f"{c}={v:.4g}" for c, v in zip(cols, row.tolist())))
+            print(f"   {label:30s} " + "  ".join(f"{c}={v:.4g}" for c, v in zip(cols, row.tolist())))
 
 
 if __name__ == "__main__":

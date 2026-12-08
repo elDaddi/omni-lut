@@ -76,13 +76,13 @@ def _pad(alpha: torch.Tensor, b_max: int) -> torch.Tensor:
 
 
 def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int = 20,
-                       bcq_init: str = "greedy"):
+                       bcq_init: str = "greedy", bcq_offset: str = "mid"):
     """Calibrate (zp, alpha) for every channel at one bit width.
 
     k_cal: (N, C) calibration keys (tokens x channels).
     method "bcuq": per-channel min/max over the calibration tokens, power-of-two
                    basis (paper Eq. 2).
-    method "bcq":  Algorithm 1.
+    method "bcq":  Algorithm 1 (bcq_init / bcq_offset: see bcq.bcq_fit).
     method "bcq_range": Algorithm 1 with the outer levels pinned to the
                    calibration min/max (variant, see bcq.bcq_fit_range).
     Returns (zp (C,), alpha (C, bits)).
@@ -92,7 +92,7 @@ def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int 
         zp, alpha = bcuq_params(k.amin(0), k.amax(0), bits)
         return zp, alpha
     if method == "bcq":
-        fit = bcq_fit(k.T.contiguous(), bits, rounds, init=bcq_init)
+        fit = bcq_fit(k.T.contiguous(), bits, rounds, init=bcq_init, offset=bcq_offset)
         return fit["zp"], fit["alpha"]
     if method == "bcq_range":
         fit = bcq_fit_range(k.T.contiguous(), bits, rounds)
@@ -135,7 +135,8 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
                             q_energy: torch.Tensor | None = None,
                             as_bit_score: str = "attention",
                             fit_cache: dict | None = None,
-                            cache_key=None, bcq_init: str = "greedy") -> ChannelBCQuant:
+                            cache_key=None, bcq_init: str = "greedy",
+                            bcq_offset: str = "mid") -> ChannelBCQuant:
     """Build one layer's Key quantizer from calibration keys k_cal (N, C).
 
     With as_bit_frac > 0, channels chosen by AS-Bit use as_bit_high bits
@@ -146,11 +147,11 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
     """
     def fit(b):
         if fit_cache is None:
-            return fit_channel_params(k_cal, b, method, rounds, bcq_init)
+            return fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset)
         key = (cache_key, method, b, rounds if method != "bcuq" else None,
-               bcq_init if method == "bcq" else None)
+               (bcq_init, bcq_offset) if method == "bcq" else None)
         if key not in fit_cache:
-            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds, bcq_init)
+            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset)
         return fit_cache[key]
 
     zp, alpha = fit(bits)

@@ -69,8 +69,8 @@ def test_ppl_sweep_with_weights(tmp_path, fake_load):
                    data_file=str(data), out=str(out), calib_cfg=calib, calib_cache=str(cache))
     assert len(fake_load) == 3                      # one load per weight config
     by = {r["config"]: r["ppl"] for r in rows}
-    assert set(by) == {"none", "K4V4-kbcq-greedy-as25-vbcuqg16", "W4-bcq-g32_none",
-                       "W4-bcq-g32_K4V4-kbcq-greedy-as25-vbcuqg16", "W4-rtn-g32_none"}
+    assert set(by) == {"none", "K4V4-kbcq-greedy-zpmid-as25-vbcuqg16", "W4-bcq-g32_none",
+                       "W4-bcq-g32_K4V4-kbcq-greedy-zpmid-as25-vbcuqg16", "W4-rtn-g32_none"}
     assert len(set(by.values())) == 5               # every config changes the model
     assert all(torch.isfinite(torch.tensor(v)) for v in by.values())
     # Separate calibration caches for the FP and the W4 model.

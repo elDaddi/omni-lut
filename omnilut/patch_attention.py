@@ -54,6 +54,10 @@ class KVQuantConfig:
     k_encoder: str = "greedy"     # calibrated keys: "greedy" (BEA) | "optimal"
     bcq_rounds: int = 20          # Algorithm 1 iteration cap
     bcq_init: str = "greedy"      # "greedy" (paper) | "uniform" | "best" (both, keep lower MSE)
+    # BCQ key offset: "mid" fixes zp at the BC-UQ midpoint and Algorithm 1
+    # updates alpha only (default; with keep_first=1 calibration this matches
+    # the paper's Table II/III BCQ rows). "joint" solves zp with alpha; "mean".
+    bcq_offset: str = "mid"
     as_bit_frac: float = 0.0      # A4 AS-Bit: fraction of key channels at high bits
     as_bit_high: int | None = None    # high bit width (default k_bits + 1)
     as_bit_score: str = "attention"   # "attention" (E[Q^2]-weighted) | "mse"
@@ -87,6 +91,10 @@ class KVQuantConfig:
             s += f"-{self.k_encoder}"
         if self.k_quant == "bcq" and self.bcq_init != "greedy":
             s += f"-init{self.bcq_init}"
+        if self.k_quant == "bcq" and self.bcq_offset != "joint":
+            s += f"-zp{self.bcq_offset}"
+        if self.k_quant in ("bcq", "bcq_range") and self.bcq_rounds != 20:
+            s += f"-r{self.bcq_rounds}"
         if self.as_bit_frac:
             s += f"-as{round(self.as_bit_frac * 100)}"
             if self.as_bit_high and self.as_bit_high != self.k_bits + 1:

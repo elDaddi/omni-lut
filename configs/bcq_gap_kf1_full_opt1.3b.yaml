@@ -1,0 +1,20 @@
+# BCQ key gap, step 3: the setting that closed KV4 (calibration keep_first 1 +
+# Algorithm 1 with greedy init and the offset fixed at the BC-UQ midpoint) on the
+# remaining Table II / III rows. KV4 with it: BCQ 14.73 (paper 14.74), BC-UQ 14.76
+# (paper 14.81).
+# Paper OPT-1.3B: KV3-BCQ 15.22, KV3-BCUQ 15.45; W4KV4-BCQ 15.19, W4KV4-BCUQ 15.23
+# (W4 = BCQ weights, group 64, as adopted in A6). The W4 model gets its own
+# calibration pass (own cache file). GPU: ~4-5 min per BCQ row.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/bcq_gap_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, k_quant: bcq, bcq_offset: mid}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {w_bits: 4, w_quant: bcq, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcq, bcq_offset: mid}
+  - {w_bits: 4, w_quant: bcq, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {w_bits: 4, w_quant: bcq, w_group_size: 64, k_bits: 3, v_bits: 3, k_quant: bcq, bcq_offset: mid}
+  - {w_bits: 4, w_quant: bcq, w_group_size: 64, k_bits: 3, v_bits: 3, k_quant: bcuq}

@@ -54,31 +54,31 @@
    }
   },
   "lgu": {
-   "desc": "LUT Generation Unit, 2 stages",
+   "desc": "LUT Generation Unit, 3 stages (z folded in)",
    "top": "lgu",
    "params": {},
-   "area_um2": 1711.79406,
-   "cells": 19592,
+   "area_um2": 2655.65952,
+   "cells": 30710,
    "wns_ps": -2601.02,
    "power_w_estimate": {
-    "internal": 0.00076682,
-    "switching": 0.00096518,
-    "leakage": 1.4895e-06,
-    "total": 0.0017335
+    "internal": 0.0012252,
+    "switching": 0.001469,
+    "leakage": 2.2997e-06,
+    "total": 0.0026964
    }
   },
   "rac": {
-   "desc": "one RAC: read + z add + FP32 accumulate",
+   "desc": "one RAC: LUT read + FP32 accumulate (z folded in the LGU)",
    "top": "rac",
    "params": {},
-   "area_um2": 207.86706,
-   "cells": 2523,
-   "wns_ps": -4651.61,
+   "area_um2": 167.8887,
+   "cells": 2055,
+   "wns_ps": -2720.22,
    "power_w_estimate": {
-    "internal": 8.4849e-05,
-    "switching": 0.0001043,
-    "leakage": 1.7708e-07,
-    "total": 0.00018933
+    "internal": 6.7622e-05,
+    "switching": 7.4436e-05,
+    "leakage": 1.3602e-07,
+    "total": 0.00014219
    }
   },
   "pe": {
@@ -87,14 +87,14 @@
    "params": {
     "NRAC": 32
    },
-   "area_um2": 6934.3209,
-   "cells": 84105,
-   "wns_ps": -5165.77,
+   "area_um2": 5665.51098,
+   "cells": 69065,
+   "wns_ps": -3194.52,
    "power_w_estimate": {
-    "internal": 0.0031141,
-    "switching": 0.0035854,
-    "leakage": 5.9642e-06,
-    "total": 0.0067055
+    "internal": 0.0025937,
+    "switching": 0.0027233,
+    "leakage": 4.5883e-06,
+    "total": 0.0053216
    }
   },
   "fifo": {
@@ -151,13 +151,13 @@
  "core": [
   {
    "part": "PE array (128 PEs x 32 RACs)",
-   "area_mm2": 0.8875930752,
-   "power_mw_estimate": 858.304
+   "area_mm2": 0.72518540544,
+   "power_mw_estimate": 681.1648
   },
   {
    "part": "LGUs (32)",
-   "area_mm2": 0.05477740992,
-   "power_mw_estimate": 55.472
+   "area_mm2": 0.08498110464,
+   "power_mw_estimate": 86.28479999999999
   },
   {
    "part": "BQU",
@@ -175,5 +175,5 @@
    "power_mw_estimate": 12.6404
   }
  ],
- "core_total_mm2": 1.07497608084
+ "core_total_mm2": 0.9427721058
 }

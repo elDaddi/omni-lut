@@ -84,7 +84,7 @@ def main():
         print("making FP unit vectors ...")
         subprocess.run([sys.executable, "scripts/gen_fp_vectors.py"], cwd=ROOT, check=True)
     cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
-    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "out_ws_r4.hex")):
+    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "lut16.hex")):
         print("making golden-model vectors ...")
         subprocess.run([sys.executable, "scripts/export_test_vectors.py"], cwd=ROOT, check=True)
         cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))

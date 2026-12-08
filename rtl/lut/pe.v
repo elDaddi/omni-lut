@@ -4,7 +4,8 @@
 // simulator's 32x4 array with 4096 lookups/cycle implies NRAC = 32).
 // RAC n owns output column n of the PE's tile.
 //
-//   lut_load      latch {lut_in, z_in, first_in} into the LUT register
+//   lut_load      latch {lut_in, first_in} into the LUT register (16 FP16
+//                 entries: full LUT with z on plane 0, else half-LUT, see lgu.v)
 //                 (from the row's LGU, the previous PE, or the OS-V broadcast)
 //   lut_out ...   the LUT register, passed on to the next PE of the row
 //   lut_valid_out 1 while the LUT register holds a LUT loaded in the cycle
@@ -34,11 +35,9 @@ module pe #(
     input  wire               rst,
     input  wire               mode_ws,
     input  wire               lut_load,
-    input  wire [127:0]       lut_in,
-    input  wire [15:0]        z_in,
+    input  wire [255:0]       lut_in,
     input  wire               first_in,
-    output reg  [127:0]       lut_out,
-    output reg  [15:0]        z_out,
+    output reg  [255:0]       lut_out,
     output reg                first_out,
     output reg                lut_valid_out,
     input  wire               w_load,
@@ -53,8 +52,7 @@ module pe #(
 );
     always @(posedge clk) begin
         if (rst) begin
-            lut_out   <= 128'd0;
-            z_out     <= 16'd0;
+            lut_out   <= 256'd0;
             first_out <= 1'b0;
             lut_valid_out <= 1'b0;
             w_out     <= {4*NRAC{1'b0}};
@@ -62,7 +60,6 @@ module pe #(
             lut_valid_out <= lut_load;
             if (lut_load) begin
                 lut_out   <= lut_in;
-                z_out     <= z_in;
                 first_out <= first_in;
             end
             if (w_load)
@@ -77,7 +74,7 @@ module pe #(
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
             rac u_rac (
                 .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass), .mode_ws(mode_ws),
-                .lut(lut_out), .z(z_out), .first(first_out),
+                .lut(lut_out), .first(first_out),
                 .pattern(pat[4*n +: 4]), .psum_in(psum_in[32*n +: 32]),
                 .acc(psum_out[32*n +: 32]));
         end

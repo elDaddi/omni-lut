@@ -1,11 +1,13 @@
 // Read-and-Accumulate (RAC) unit, paper Sec. IV-D, Fig. 9.
 // RTL of omnilut/lut/pe_rac/pe_rac.py (lut_read + rac_accumulate).
 //
-// Combinational read of the shared half-LUT with this column's 4 sign bits
+// Combinational read of the shared LUT with this column's 4 sign bits
 // pattern = s0 s1 s2 s3 (s0 = MSB = first row of the group, 1 = +1):
-//   s0 = 1:  v = e[k]              k = pattern[2:0]
-//   s0 = 0:  v = -e[~k & 7]        (sign flip, exact)
-//   first :  v = v + z             (FP16 add; zero-point term, plane 0 only)
+//   first (plane 0): v = f[pattern]   full 16-entry LUT, z already folded
+//                                     in by the LGU (lgu.v stage 3)
+//   else, half-LUT:  s0 = 1: v = e[k]          k = pattern[2:0]
+//                    s0 = 0: v = -e[~k & 7]    (sign flip, exact)
+// No adder in the read: the zero point costs nothing here.
 // then one registered FP32 accumulate:
 //   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
 //   en+pass: acc <= psum_in               (no read: WS row without a step,
@@ -18,8 +20,7 @@ module rac (
     input  wire         en,         // do one read-and-accumulate
     input  wire         pass,       // with en: acc <= psum_in
     input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
-    input  wire [127:0] lut,        // half-LUT, entry k at [16k+15:16k]
-    input  wire [15:0]  z,
+    input  wire [255:0] lut,        // entry k at [16k+15:16k], see lgu.v
     input  wire         first,
     input  wire [3:0]   pattern,
     input  wire [31:0]  psum_in,
@@ -27,13 +28,11 @@ module rac (
 );
     wire       s0  = pattern[3];
     wire [2:0] k   = pattern[2:0];
-    wire [2:0] idx = s0 ? k : ~k;
+    wire [3:0] idx = first ? pattern : {1'b0, s0 ? k : ~k};
     wire [15:0] e   = lut[16*idx +: 16];
-    wire [15:0] r   = s0 ? e : {~e[15], e[14:0]};
-    wire [15:0] rz, v16;
+    wire        neg = ~first & ~s0;
+    wire [15:0] v16 = {e[15] ^ neg, e[14:0]};
     wire [31:0] v32, sum;
-    fp_add #(.EW(5), .MW(10)) u_z (.a(r), .b(z), .y(rz));
-    assign v16 = first ? rz : r;
     fp16_to_fp32 u_cvt (.a(v16), .y(v32));
     fp_add #(.EW(8), .MW(23)) u_acc (.a(mode_ws ? psum_in : acc), .b(v32), .y(sum));
 

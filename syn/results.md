@@ -9,9 +9,9 @@ Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (O
 | fp16_add | FP16 adder (combinational) | 51.6 | 630 | -160.19 | 0.036 |
 | fp16_mul | FP16 multiplier (combinational) | 102.2 | 1176 | 0.0 | 0.078 |
 | fp32_add | FP32 adder (combinational) | 107.3 | 1312 | -1503.23 | 0.070 |
-| lgu | LUT Generation Unit, 2 stages | 1711.8 | 19592 | -2601.02 | 1.734 |
-| rac | one RAC: read + z add + FP32 accumulate | 207.9 | 2523 | -4651.61 | 0.189 |
-| pe | PE: LUT reg + 32 RACs + weight reg | 6934.3 | 84105 | -5165.77 | 6.705 |
+| lgu | LUT Generation Unit, 3 stages (z folded in) | 2655.7 | 30710 | -2601.02 | 2.696 |
+| rac | one RAC: LUT read + FP32 accumulate (z folded in the LGU) | 167.9 | 2055 | -2720.22 | 0.142 |
+| pe | PE: LUT reg + 32 RACs + weight reg | 5665.5 | 69065 | -3194.52 | 5.322 |
 | fifo | one OS-V row Weight FIFO (128 x 4 bit x 8) | 2179.3 | 18490 | -21368.47 | 3.821 |
 | acc_bank | accumulator adders of one column (32 FP32) | 4017.1 | 48256 | -1639.19 | 3.160 |
 | bqu | BQU, D = 128, 4 planes, pipelined | 46801.0 | 456264 | -7159.43 | 66.299 |
@@ -20,9 +20,9 @@ Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (O
 
 | Part | Area (mm²) | Share | Paper (mm², Table VII) | Power est. (mW) |
 |---|---:|---:|---:|---:|
-| PE array (128 PEs x 32 RACs) | 0.8876 | 82.6% | 0.459 | 858.3 |
-| LGUs (32) | 0.0548 | 5.1% | 0.017 | 55.5 |
-| BQU | 0.0468 | 4.4% | 0.014 | 66.3 |
-| Weight FIFOs (32) | 0.0697 | 6.5% | 0.03 | 122.3 |
-| Accumulator adders (4 x 32 FP32) | 0.0161 | 1.5% |  | 12.6 |
-| Total | 1.0750 | 100% | 0.532 (incl. control) | 1115.0 |
+| PE array (128 PEs x 32 RACs) | 0.7252 | 76.9% | 0.459 | 681.2 |
+| LGUs (32) | 0.0850 | 9.0% | 0.017 | 86.3 |
+| BQU | 0.0468 | 5.0% | 0.014 | 66.3 |
+| Weight FIFOs (32) | 0.0697 | 7.4% | 0.03 | 122.3 |
+| Accumulator adders (4 x 32 FP32) | 0.0161 | 1.7% |  | 12.6 |
+| Total | 0.9428 | 100% | 0.532 (incl. control) | 968.7 |

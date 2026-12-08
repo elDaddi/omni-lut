@@ -15,6 +15,10 @@ Each case gets a folder results/test_vectors/<case>/ with:
     lut.hex       per (step, activation row m): the 8 half-LUT entries,
                   index 0..7 left to right, lut format
     z.hex         per (group, activation row m): zero-point term, lut format
+    lut16.hex     per (step, activation row m): the LGU output word, 16
+                  entries left to right: plane 0 = full LUT with z folded in
+                  (entry p = pattern s0s1s2s3), other planes = half-LUT in
+                  entries 0..7 and 0000 in 8..15
     acc.hex       per (step, m): the N partial sums after that step, acc format
     out.hex       final outputs M x N, row-major, acc format (= last acc rows)
     out_ws_r<R>.hex  final outputs in the WS (prefill) reduction order of an
@@ -130,11 +134,13 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(3
     write_lines(os.path.join(d, "alpha.hex"), to_hex(Wp.alpha, L))
     write_lines(os.path.join(d, "zp.hex"), to_hex(Wp.zp, L))
     write_lines(os.path.join(d, "bits.txt"), [str(v) for v in Wp.bits.tolist()])
-    signs, luts, zs, accs = [], [], [], []
+    signs, luts, zs, accs, tabs = [], [], [], [], []
     for t in st.trace:
         signs += [f"{v:x}" for v in t["pattern"].tolist()]
         h = to_hex(t["lut"], L)
         luts += [" ".join(h[m * 8:(m + 1) * 8]) for m in range(M)]
+        h = to_hex(t["table"], L)
+        tabs += [" ".join(h[m * 16:(m + 1) * 16]) for m in range(M)]
         if t["z"] is not None:
             zs += to_hex(t["z"], L)
         h = to_hex(t["acc"], A)
@@ -142,6 +148,7 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(3
     write_lines(os.path.join(d, "signs.hex"), signs)
     write_lines(os.path.join(d, "lut.hex"), luts)
     write_lines(os.path.join(d, "z.hex"), zs)
+    write_lines(os.path.join(d, "lut16.hex"), tabs)
     write_lines(os.path.join(d, "acc.hex"), accs)
     write_lines(os.path.join(d, "out.hex"), to_hex(out, A))
     for R in ws_rows:
@@ -167,6 +174,8 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(3
             scaling="c_j = a_j * alpha_j (lut format)",
             zero_point="z = (a0*zp0 + a1*zp1) + (a2*zp2 + a3*zp3), added on plane 0 only",
             read="s0=1: v=e[k]; s0=0: v=-e[~k&7]; plane 0: v=v+z (lut format)",
+            lgu_output="plane 0: 16 entries f[p] = read(p) + z, z folded in the LGU (RAC reads f[p]); "
+                       "other planes: e[0..7], entries 8..15 = 0",
             accumulate="acc = acc + v (acc format), acc starts at +0",
             order="groups in order; planes 0..b-1 within a group; skipped steps omitted",
         ),

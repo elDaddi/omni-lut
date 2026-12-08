@@ -6,21 +6,28 @@
 //   alpha[0..3]  FP16 scaling factors of the 4 rows for this bit-plane
 //   zp[0..3]     FP16 zero points of the 4 rows (used when first = 1)
 //   first        1 on the group's first bit-plane (plane 0): also make z
-// Packing: element j of a 4-vector is bits [16j+15:16j]; LUT entry k of the
-// 8-entry half-LUT is bits [16k+15:16k].
+// Packing: element j of a 4-vector is bits [16j+15:16j]; LUT entry k is
+// bits [16k+15:16k] of out_lut (16 entries):
+//   out_first = 1 (plane 0): full LUT with the zero point folded in,
+//                            entry p (pattern s0s1s2s3) = t[p] + z
+//   out_first = 0:           half-LUT e in entries 0..7, entries 8..15 = 0
+// t[p] = e[p & 7] if s0 else -e[~p & 7]: the value a half-LUT read gives,
+// so the RACs only read, as in the paper (bit-identical to adding z after
+// the read; see omnilut/lut/lgu/lgu.py hw_table).
 //
-// Two-stage pipeline, one step per cycle, latency 2:
+// Three-stage pipeline, one step per cycle, latency 3:
 //   stage 1, scaling:  c_j = a_j * alpha_j              4 FP16 multipliers
 //                      t_j = a_j * zp_j                 4 FP16 multipliers (*)
 //   stage 2, table:    p = c0 + c1, m = c0 - c1, P = c2 + c3, Q = c2 - c3
 //                      e = [m-P, m-Q, m+Q, m+P, p-P, p-Q, p+Q, p+P]
 //                      -> 6 adders + 6 subtractors, as in the paper
 //                      z = (t0 + t1) + (t2 + t3)        3 FP16 adders (*)
+//   stage 3, z fold:   f[p] = t[p] + z                  16 FP16 adders (*)
 // Half-LUT index k = (s1<<2)|(s2<<1)|s3 (1 = +): e[k] = c0 ±c1 ±c2 ±c3.
 //
 // (*) The paper says the LGU computes the zero-point dot product on the first
-// bit-plane but not with which hardware. Here it has its own 4 multipliers
-// and 3 adders, the same operation order as the golden model.
+// bit-plane but not with which hardware. Here it has its own 4 multipliers,
+// 3 adders and 16 fold adders, the same operation order as the golden model.
 `default_nettype none
 module lgu (
     input  wire         clk,
@@ -32,8 +39,7 @@ module lgu (
     input  wire [63:0]  in_zp,
     output reg          out_valid,
     output reg          out_first,
-    output reg  [127:0] out_lut,
-    output reg  [15:0]  out_z
+    output reg  [255:0] out_lut
 );
     // ---------------- stage 1: scaling ----------------
     wire [63:0] c_w, t_w;
@@ -87,18 +93,45 @@ module lgu (
     fp_add #(.EW(5), .MW(10)) u_z23 (.a(s1_t[47:32]), .b(s1_t[63:48]), .y(z23));
     fp_add #(.EW(5), .MW(10)) u_z   (.a(z01),         .b(z23),         .y(z_w));
 
+    reg         s2_valid, s2_first;
+    reg [127:0] s2_e;
+    reg [15:0]  s2_z;
+    always @(posedge clk) begin
+        if (rst) begin
+            s2_valid <= 1'b0;
+            s2_first <= 1'b0;
+        end else begin
+            s2_valid <= s1_valid;
+            s2_first <= s1_first;
+        end
+        if (s1_valid) begin
+            s2_e <= e_w;
+            s2_z <= s1_first ? z_w : 16'd0;
+        end
+    end
+
+    // ---------------- stage 3: fold z into the full table (plane 0) ----------------
+    wire [255:0] f_w;
+    genvar q;
+    generate
+        for (q = 0; q < 16; q = q + 1) begin : g_fold
+            localparam [2:0] IDX = (q >= 8) ? (q & 7) : (~q & 7);
+            wire [15:0] ev = s2_e[16*IDX +: 16];
+            wire [15:0] tv = (q >= 8) ? ev : {~ev[15], ev[14:0]};
+            fp_add #(.EW(5), .MW(10)) u_f (.a(tv), .b(s2_z), .y(f_w[16*q +: 16]));
+        end
+    endgenerate
+
     always @(posedge clk) begin
         if (rst) begin
             out_valid <= 1'b0;
             out_first <= 1'b0;
         end else begin
-            out_valid <= s1_valid;
-            out_first <= s1_first;
+            out_valid <= s2_valid;
+            out_first <= s2_first;
         end
-        if (s1_valid) begin
-            out_lut <= e_w;
-            out_z   <= s1_first ? z_w : 16'd0;
-        end
+        if (s2_valid)
+            out_lut <= s2_first ? f_w : {128'd0, s2_e};
     end
 endmodule
 `default_nettype wire

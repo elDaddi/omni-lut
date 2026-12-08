@@ -13,9 +13,9 @@ number formats).
 | `fp/fp_add.v` | IEEE floating-point adder, parameterized (FP16: `EW=5, MW=10`; FP32: `EW=8, MW=23`). Round to nearest even, subnormals, ±0, inf, NaN. Combinational. |
 | `fp/fp_mul.v` | IEEE floating-point multiplier, same conventions (used as FP16). |
 | `fp/fp16_to_fp32.v` | Exact FP16 → FP32 conversion (before the FP32 accumulator). |
-| `lut/lgu.v` | LGU, two-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: `p, m, P, Q` then the 8 half-LUT entries: 6 adders + 6 subtractors, as in the paper; plus `z = (t0+t1)+(t2+t3)` on plane 0. |
-| `lut/rac.v` | One RAC: reads the half-LUT with its 4 sign bits (sign flip for the other half), adds `z` on plane 0 (FP16), converts to FP32 and accumulates. Base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
-| `lut/pe.v` | One PE: a LUT register shared by `NRAC` RACs (default 32, which gives the 4096 lookups/cycle of the 32×4 array), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` for passing on to the next PE. |
+| `lut/lgu.v` | LGU, three-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: `p, m, P, Q` then the 8 half-LUT entries: 6 adders + 6 subtractors, as in the paper; plus `z = (t0+t1)+(t2+t3)` on plane 0. Stage 3 (plane 0): z folded into the full 16-entry LUT, `f[p] = ±e[..] + z` (16 FP16 adders). Output: 16 entries, full LUT with z on plane 0, else the half-LUT in entries 0..7. |
+| `lut/rac.v` | One RAC: reads the LUT with its 4 sign bits (plane 0: full LUT entry directly; other planes: half-LUT with sign flip for the other half), converts to FP32 and accumulates. No adder in the read. Base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
+| `lut/pe.v` | One PE: a LUT register (16 FP16 entries) shared by `NRAC` RACs (default 32, which gives the 4096 lookups/cycle of the 32×4 array), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` for passing on to the next PE. |
 | `array/lut_array.v` | C2: the ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row and the output accumulator. WS and OS-V datapaths, see below. |
 | `array/lut_core.v` | C2: buffers (activations, α, zp, step list, binary weights) + the dataflow controller (FSM) + `lut_array`. Start it, wait for `done`, read results from the accumulator. |
 | `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds the WS folds; stores the OS-V tiles. |
@@ -23,7 +23,7 @@ number formats).
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
 | `bqu/bqu.v` | C3: BCQ Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree, zp, step, α) for Values, calibrated per-channel zp/α for Keys, then the greedy BEA, one bit-plane per pipeline stage. Latency 4 + BMAX. |
 | `tb/tb_fp.v` | Checks each FP unit on ~240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
-| `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each half-LUT and each `z`. |
+| `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each 16-entry LUT word (`lut16.hex`). |
 | `tb/tb_pe_row.v` | One array row: LGU + 4 PEs × 32 RACs. Checks every partial sum after every step in OS-V mode (and the final outputs), then again in WS mode with `psum_in` taken from the golden partial sums. |
 | `tb/tb_bqu.v` | BQU on one golden case (`scripts/export_bqu_vectors.py`): every token's bit-planes, zp and α. |
 | `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked (`scripts/export_kv_vectors.py`). |
@@ -93,14 +93,16 @@ start-up per run, ~0.1 ms per RAC update), hence the small array by default.
 
 ## Choices the paper leaves open (same as the golden model)
 
-* FP16 LUT entries, **FP32 accumulator**; RAC adds `z` to the read value in
-  FP16 (bit-identical to a full 16-entry LUT with `z` folded in).
-* The zero-point dot product has its own 4 multipliers and 3 adders in the
-  LGU (the paper says the LGU does it, not with what).
+* FP16 LUT entries, **FP32 accumulator**. The LGU folds `z` into the LUT on
+  plane 0, as the paper says; with a half-LUT that means sending the full
+  16 entries on plane 0 (bit-identical to adding `z` after a half-LUT read,
+  which the golden model also checks). The first C1 version added `z` in
+  every RAC; moving it saved ~0.16 mm² (see `syn/README.md`).
+* The zero-point dot product has its own 4 multipliers and 3 adders, and the
+  fold 16 adders, in the LGU (the paper says the LGU does it, not with what).
 * Step order: groups in order, planes 0..b-1 within a group, AS-Bit rows
   packed so empty (group, plane) steps are skipped.
-* RAC read + FP16 `z` add + FP32 add is one combinational path, registered
-  once. Fine for function; pipelining for 500 MHz is a C4/C5 (synthesis) question.
+* RAC read + FP32 add is one combinational path, registered once. Fine for function; pipelining for 500 MHz is a C4/C5 (synthesis) question.
 
 ## The BQU (C3)
 

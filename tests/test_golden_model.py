@@ -80,6 +80,26 @@ def test_half_lut_bit_identical_to_full_lut(dt):
         assert torch.equal(got, direct), p
 
 
+@pytest.mark.parametrize("dt", [torch.float16, torch.bfloat16])
+def test_z_folded_in_lgu_bit_identical(dt):
+    """RTL path (LGU sends the full table with z on plane 0, RAC only reads)
+    equals the half-LUT read + z in the RAC, bit for bit, every pattern."""
+    from omnilut.lut.lgu import hw_table
+    from omnilut.lut.pe_rac import lut_read_hw
+    num = Numerics(dt, torch.float32)
+    g = torch.Generator().manual_seed(5)
+    a = torch.randn(256, 4, generator=g) * 4
+    alpha = torch.rand(256, 4, generator=g)
+    zp = torch.randn(256, 4, generator=g) * 8
+    pats = torch.arange(16)
+    e, z = generate_lut(a, alpha, zp, num)
+    assert torch.equal(lut_read_hw(hw_table(e, z, num), pats, True),
+                       lut_read(e, pats, z, num))
+    e, _ = generate_lut(a, alpha, None, num)
+    assert torch.equal(lut_read_hw(hw_table(e, None, num), pats, False),
+                       lut_read(e, pats, None, num))
+
+
 def test_lgu_adder_count():
     """Table stage = 6 additions + 6 subtractions (paper Sec. IV-C)."""
     import inspect

@@ -33,9 +33,9 @@ from dataclasses import dataclass, field
 
 import torch
 
-from ..lgu import generate_lut
+from ..lgu import generate_lut, hw_table
 from ..numerics import HW, Numerics
-from ..pe_rac import lut_read, pattern_bits, rac_accumulate
+from ..pe_rac import lut_read_hw, pattern_bits, rac_accumulate
 from .bitplanes import BitPlaneMatrix
 
 GROUP = 4
@@ -92,13 +92,14 @@ def lut_gemm(a: torch.Tensor, W: BitPlaneMatrix, num: Numerics = HW,
             alpha = W.alpha[r, i].expand(M, GROUP)
             zp = W.zp[r].expand(M, GROUP) if i == 0 else None
             e, z = generate_lut(ag, alpha, zp, num)          # (M, 8), (M,)
+            table = hw_table(e, z, num)                      # (M, 16) LGU output
             pat = pattern_bits(W.signs[r, :, i].T)           # (N,)
-            v = lut_read(e, pat, z, num)                     # (M, N)
+            v = lut_read_hw(table, pat, i == 0)              # (M, N)
             acc = rac_accumulate(acc, v, num)
             st.lut_steps += 1
             st.lookups += M * N
             if trace:
-                st.trace.append(dict(group=g, plane=i, lut=e.clone(),
+                st.trace.append(dict(group=g, plane=i, lut=e.clone(), table=table.clone(),
                                      z=None if z is None else z.clone(),
                                      pattern=pat.clone(), acc=acc.clone()))
     return acc, st
@@ -159,7 +160,7 @@ def lut_gemm_folded(a: torch.Tensor, W: BitPlaneMatrix, rows: int, num: Numerics
             alpha = W.alpha[r, i].expand(M, GROUP)
             zp = W.zp[r].expand(M, GROUP) if i == 0 else None
             e, z = generate_lut(a[:, r], alpha, zp, num)
-            v = lut_read(e, pattern_bits(W.signs[r, :, i].T), z, num)
+            v = lut_read_hw(hw_table(e, z, num), pattern_bits(W.signs[r, :, i].T), i == 0)
             psum = rac_accumulate(psum, v, num)
         total = rac_accumulate(total, psum, num)
     return total

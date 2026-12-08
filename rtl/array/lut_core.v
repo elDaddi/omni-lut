@@ -28,8 +28,8 @@
 // (ROWS*CN outputs): clear the partial sums, stream the NS steps through
 // LGU 0 (one per cycle) and the row FIFOs, wait, drain (ROWS cycles).
 //
-// Cycle counts (no fold overlap): WS  CTW*F*(2*ROWS + M + COLS + 7)
-//                                 OS-V M*CTV*(NS + ROWS + 5)
+// Cycle counts (no fold overlap): WS  CTW*F*(2*ROWS + M + COLS + 8)
+//                                 OS-V M*CTV*(NS + ROWS + 6)
 `default_nettype none
 module lut_core #(
     parameter ROWS = 32,
@@ -119,7 +119,7 @@ module lut_core #(
             // ---- WS ----
             S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
             S_WSTREAM: if (k == M + ROWS - 2) begin k <= 0; state <= S_WWAIT; end else k <= k + 1;
-            S_WWAIT:   if (k == COLS + 7) begin
+            S_WWAIT:   if (k == COLS + 8) begin
                 k <= 0;
                 if (f + 1 < F) begin f <= f + 1; state <= S_WLOAD; end
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
@@ -128,7 +128,7 @@ module lut_core #(
             // ---- OS-V ----
             S_OCLR:    begin k <= 0; state <= S_OSTREAM; end
             S_OSTREAM: if (k == NS - 1) begin k <= 0; state <= S_OWAIT; end else k <= k + 1;
-            S_OWAIT:   if (k == 3) begin k <= 0; state <= S_ODRAIN; end else k <= k + 1;
+            S_OWAIT:   if (k == 4) begin k <= 0; state <= S_ODRAIN; end else k <= k + 1;
             S_ODRAIN:  if (k == ROWS - 1) begin
                 k <= 0;
                 if (ct + 1 < CTV) begin ct <= ct + 1; state <= S_OCLR; end

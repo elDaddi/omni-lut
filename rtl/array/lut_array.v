@@ -23,7 +23,7 @@
 //
 // pe_en gates PEs that hold no output columns (no LUT load, no reads).
 // Timing: an LGU input in cycle t is in the PE (r, 0) LUT register in cycle
-// t+3 (LGU 2 stages + LUT register), RAC result visible in cycle t+4.
+// t+4 (LGU 3 stages + LUT register), RAC result visible in cycle t+5.
 `default_nettype none
 module lut_array #(
     parameter ROWS  = 32,
@@ -67,8 +67,7 @@ module lut_array #(
     // ---------------- LGUs ----------------
     wire         l_valid [0:ROWS-1];
     wire         l_first [0:ROWS-1];
-    wire [127:0] l_lut   [0:ROWS-1];
-    wire [15:0]  l_z     [0:ROWS-1];
+    wire [255:0] l_lut   [0:ROWS-1];
     genvar r, c;
     generate
         for (r = 0; r < ROWS; r = r + 1) begin : g_lgu
@@ -77,7 +76,7 @@ module lut_array #(
                        .in_a(lgu_a[64*r +: 64]), .in_alpha(lgu_alpha[64*r +: 64]),
                        .in_zp(lgu_zp[64*r +: 64]),
                        .out_valid(l_valid[r]), .out_first(l_first[r]),
-                       .out_lut(l_lut[r]), .out_z(l_z[r]));
+                       .out_lut(l_lut[r]));
         end
     endgenerate
 
@@ -94,8 +93,7 @@ module lut_array #(
     endgenerate
 
     // ---------------- PE grid (PE index P = r*COLS + c) ----------------
-    wire [127:0]       p_lut   [0:ROWS*COLS-1];
-    wire [15:0]        p_z     [0:ROWS*COLS-1];
+    wire [255:0]       p_lut   [0:ROWS*COLS-1];
     wire               p_first [0:ROWS*COLS-1];
     wire               p_valid [0:ROWS*COLS-1];
     wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
@@ -108,16 +106,15 @@ module lut_array #(
                 localparam integer PU = (r == 0) ? P : P - COLS;     // neighbour above
                 // LUT source: WS = left neighbour (LGU r for c = 0); OS-V = LGU 0 broadcast
                 wire         src_valid = !mode_ws ? l_valid[0] : (c == 0 ? l_valid[r] : p_valid[PL]);
-                wire [127:0] src_lut   = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
-                wire [15:0]  src_z     = !mode_ws ? l_z[0]     : (c == 0 ? l_z[r]     : p_z[PL]);
+                wire [255:0] src_lut   = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
                 wire         src_first = !mode_ws ? l_first[0] : (c == 0 ? l_first[r] : p_first[PL]);
                 wire [4*NRAC-1:0]  w_src  = (r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
                 pe #(.NRAC(NRAC)) u_pe (
                     .clk(clk), .rst(rst), .mode_ws(mode_ws),
-                    .lut_load(src_valid & pe_en[P]), .lut_in(src_lut), .z_in(src_z),
+                    .lut_load(src_valid & pe_en[P]), .lut_in(src_lut),
                     .first_in(src_first),
-                    .lut_out(p_lut[P]), .z_out(p_z[P]),
+                    .lut_out(p_lut[P]),
                     .first_out(p_first[P]), .lut_valid_out(p_valid[P]),
                     .w_load(w_load), .w_in(w_src), .w_out(p_w[P]),
                     .w_stream(fifo_dout[r][4*NRAC*c +: 4*NRAC]),

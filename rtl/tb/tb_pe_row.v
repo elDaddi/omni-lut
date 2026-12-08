@@ -25,29 +25,28 @@ module tb_pe_row;
     reg          in_valid = 0, in_first = 0;
     reg  [63:0]  in_a = 0, in_alpha = 0, in_zp = 0;
     wire         l_valid, l_first;
-    wire [127:0] l_lut;
-    wire [15:0]  l_z;
+    wire [255:0] l_lut;
     lgu u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
                .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
-               .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut), .out_z(l_z));
+               .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
 
     reg              mode_ws = 0, acc_clr = 0;
-    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of the step in d3 / d2
+    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of the step in d4 / d3
     reg  [32*NC-1:0] psum_in;
     wire [32*NC-1:0] psum_out;
-    reg              d1 = 0, d2 = 0, d3 = 0, d4 = 0;   // step valid, delayed
-    integer          s1, s2, s3, s4;                   // step index, delayed
+    reg              d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0;   // step valid, delayed
+    integer          s1, s2, s3, s4, s5;                       // step index, delayed
 
     genvar p;
     generate
         for (p = 0; p < NPE; p = p + 1) begin : g_pe
             pe #(.NRAC(NRAC)) u_pe (
                 .clk(clk), .rst(rst), .mode_ws(mode_ws),
-                .lut_load(l_valid), .lut_in(l_lut), .z_in(l_z), .first_in(l_first),
-                .lut_out(), .z_out(), .first_out(), .lut_valid_out(),
-                .w_load(d2), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
+                .lut_load(l_valid), .lut_in(l_lut), .first_in(l_first),
+                .lut_out(), .first_out(), .lut_valid_out(),
+                .w_load(d3), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
                 .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
-                .rac_en(d3), .rac_pass(1'b0), .acc_clr(acc_clr),
+                .rac_en(d4), .rac_pass(1'b0), .acc_clr(acc_clr),
                 .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
                 .psum_out(psum_out[32*NRAC*p +: 32*NRAC]));
         end
@@ -66,37 +65,38 @@ module tb_pe_row;
     reg [8*512-1:0] dir, f;
     integer fd, rc, s, m, j, n, errors, checks, cur_m, pass;
 
-    // tag pipeline, aligned with: d2 = LGU output, d3 = PE LUT register / rac_en,
-    // d4 = accumulators updated
+    // tag pipeline, aligned with: d3 = LGU output, d4 = PE LUT register / rac_en,
+    // d5 = accumulators updated
     reg [31:0] cur_s;
     always @(posedge clk) begin
         d1 <= in_valid; s1 <= cur_s;
         d2 <= d1;       s2 <= s1;
         d3 <= d2;       s3 <= s2;
         d4 <= d3;       s4 <= s3;
+        d5 <= d4;       s5 <= s4;
     end
     // (recomputed on every clock edge, after the tags move; own loop variable)
     integer q;
-    always @(s2 or s3 or cur_m or d2 or d3) begin
+    always @(s3 or s4 or cur_m or d3 or d4) begin
         pat_now = 0; pat_next = 0; psum_in = 0;
         for (q = 0; q < N; q = q + 1) begin
-            pat_now[4*q +: 4]  = sg_m[s3*N + q];
-            pat_next[4*q +: 4] = sg_m[s2*N + q];
-            psum_in[32*q +: 32] = (s3 == 0) ? 32'd0 : acc_m[((s3-1)*M + cur_m)*N + q];
+            pat_now[4*q +: 4]  = sg_m[s4*N + q];
+            pat_next[4*q +: 4] = sg_m[s3*N + q];
+            psum_in[32*q +: 32] = (s4 == 0) ? 32'd0 : acc_m[((s4-1)*M + cur_m)*N + q];
         end
     end
 
     // check the partial sums one cycle after each rac_en
     integer c;
-    always @(negedge clk) if (!rst && d4) begin
+    always @(negedge clk) if (!rst && d5) begin
         for (c = 0; c < N; c = c + 1) begin
             checks = checks + 1;
-            if (psum_out[32*c +: 32] !== acc_m[(s4*M + cur_m)*N + c]) begin
+            if (psum_out[32*c +: 32] !== acc_m[(s5*M + cur_m)*N + c]) begin
                 errors = errors + 1;
                 if (errors <= 10)
                     $display("MISMATCH %0s step %0d row %0d col %0d: got %h want %h",
-                             mode_ws ? "WS" : "OS-V", s4, cur_m, c,
-                             psum_out[32*c +: 32], acc_m[(s4*M + cur_m)*N + c]);
+                             mode_ws ? "WS" : "OS-V", s5, cur_m, c,
+                             psum_out[32*c +: 32], acc_m[(s5*M + cur_m)*N + c]);
             end
         end
     end
@@ -142,7 +142,7 @@ module tb_pe_row;
                     @(posedge clk);
                 end
                 in_valid <= 0;
-                repeat (6) @(posedge clk);
+                repeat (7) @(posedge clk);
                 if (pass == 0)                                // OS-V end result
                     for (n = 0; n < N; n = n + 1) begin
                         checks = checks + 1;

@@ -32,7 +32,8 @@ That is the whole trick. The pieces:
 | Scaling stage | `lgu/lgu.py: scale_stage` | `c_j = a_j * alpha_j`, 4 FP16 multipliers. The scale is applied *before* the table, so each of the 4 rows can have its own scale (paper Fig. 7(b), "row-wise"). |
 | Table stage | `lgu/lgu.py: table_stage` | builds 8 entries `c0 ±c1 ±c2 ±c3` as `(c0±c1) ± (c2±c3)`: 6 adders + 6 subtractors, as in the paper. Only half the table is stored; the other half is the negative (`-c0 ∓ ...`). |
 | Zero point | `lgu/lgu.py: zero_point_term` | `z = (a0*zp0 + a1*zp1) + (a2*zp2 + a3*zp3)`, added once per group, with plane 0. |
-| RAC read | `pe_rac/pe_rac.py: lut_read` | 4 sign bits → table entry (negated when the first sign is −), plus `z` on plane 0. |
+| LGU output | `lgu/lgu.py: hw_table` | What the RTL LGU sends: on plane 0 the full 16-entry LUT with `z` folded into every entry (`fold_zero_point`), else the half-LUT. |
+| RAC read | `pe_rac/pe_rac.py: lut_read_hw` | 4 sign bits → entry of the LGU output (plane 0: direct; else half-LUT, negated when the first sign is −). `lut_read` is the same with `z` added after a half-LUT read (bit-identical, tested). |
 | RAC accumulate | `pe_rac/pe_rac.py: rac_accumulate` | `acc = acc + v` in FP32. |
 | Whole GEMM | `golden_model/golden.py: lut_gemm` | loops over groups and planes in a fixed order and calls the above. `lut_gemm_scalar` is the same thing written one number at a time, for reading and for checking. |
 | Operands | `golden_model/bitplanes.py` | `BitPlaneMatrix`: signs, alphas, zero points, bits per row. Built from the real quantizers: `from_keys` (Key path, BC-UQ or BCQ, AS-Bit) and `from_values_bcuq` (Value path). |
@@ -76,9 +77,9 @@ place to change once the RTL's order is fixed.
 
 * Accumulator format: FP32 (configurable).
 * Where `z` is added with a half-LUT: the paper adds it "to every entry",
-  but a stored half-LUT plus sign flip cannot hold it. We add it after the
-  read; the result is bit-identical to a full 16-entry LUT with `z` inside
-  (tested).
+  but a stored half-LUT plus sign flip cannot hold it. So on plane 0 the LGU
+  sends the full 16-entry LUT with `z` inside (`hw_table`), as the RTL does;
+  bit-identical to adding `z` after a half-LUT read (tested).
 * The zero-point dot product needs 4 multiplies beyond the 4 scaling
   multipliers; the paper does not say which hardware does them.
 * Reduction order across PEs / accumulator: see above.

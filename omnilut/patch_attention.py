@@ -65,6 +65,11 @@ class KVQuantConfig:
     # sink). They are also left out of the dynamic min/max statistics.
     # Not in the paper; costs n FP16 K/V vectors per layer.
     fp_first_tokens: int = 0
+    # Where keys are quantized: "pre" = k_proj output (default; for OPT this is
+    # the cache content, for Llama it is before RoPE); "post" = after RoPE,
+    # what a Llama KV cache holds (needs post-RoPE calibration, done
+    # automatically). Not stated in the paper.
+    key_rope: str = "pre"
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -106,6 +111,8 @@ class KVQuantConfig:
             s += f"g{self.v_group_size}"
         if self.fp_first_tokens:
             s += f"-fp{self.fp_first_tokens}"
+        if self.key_rope == "post":
+            s += "-kpostrope"
         return s
 
 
@@ -150,6 +157,7 @@ class KVHook:
         self.key_quantizers = key_quantizers
         self.handles = []
         self.n_blocks = 0
+        self._stack = None
 
     def _wrap(self, fn):
         n = self.cfg.fp_first_tokens
@@ -176,17 +184,35 @@ class KVHook:
                 kq = _key_quantizer(self.cfg)
         else:
             raise ValueError(f"unknown mode {self.cfg.mode!r}")
+        post = self.cfg.key_rope == "post"
+        if self.cfg.key_rope not in ("pre", "post"):
+            raise ValueError(f"unknown key_rope {self.cfg.key_rope!r}")
+        k_hooks = {}
         for name, k, v in find_kv_projections(self.model):
             kq_layer = kq if kq is not None else self.key_quantizers[name]
-            self.handles.append(k.register_forward_hook(self._wrap(kq_layer)))
+            if post:
+                k_hooks[name] = self._wrap(kq_layer)
+            else:
+                self.handles.append(k.register_forward_hook(self._wrap(kq_layer)))
             self.handles.append(v.register_forward_hook(self._wrap(vq)))
             self.n_blocks += 1
         if self.n_blocks == 0:
             raise RuntimeError("no k_proj/v_proj pairs found in model")
+        if post:
+            from contextlib import ExitStack
+            from omnilut.rope_tap import btc, from_btc, rope_tap
+
+            def fn(name, q, k):
+                return q, from_btc(k_hooks[name](None, None, btc(k)), k.shape[1])
+            self._stack = ExitStack()
+            self._stack.enter_context(rope_tap(self.model, list(k_hooks), fn))
         return self
 
     def __exit__(self, *exc):
         for h in self.handles:
             h.remove()
         self.handles.clear()
+        if self._stack is not None:
+            self._stack.close()
+            self._stack = None
         return False

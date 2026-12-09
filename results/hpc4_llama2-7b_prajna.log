@@ -1,0 +1,7 @@
+# LLaMA2-7B W4 rows with w_bcq_init: uniform (Prajna, one L40S, FP16, 2026-12-09)
+# configs/hpc4_ppl_llama2-7b.yaml, configs/hpc4_zeroshot_llama2-7b.yaml
+"config": "W4-bcq-g64-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64" "ppl": 5.8239
+"config": "W4-bcq-g64-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg64"      "ppl": 5.6718
+RESULT piqa 78.02  winogrande 69.30  hellaswag 75.28  | W4-bcq-g64-inituniform_none
+RESULT piqa 78.89  winogrande 68.19  hellaswag 74.57  | W4-bcq-g64-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 77.75  winogrande 69.30  hellaswag 75.05  | W4-bcq-g64-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg64

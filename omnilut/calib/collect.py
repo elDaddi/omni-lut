@@ -47,6 +47,7 @@ class CalibConfig:
     data_file: str | None = None     # local wiki.train.raw instead of HF datasets
     keep_first: int = 1              # always keep positions [0, n) of each window (0 = old sampling)
     window_start: str = "random"     # "random" | "doc" (article starts)
+    key_rope: str = "pre"            # "pre" (k_proj/q_proj outputs) | "post" (after RoPE)
 
     def tag(self) -> str:
         """Suffix for cache file names; empty for the default sampling."""
@@ -55,6 +56,8 @@ class CalibConfig:
             s += f"_kf{self.keep_first}"      # default 1, so default caches end in _kf1
         if self.window_start != "random":
             s += f"_{self.window_start}"
+        if self.key_rope == "post":
+            s += "_postrope"
         return s
 
 
@@ -164,12 +167,26 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
             q_sum[name] = q_sum.get(name, 0) + s
         return h
 
-    for name, k, _v in find_kv_projections(model):
-        attn = dict(model.named_modules())[name]
-        handles.append(k.register_forward_hook(k_hook(name)))
-        q = getattr(attn, "q_proj", None)
-        if isinstance(q, nn.Linear):
-            handles.append(q.register_forward_hook(q_hook(name)))
+    tap = None
+    if cfg.key_rope == "post":
+        from omnilut.rope_tap import btc, rope_tap
+
+        def tap_fn(name, q, k):
+            k_hook(name)(None, None, btc(k))
+            H = k.shape[1]
+            B, Hq, T, D = q.shape
+            q2 = q.float().pow(2).reshape(B, H, Hq // H, T, D).mean(2)   # GQA: mean over the group
+            q_hook(name)(None, None, btc(q2).sqrt())
+            return q, k
+        tap = rope_tap(model, [n for n, _k, _v in find_kv_projections(model)], tap_fn)
+        tap.__enter__()
+    else:
+        for name, k, _v in find_kv_projections(model):
+            attn = dict(model.named_modules())[name]
+            handles.append(k.register_forward_hook(k_hook(name)))
+            q = getattr(attn, "q_proj", None)
+            if isinstance(q, nn.Linear):
+                handles.append(q.register_forward_hook(q_hook(name)))
     try:
         t0 = time.time()
         for i, w in enumerate(windows):
@@ -187,6 +204,8 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
     finally:
         for h in handles:
             h.remove()
+        if tap is not None:
+            tap.__exit__(None, None, None)
     for name, chunks in key_chunks.items():
         stats.keys[name] = torch.cat(chunks, 0)
         if name in q_sum:

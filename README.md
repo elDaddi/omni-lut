@@ -274,6 +274,41 @@ Every row's three-task average is within 0.5 of the paper's, and all 21 paper nu
 
 ![OPT-6.7B zero-shot vs paper](figures/fig2_zeroshot_opt6.7b.png)
 
+**LLaMA2-7B (Tables II and III; Prajna, one L40S, FP16)**
+
+Perplexity is WikiText-2 (2048-token chunks); zero-shot is the three-task average of PIQA acc_norm, WinoGrande acc and HellaSwag acc_norm. Paper in brackets. Keys are quantized at the `k_proj` output, i.e. before RoPE. On LLaMA2-7B the W4 rows start BCQ from the BC-UQ solution (`w_bcq_init: uniform`, see below).
+
+| Config | PPL | Zero-shot avg | PIQA | WinoGrande | HellaSwag |
+|---|---|---|---|---|---|
+| FP16 | 5.47 (5.47) | 74.75 (74.73) | 78.73 (79.05) | 69.38 (69.14) | 76.13 (75.99) |
+| KV4, BCQ keys | 5.62 (5.70) | 74.56 (74.80) | 79.27 (79.00) | 68.98 (70.17) | 75.42 (75.23) |
+| KV4, BC-UQ keys | 5.49 (5.51) | 74.47 (74.20) | 78.40 (78.51) | 68.82 (68.11) | 76.19 (75.99) |
+| KV3, BCQ keys | 5.86 (6.11) | 73.97 (74.02) | 78.84 (78.78) | 68.59 (69.61) | 74.47 (73.67) |
+| KV3, BC-UQ keys | 5.56 (5.68) | 74.07 (73.17) | 77.80 (77.97) | 69.14 (67.17) | 75.27 (74.36) |
+| W4g64 only | 5.65 | 74.20 | 78.02 | 69.30 | 75.28 |
+| W4g64 KV4, BCQ keys | 5.82 (5.83) | 73.88 (73.74) | 78.89 (78.24) | 68.19 (69.22) | 74.57 (73.77) |
+| W4g64 KV4, BC-UQ keys | 5.67 (5.63) | 74.03 (73.55) | 77.75 (77.75) | 69.30 (68.51) | 75.05 (74.38) |
+
+FP16 matches exactly, all four KV-only rows are at or below the paper's perplexity, and the W4KV4 rows are within 0.04 (BCQ 5.82 vs 5.83, BC-UQ 5.67 vs 5.63). Every zero-shot average is within 0.9 of the paper's (largest: KV3 BC-UQ, +0.90). Raw lines: `results/hpc2_llama2-7b_prajna.log`, W4 rows `results/hpc4_llama2-7b_prajna.log`.
+
+Follow-up on LLaMA2-7B (perplexity; FP16 5.47):
+
+| W4 only (no KV quantization) | PPL | Cost vs FP16 |
+|---|---|---|
+| BCQ g64, greedy init (code default) | 5.75 | +0.27 |
+| BCQ g64, greedy init, 50 rounds | 5.75 | +0.27 |
+| BCQ g32, greedy init | 5.67 | +0.20 |
+| RTN g64 (= BC-UQ weights) | 5.68 | +0.21 |
+| BCQ g64, init from BC-UQ (`w_bcq_init: uniform`) | 5.65 | +0.18 |
+
+| Keys quantized | KV4 BCQ | KV4 BC-UQ | KV3 BCQ | KV3 BC-UQ |
+|---|---|---|---|---|
+| at `k_proj` (before RoPE, default) | 5.62 | 5.49 | 5.86 | 5.56 |
+| after RoPE (`key_rope: post`) | 5.63 | 5.50 | 5.85 | 5.63 |
+| paper | 5.70 | 5.51 | 6.11 | 5.68 |
+
+Greedy-initialized BCQ weights land in a worse local optimum than plain RTN on LLaMA2-7B; starting Algorithm 1 from the BC-UQ solution fixes that (the paper implies about +0.12 for W4), so the LLaMA2-7B W4 rows above use it. OPT keeps greedy init, which already matches the paper there. Where the keys are quantized (before or after RoPE) changes perplexity by at most 0.07. Raw lines: `results/hpc3_llama2-7b_prajna.log`.
+
 **Golden model (A5)**: in float64 the LUT path equals dequantize-then-matmul to
 ~1e-12. With FP16 LUT entries and an FP32 accumulator the relative error is 0.05–0.2 %,
 against ~0.03 % for a plain FP16 GEMM. The FP16 BQU picks the neighbouring level
@@ -330,7 +365,7 @@ accumulate add costs about as much as an FP16 MAC (details in
 | A3 calibrated BC-UQ / BCQ keys | done; matches paper Table II |
 | A4 AS-Bit | done; full Fig. 4 sweep pending |
 | A5 bit-exact LUT golden model (LGU, PE/RAC, BQU) + test vectors | done |
-| A6 W4 weights + zero-shot | done: OPT-1.3B PPL matches Table III; OPT-6.7B zero-shot matches Tables II/III |
+| A6 W4 weights + zero-shot | done: OPT-1.3B PPL matches Table III; OPT-6.7B zero-shot and LLaMA2-7B PPL + zero-shot match Tables II/III |
 | B1 workload generator | done |
 | B2 array dataflows, calibrated to Fig. 10 | done |
 | B3 energy model | done: assumed energies and ASAP7 synthesis energies |
@@ -342,7 +377,7 @@ accumulate add costs about as much as an FP16 MAC (details in
 | C5 timing closure, activity-based power (DC / PrimeTime) | scripts ready, not run |
 
 Next steps:
-1. OPT-6.7B perplexity rows and LLaMA2-7B (PPL + zero-shot) on the lab GPU cluster.
+1. OPT-6.7B perplexity rows (optional).
 2. AS-Bit Fig. 4 sweep. Then join Tracks A and B in an accuracy-vs-energy plot (Fig. 15).
 3. C5: DC + PrimeTime with real switching activity; optimized FP adders, a
    plane-serial BQU and shallower FIFOs to close the area gap.

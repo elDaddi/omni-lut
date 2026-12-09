@@ -66,6 +66,18 @@ def get_calib_stats(model, tok, model_name, calib_cfg, device, cache_dir,
     return stats
 
 
+def calib_for(cfg: KVQuantConfig, cache: dict, model, tok, model_name, calib_cfg,
+              device, calib_cache, wcfg):
+    """Calibration stats for this KV config (pre- or post-RoPE keys), collected
+    once per key_rope and memoised in `cache`, plus that variant's fit cache."""
+    from dataclasses import replace
+    rope = cfg.key_rope
+    if rope not in cache:
+        c = replace(calib_cfg, key_rope=rope)
+        cache[rope] = (get_calib_stats(model, tok, model_name, c, device, calib_cache, wcfg), {})
+    return cache[rope]
+
+
 def key_quantizers_for(cfg: KVQuantConfig, stats, fit_cache, device,
                        save_dir=None, model_name="", tag=""):
     """Per-layer key quantizers for a calibrated config (or (None, None))."""

@@ -1,0 +1,23 @@
+# LLaMA2-7B zero-shot, paper Table II / III rows (Prajna HPC, one L40S, FP16).
+# Paper (PIQA acc_norm / WinoGrande acc / HellaSwag acc_norm):
+#   FP16        79.05 / 69.14 / 75.99
+#   KV4-BCQ     79.00 / 70.17 / 75.23     KV4-BCUQ    78.51 / 68.11 / 75.99
+#   KV3-BCQ     78.78 / 69.61 / 73.67     KV3-BCUQ    77.97 / 67.17 / 74.36
+#   W4KV4-BCQ   78.24 / 69.22 / 73.77     W4KV4-BCUQ  77.75 / 68.51 / 74.38
+# Note: keys are fake-quantized at k_proj output, i.e. before RoPE.
+models:
+  - meta-llama/Llama-2-7b-hf
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/hpc2_zeroshot_llama2-7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcq}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {w_bits: 4, w_group_size: 64, mode: none}
+  - {w_bits: 4, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {w_bits: 4, w_group_size: 64, k_bits: 4, v_bits: 4, k_quant: bcuq}

@@ -31,7 +31,7 @@ from omnilut.patch_attention import KVHook, KVQuantConfig  # noqa: E402
 from omnilut.calib.collect import CalibConfig  # noqa: E402
 from omnilut.quant.weights import WeightQuantConfig  # noqa: E402
 from omnilut.runner import (default_device_dtype, get_calib_stats, group_by_weights,  # noqa: E402
-                            key_quantizers_for, parse_entries, prepare_model)
+                            calib_for, key_quantizers_for, parse_entries, prepare_model)
 
 
 def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
@@ -47,13 +47,12 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
         if ids is None:
             ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
             print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
-        stats = None
-        if any(c.needs_calibration for c in kv_cfgs):
-            stats = get_calib_stats(model, tok, model_name, calib_cfg or CalibConfig(),
-                                    device, calib_cache, wcfg)
-        fit_cache = {}
+        calib = {}
         for cfg in kv_cfgs:
             t0 = time.time()
+            stats, fit_cache = (calib_for(cfg, calib, model, tok, model_name,
+                                          calib_cfg or CalibConfig(), device, calib_cache, wcfg)
+                                if cfg.needs_calibration else (None, {}))
             wtag = f"{wcfg.label()}_" if wcfg.enabled else ""
             kqs, avg_k_bits = key_quantizers_for(cfg, stats, fit_cache, device,
                                                  save_params_dir, model_name, wtag)

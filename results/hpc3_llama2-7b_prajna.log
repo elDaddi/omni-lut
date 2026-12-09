@@ -1,0 +1,9 @@
+# LLaMA2-7B follow-up, Prajna L40S, configs/hpc3_llama2-7b.yaml, 2026-12-09 (llama-v3.*.out)
+PPL 5.6726 | W4-bcq-g32_none
+PPL 5.6494 | W4-bcq-g64-inituniform_none
+PPL 5.7464 | W4-bcq-g64-r50_none
+PPL 5.6846 | W4-rtn-g64_none
+PPL 5.6255 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg64-kpostrope
+PPL 5.5001 | K4V4-kbcuq-greedy-as25-vbcuqg64-kpostrope
+PPL 5.8486 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg64-kpostrope
+PPL 5.6277 | K3V3-kbcuq-greedy-as25-vbcuqg64-kpostrope

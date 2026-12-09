@@ -44,6 +44,7 @@ class WeightQuantConfig:
     w_quant: str = "bcq"              # "bcq" | "rtn"
     w_group_size: int | None = 128    # None = per output channel (whole row)
     w_bcq_rounds: int = 20
+    w_bcq_init: str = "greedy"        # "greedy" (Algorithm 1) | "uniform" (start from BC-UQ) | "best"
 
     @property
     def enabled(self) -> bool:
@@ -53,7 +54,12 @@ class WeightQuantConfig:
         if not self.enabled:
             return "W16"
         g = f"g{self.w_group_size}" if self.w_group_size else "gch"
-        return f"W{self.w_bits}-{self.w_quant}-{g}"
+        s = f"W{self.w_bits}-{self.w_quant}-{g}"
+        if self.w_quant == "bcq" and self.w_bcq_init != "greedy":
+            s += f"-init{self.w_bcq_init}"
+        if self.w_quant == "bcq" and self.w_bcq_rounds != 20:
+            s += f"-r{self.w_bcq_rounds}"
+        return s
 
 
 WEIGHT_FIELDS = tuple(WeightQuantConfig.__dataclass_fields__)
@@ -82,7 +88,7 @@ def _rows(w: torch.Tensor, group_size: int | None) -> torch.Tensor:
 
 
 def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
-                      chunk_elems: int = 1 << 22) -> tuple[torch.Tensor, torch.Tensor]:
+                      chunk_elems: int = 1 << 22, init: str = "greedy") -> tuple[torch.Tensor, torch.Tensor]:
     """BCQ (Algorithm 1, with offset) on every row of x (R, N), in chunks.
 
     Returns (dequantized rows, per-row MSE)."""
@@ -91,7 +97,7 @@ def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
     step = max(1, chunk_elems // x.shape[1])
     for s in range(0, x.shape[0], step):
         xs = x[s:s + step]
-        fit = bcq_fit(xs, bits, rounds=rounds, init="greedy")
+        fit = bcq_fit(xs, bits, rounds=rounds, init=init)
         signs = optimal_encode(xs, fit["zp"], fit["alpha"])
         out[s:s + step] = decode(signs, fit["zp"][:, None], fit["alpha"][:, None, :])
         mse[s:s + step] = fit["mse"]
@@ -105,7 +111,7 @@ def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
     if cfg.w_quant == "rtn":
         q = fake_quant_asym(x, cfg.w_bits, dim=-1)
     elif cfg.w_quant == "bcq":
-        q, _ = bcq_quantize_rows(x, cfg.w_bits, cfg.w_bcq_rounds)
+        q, _ = bcq_quantize_rows(x, cfg.w_bits, cfg.w_bcq_rounds, init=cfg.w_bcq_init)
     else:
         raise ValueError(f"unknown w_quant {cfg.w_quant!r}")
     return q.reshape(w.shape).to(w.dtype)

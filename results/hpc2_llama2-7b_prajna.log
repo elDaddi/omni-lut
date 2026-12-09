@@ -1,0 +1,19 @@
+# LLaMA2-7B, Prajna (IITB) L40S, FP16, main + configs/hpc2_*_llama2-7b.yaml, 2026-12-09.
+# Perplexity (WikiText-2, 2048-token chunks), from ppl-llama.*.out:
+PPL 5.4721 | none
+PPL 5.6196 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+PPL 5.4892 | K4V4-kbcuq-greedy-as25-vbcuqg64
+PPL 5.8584 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg64
+PPL 5.5627 | K3V3-kbcuq-greedy-as25-vbcuqg64
+PPL 5.7466 | W4-bcq-g64_none
+PPL 6.0164 | W4-bcq-g64_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+PPL 5.7749 | W4-bcq-g64_K4V4-kbcuq-greedy-as25-vbcuqg64
+# Zero-shot, from zs-llama.*.out:
+RESULT piqa 78.73  winogrande 69.38  hellaswag 76.13  | none
+RESULT piqa 79.27  winogrande 68.98  hellaswag 75.42  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 78.40  winogrande 68.82  hellaswag 76.19  | K4V4-kbcuq-greedy-as25-vbcuqg64
+RESULT piqa 78.84  winogrande 68.59  hellaswag 74.47  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 77.80  winogrande 69.14  hellaswag 75.27  | K3V3-kbcuq-greedy-as25-vbcuqg64
+RESULT piqa 78.35  winogrande 67.32  hellaswag 74.65  | W4-bcq-g64_none
+RESULT piqa 78.62  winogrande 66.69  hellaswag 73.57  | W4-bcq-g64_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 78.56  winogrande 67.72  hellaswag 74.82  | W4-bcq-g64_K4V4-kbcuq-greedy-as25-vbcuqg64

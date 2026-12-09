@@ -1,0 +1,12 @@
+# LLaMA2-7B W4KV4 perplexity with W4 BCQ started from BC-UQ (w_bcq_init: uniform).
+# Paper: W4KV4-BCQ 5.83, W4KV4-BCUQ 5.63. W4 alone with this init: 5.649 (hpc3).
+# Keys quantized at k_proj output (before RoPE), as in hpc2.
+models:
+  - meta-llama/Llama-2-7b-hf
+seqlen: 2048
+out: results/hpc4_ppl_llama2-7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 64}
+kv_configs:
+  - {w_bits: 4, w_group_size: 64, w_bcq_init: uniform, k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {w_bits: 4, w_group_size: 64, w_bcq_init: uniform, k_bits: 4, v_bits: 4, k_quant: bcuq}

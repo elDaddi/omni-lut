@@ -35,7 +35,7 @@ from omnilut.calib.collect import CalibConfig  # noqa: E402
 from omnilut.patch_attention import KVHook, KVQuantConfig  # noqa: E402
 from omnilut.quant.weights import WeightQuantConfig  # noqa: E402
 from omnilut.runner import (default_device_dtype, get_calib_stats, group_by_weights,  # noqa: E402
-                            key_quantizers_for, parse_entries, prepare_model)
+                            calib_for, key_quantizers_for, parse_entries, prepare_model)
 
 DEFAULT_TASKS = ["piqa", "winogrande", "hellaswag"]
 # Headline metric per task (the paper's FP16 numbers line up with these).
@@ -73,14 +73,13 @@ def run(model_name, pairs, tasks, batch_size=16, limit=None, dtype=None, device=
     rows = []
     for wcfg, kv_cfgs in group_by_weights(pairs):
         model, tok, wsum = prepare_model(model_name, wcfg, dtype, device)
-        stats = None
-        if any(c.needs_calibration for c in kv_cfgs):
-            stats = get_calib_stats(model, tok, model_name, calib_cfg or CalibConfig(),
-                                    device, calib_cache, wcfg)
+        calib = {}
         lm = make_lm(model, tok, batch_size)
-        fit_cache = {}
         for cfg in kv_cfgs:
             t0 = time.time()
+            stats, fit_cache = (calib_for(cfg, calib, model, tok, model_name,
+                                          calib_cfg or CalibConfig(), device, calib_cache, wcfg)
+                                if cfg.needs_calibration else (None, {}))
             kqs, avg_k_bits = key_quantizers_for(cfg, stats, fit_cache, device)
             with KVHook(model, cfg, kqs) as h:
                 acc = evaluate(lm, tasks, limit)

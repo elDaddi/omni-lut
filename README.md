@@ -11,7 +11,7 @@ the quantization software reproduces the paper's OPT-1.3B perplexities
 throughput and Fig. 10 ratios, and the Verilog datapath (LGU, PE/RAC, 32×4
 array, BQU, KV-cache write path) passes 39 of 39 checks bit-exact against
 the Python golden model and has been synthesized on ASAP7. OPT-6.7B
-zero-shot is rerunning on the lab GPU cluster.
+zero-shot (A6) matches the paper's Table II and III rows to within 0.5 on average.
 
 ![OPT-1.3B perplexity vs paper](figures/fig1_ppl_opt1.3b.png)
 
@@ -260,9 +260,24 @@ fits only the scales α. Both are now the defaults (`keep_first: 1`,
 `bcq_offset: mid`). The sink-token option `fp_first_tokens` is no longer needed
 and stays off.
 
-**Zero-shot, OPT-6.7B (A6)**: pending. The full sweep is rerunning on the lab GPU
-cluster. First rows: FP16 PIQA 76.77 / WinoGrande 65.67 / HellaSwag 67.14
-(paper 76.5 / 65.35 / 67.18).
+**Zero-shot, OPT-6.7B (A6; IITB Prajna cluster, one L40S, FP16, lm-eval 0.4.13, full test sets)**
+
+Ours (paper in brackets). PIQA and HellaSwag are acc_norm, WinoGrande is acc.
+
+| Config | PIQA | WinoGrande | HellaSwag | Avg | Paper avg |
+|---|---|---|---|---|---|
+| FP16 | 76.77 (76.5) | 65.67 (65.35) | 67.14 (67.18) | 69.86 | 69.68 |
+| KV4, BCQ keys | 76.71 (76.28) | 64.72 (64.96) | 66.22 (66.35) | 69.22 | 69.20 |
+| KV4, BC-UQ keys | 77.26 (76.71) | 65.27 (64.56) | 67.06 (66.87) | 69.86 | 69.38 |
+| KV3, BCQ keys | 75.95 (76.33) | 63.46 (64.09) | 64.92 (64.64) | 68.11 | 68.35 |
+| KV3, BC-UQ keys | 76.17 (76.12) | 64.88 (64.64) | 66.63 (66.09) | 69.23 | 68.95 |
+| W4g64 only | 76.06 | 65.90 | 65.47 | 69.14 | – |
+| W4g64 KV4, BCQ keys | 75.95 (76.39) | 64.72 (63.62) | 64.53 (65.07) | 68.40 | 68.36 |
+| W4g64 KV4, BC-UQ keys | 76.12 (76.06) | 65.04 (65.04) | 65.33 (65.97) | 68.83 | 69.02 |
+
+Every row's three-task average is within 0.5 of the paper's, and all 21 paper numbers are within 1.1 points (largest gap: W4KV4 BCQ WinoGrande, +1.10). The standard error is about ±1.3 points on WinoGrande (1,267 examples) and ±1 on PIQA, so the remaining gaps are within noise. Raw lines: `results/a6_zeroshot_opt6.7b_prajna.log`.
+
+![OPT-6.7B zero-shot vs paper](figures/fig2_zeroshot_opt6.7b.png)
 
 **Golden model (A5)**: in float64 the LUT path equals dequantize-then-matmul to
 ~1e-12. With FP16 LUT entries and an FP32 accumulator the relative error is 0.05–0.2 %,
@@ -320,7 +335,7 @@ accumulate add costs about as much as an FP16 MAC (details in
 | A3 calibrated BC-UQ / BCQ keys | done; matches paper Table II |
 | A4 AS-Bit | done; full Fig. 4 sweep pending |
 | A5 bit-exact LUT golden model (LGU, PE/RAC, BQU) + test vectors | done |
-| A6 W4 weights + zero-shot | OPT-1.3B PPL done (matches Table III); OPT-6.7B zero-shot rerunning on HPC |
+| A6 W4 weights + zero-shot | done: OPT-1.3B PPL matches Table III; OPT-6.7B zero-shot matches Tables II/III |
 | B1 workload generator | done |
 | B2 array dataflows, calibrated to Fig. 10 | done |
 | B3 energy model | done: assumed energies and ASAP7 synthesis energies |
@@ -332,7 +347,7 @@ accumulate add costs about as much as an FP16 MAC (details in
 | C5 timing closure, activity-based power (DC / PrimeTime) | scripts ready, not run |
 
 Next steps:
-1. OPT-6.7B / LLaMA2-7B on the lab GPU cluster: FP baseline, Table II and III rows, zero-shot.
+1. OPT-6.7B perplexity rows and LLaMA2-7B (PPL + zero-shot) on the lab GPU cluster.
 2. AS-Bit Fig. 4 sweep. Then join Tracks A and B in an accuracy-vs-energy plot (Fig. 15).
 3. C5: DC + PrimeTime with real switching activity; optimized FP adders, a
    plane-serial BQU and shallower FIFOs to close the area gap.

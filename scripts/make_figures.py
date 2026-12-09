@@ -61,12 +61,9 @@ PAPER_ZS = {
     "W4KV4 BCQ": (76.39, 63.62, 65.07), "W4KV4 BC-UQ": (76.06, 65.04, 65.97),
 }
 ZS_ORDER = ["FP16", "KV4 BCQ", "KV4 BC-UQ", "KV3 BCQ", "KV3 BC-UQ", "W4", "W4KV4 BCQ", "W4KV4 BC-UQ"]
-# Rows already read off the HPC job log (Prajna job 426225) before the jsonl was
-# copied back. Used only for configs that no results file or --zeroshot-log has.
-ZEROSHOT_SEEN = {
-    "FP16": (76.77, 65.67, 67.14),
-    "KV4 BCQ": (76.50, 64.72, 65.55),
-}
+# Rows from a hand-copied job log go in results/*.log (read by default, see
+# ZEROSHOT_LOGS). Kept for configs that no results file or log has.
+ZEROSHOT_SEEN = {}
 # Table VII, area of the core in mm^2 (the paper's total includes control).
 PAPER_AREA = {"PE array": 0.459, "LGU": 0.017, "Weight FIFO": 0.030, "BQU": 0.014}
 PAPER_AREA_TOTAL = 0.532
@@ -235,12 +232,14 @@ def fig_ppl(out_dir):
 
 
 # ---------------------------------------------------------------- figure 2
+ZEROSHOT_LOGS = ["results/a6_zeroshot_opt6.7b_prajna.log"]  # Prajna job 427229, post-fix
 RESULT_LINE = re.compile(r"RESULT\s+piqa\s+([\d.]+)\s+winogrande\s+([\d.]+)\s+hellaswag\s+([\d.]+)\s*\|\s*(\S+)")
 
 
 def read_zeroshot(logs):
     ours = {}
-    src = [os.path.join(ROOT, "results/a6_zeroshot_opt6.7b.jsonl")] + list(logs or [])
+    src = ([os.path.join(ROOT, "results/a6_zeroshot_opt6.7b.jsonl")]
+           + [os.path.join(ROOT, p) for p in ZEROSHOT_LOGS] + list(logs or []))
     for path in src:
         if not os.path.exists(path):
             if path in (logs or []):
@@ -306,7 +305,8 @@ def fig_zeroshot(out_dir, logs):
     fig.legend(handles=[h1, h2], loc="upper right", bbox_to_anchor=(0.98, 0.93), ncol=2, fontsize=10.5)
     n = sum(1 for k in ZS_ORDER if k in ours)
     _title(fig, "OPT-6.7B zero-shot accuracy, ours vs paper (higher is better)",
-           f"lm-eval 0.4.13. {n} of {len(ZS_ORDER)} configs in so far. The paper has no W4-only row.")
+           (f"lm-eval 0.4.13, full test sets. {n} of {len(ZS_ORDER)} configs in so far." if n < len(ZS_ORDER)
+            else "lm-eval 0.4.13, full test sets, FP16 on one L40S. The paper has no W4-only row."))
     _save(fig, out_dir, "fig2_zeroshot_opt6.7b", rows, ["config", "task", "paper", "ours"])
 
 

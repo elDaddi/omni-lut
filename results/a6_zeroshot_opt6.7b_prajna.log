@@ -1,0 +1,10 @@
+# OPT-6.7B zero-shot, Prajna (IITB) L40S, job 427229, main cd25d64 (BCQ fix), 2026-12-09.
+# RESULT lines copied from a6.427229.out (configs/a6_zeroshot_opt6.7b.yaml, W4 group 64).
+RESULT piqa 76.77  winogrande 65.67  hellaswag 67.14  | none
+RESULT piqa 76.71  winogrande 64.72  hellaswag 66.22  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 77.26  winogrande 65.27  hellaswag 67.06  | K4V4-kbcuq-greedy-as25-vbcuqg64
+RESULT piqa 75.95  winogrande 63.46  hellaswag 64.92  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 76.17  winogrande 64.88  hellaswag 66.63  | K3V3-kbcuq-greedy-as25-vbcuqg64
+RESULT piqa 76.06  winogrande 65.90  hellaswag 65.47  | W4-bcq-g64_none
+RESULT piqa 75.95  winogrande 64.72  hellaswag 64.53  | W4-bcq-g64_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64
+RESULT piqa 76.12  winogrande 65.04  hellaswag 65.33  | W4-bcq-g64_K4V4-kbcuq-greedy-as25-vbcuqg64

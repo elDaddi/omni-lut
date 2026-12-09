@@ -67,8 +67,7 @@ from Hugging Face on first use. On CPU the scripts run in FP32; on CUDA they run
 in FP16. An 8 GB GPU fits OPT-125m and OPT-1.3B. OPT-6.7B and LLaMA2-7B need ≥16 GB.
 
 Extra tools, only for Track C:
-* RTL simulation: **Icarus Verilog** (Windows installer from <https://bleyer.org/icarus/>,
-  tick "Add to PATH"; Linux `sudo apt install iverilog`). See [rtl/README.md](rtl/README.md).
+* RTL simulation: **Icarus Verilog**. See [rtl/README.md](rtl/README.md).
 * Synthesis: **Yosys**, **OpenSTA** and **7z** on Linux / WSL. See [syn/README.md](syn/README.md).
 
 ## How to run

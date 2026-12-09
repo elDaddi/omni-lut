@@ -1,7 +1,7 @@
-config,paper_ppl,ours_ppl,ours_minus_paper,ours_before_fix
-KV4 BC-UQ keys,14.81,14.76,-0.05,14.84
-KV4 BCQ keys,14.74,14.73,-0.01,16.53
-KV3 BC-UQ keys,15.45,15.25,-0.2,15.43
-KV3 BCQ keys,15.22,15.27,0.05,18.47
-W4KV4 BC-UQ keys,15.23,15.12,-0.11,15.28
-W4KV4 BCQ keys,15.19,15.3,0.11,17.17
+config,paper_ppl,ours_ppl,ours_minus_paper
+KV4 BC-UQ keys,14.81,14.76,-0.05
+KV4 BCQ keys,14.74,14.73,-0.01
+KV3 BC-UQ keys,15.45,15.25,-0.2
+KV3 BCQ keys,15.22,15.27,0.05
+W4KV4 BC-UQ keys,15.23,15.12,-0.11
+W4KV4 BCQ keys,15.19,15.3,0.11

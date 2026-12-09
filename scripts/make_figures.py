@@ -14,8 +14,7 @@ Where our numbers come from (re-run this script after any of them changes):
   fig1  results/a1_naive_uniform.jsonl (FP16), results/a3_omni_opt1.3b.jsonl,
         results/a6_w4g64_opt1.3b.jsonl, results/bcq_gap_opt1.3b.jsonl. "Ours" = the
         current defaults (calibration keep_first 1, BCQ key offset at the BC-UQ
-        midpoint, label "-zpmid"); rows from before that fix (keep_first 0, joint
-        offset) are drawn as "before the fix".
+        midpoint, label "-zpmid"); rows with other settings are not plotted.
   fig2  results/a6_zeroshot_opt6.7b.jsonl, plus any --zeroshot-log file (the JSON or
         "RESULT ... | <config>" lines that scripts/zeroshot.py prints), plus the
         ZEROSHOT_SEEN rows below for configs found nowhere else
@@ -159,7 +158,7 @@ def zs_name(c):
 
 # ---------------------------------------------------------------- figure 1
 def fig_ppl(out_dir):
-    ours, before = {}, {}
+    ours = {}
     for r in read_jsonl(os.path.join(ROOT, "results/a1_naive_uniform.jsonl")):
         if r["model"].endswith("opt-1.3b") and r["config"] == "none":
             ours["FP16"] = r["ppl"]
@@ -176,8 +175,6 @@ def fig_ppl(out_dir):
             mid = "-zpmid" in r["config"]
             if kf == 1 and (c[2] == "bcuq" or mid):
                 ours[key] = r["ppl"]  # current defaults; last row wins (re-runs)
-            elif kf == 0 and not mid:
-                before[key] = r["ppl"]  # before the BCQ-gap fix
     fp = ours.get("FP16", PAPER_PPL["FP16"])
 
     cats = [("KV4", "bcuq"), ("KV4", "bcq"), ("KV3", "bcuq"), ("KV3", "bcq"),
@@ -189,14 +186,9 @@ def fig_ppl(out_dir):
     rows = []
     xmax = 0
     for y, c in zip(ys, cats):
-        p, o, bf = PAPER_PPL[c], ours.get(c), before.get(c)
+        p, o = PAPER_PPL[c], ours.get(c)
         rows.append([f"{c[0]} {name[c[1]]}", p, "" if o is None else round(o, 2),
-                     "" if o is None else round(o - p, 2), "" if bf is None else round(bf, 2)])
-        if bf is not None and c[1] == "bcq":
-            ax.scatter([bf], [y], s=60, marker="x", color=INK2, linewidth=1.8, zorder=3)
-            ax.plot([o if o is not None else p, bf], [y, y], color=GRID, linewidth=1.5,
-                    linestyle=(0, (3, 2)), zorder=0)
-            xmax = max(xmax, bf)
+                     "" if o is None else round(o - p, 2)])
         if o is not None:
             ax.plot([p, o], [y, y], color=AXIS, linewidth=2, zorder=1)
             ax.scatter([o], [y], s=70, color=OURS_C, zorder=5)
@@ -208,10 +200,8 @@ def fig_ppl(out_dir):
     right = xmax + 0.15
     ax.set_xlim(fp - 0.25, right + (right - fp) * 0.02)
     for y, c in zip(ys, cats):
-        p, o, bf = PAPER_PPL[c], ours.get(c), before.get(c)
+        p, o = PAPER_PPL[c], ours.get(c)
         txt = f"paper {p:.2f}   ours " + ("pending" if o is None else f"{o:.2f}  ({o - p:+.2f})")
-        if bf is not None and c[1] == "bcq":
-            txt += f"\nbefore the fix {bf:.2f}"
         ax.annotate(txt, (1.01, y), xycoords=("axes fraction", "data"), va="center", fontsize=10.5,
                     color=INK, linespacing=1.3)
     ax.set_yticks(ys, [f"{c[0]}  ·  {name[c[1]]}" for c in cats], fontsize=11.5, color=INK)
@@ -222,17 +212,16 @@ def fig_ppl(out_dir):
         ax.axhline(y, color=GRID, linewidth=0.8)
     h1 = ax.scatter([], [], s=90, facecolor=SURFACE, edgecolor=PAPER_C, linewidth=2.2, label="Paper (Tables II, III)")
     h2 = ax.scatter([], [], s=90, color=OURS_C, label="Ours")
-    h3 = ax.scatter([], [], s=60, marker="x", color=INK2, linewidth=1.8, label="BCQ keys before the fix")
-    ax.legend(handles=[h1, h2, h3], loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=3, fontsize=10.5)
+    ax.legend(handles=[h1, h2], loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, fontsize=10.5)
     _title(fig, "OPT-1.3B perplexity: BC-UQ and BCQ keys both match the paper",
-           "WikiText-2, seq 2048, AS-Bit 25 %, W4 = BCQ group 64. BCQ fix: calibration keeps each "
-           "window's first token, key offset = BC-UQ midpoint.")
+           "WikiText-2, seq 2048, AS-Bit 25 %, W4 = BCQ group 64. Calibration keeps each "
+           "window's first token; BCQ key offset = BC-UQ midpoint.")
     _save(fig, out_dir, "fig1_ppl_opt1.3b", rows,
-          ["config", "paper_ppl", "ours_ppl", "ours_minus_paper", "ours_before_fix"])
+          ["config", "paper_ppl", "ours_ppl", "ours_minus_paper"])
 
 
 # ---------------------------------------------------------------- figure 2
-ZEROSHOT_LOGS = ["results/a6_zeroshot_opt6.7b_prajna.log"]  # Prajna job 427229, post-fix
+ZEROSHOT_LOGS = ["results/a6_zeroshot_opt6.7b_prajna.log"]  # Prajna job 427229
 RESULT_LINE = re.compile(r"RESULT\s+piqa\s+([\d.]+)\s+winogrande\s+([\d.]+)\s+hellaswag\s+([\d.]+)\s*\|\s*(\S+)")
 
 

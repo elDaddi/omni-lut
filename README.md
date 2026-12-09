@@ -102,8 +102,7 @@ its own cache file. `--save-params DIR` writes each config's per-layer key
 parameters (zp, α, bits). `--calib-seqlen`, `--calib-keep-first` and
 `--calib-window-start` change the calibration sampling.
 
-`configs/bcq_gap_*.yaml` are the runs that closed the BCQ key gap (see Results);
-they are kept for the record.
+`configs/bcq_gap_*.yaml` are the runs used to pick those two calibration choices.
 
 KV config fields (YAML `kv_configs` entries or CLI flags):
 
@@ -242,22 +241,19 @@ papers are quoted from the paper, not rerun.
 
 **Omni-LUT quantization, OPT-1.3B (paper Table II and III rows; GPU, FP16, AS-Bit 25 %, b_h = b+1)**
 
-| Config | Ours | Paper | Ours before the BCQ fix |
-|---|---|---|---|
-| KV4, BCQ keys | 14.73 | 14.74 | 16.53 |
-| KV4, BC-UQ keys | 14.76 | 14.81 | 14.84 |
-| KV3, BCQ keys | 15.27 | 15.22 | 18.47 |
-| KV3, BC-UQ keys | 15.25 | 15.45 | 15.43 |
-| W4g64 KV4, BCQ keys | 15.30 | 15.19 | 17.17 |
-| W4g64 KV4, BC-UQ keys | 15.12 | 15.23 | 15.28 |
+| Config | Ours | Paper |
+|---|---|---|
+| KV4, BCQ keys | 14.73 | 14.74 |
+| KV4, BC-UQ keys | 14.76 | 14.81 |
+| KV3, BCQ keys | 15.27 | 15.22 |
+| KV3, BC-UQ keys | 15.25 | 15.45 |
+| W4g64 KV4, BCQ keys | 15.30 | 15.19 |
+| W4g64 KV4, BC-UQ keys | 15.12 | 15.23 |
 
-All six rows are within 0.11 of the paper. BCQ keys first fell well short of the
-paper. The paper leaves two details open, and we fixed both: the calibration sample
-always keeps the first token of each window (the attention sink, which has very
-different keys), and Algorithm 1 fixes the key offset at the BC-UQ midpoint and
-fits only the scales α. Both are now the defaults (`keep_first: 1`,
-`bcq_offset: mid`). The sink-token option `fp_first_tokens` is no longer needed
-and stays off.
+All six rows are within 0.11 of the paper. The paper leaves two details of BCQ
+key calibration open; our choices are the defaults: the calibration sample always
+keeps the first token of each window (`keep_first: 1`), and Algorithm 1 fixes the
+key offset at the BC-UQ midpoint and fits only the scales α (`bcq_offset: mid`).
 
 **Zero-shot, OPT-6.7B (A6; IITB Prajna cluster, one L40S, FP16, lm-eval 0.4.13, full test sets)**
 

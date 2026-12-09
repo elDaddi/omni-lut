@@ -17,7 +17,7 @@ Examples
   python scripts/zeroshot.py --model facebook/opt-1.3b --kv omni --k-quant bcuq \
       --k-bits 4 --v-bits 4 --as-bit-frac 0.25 --v-group-size 64
   # sweep
-  python scripts/zeroshot.py --config configs/a6_zeroshot_opt1.3b.yaml
+  python scripts/zeroshot.py --config configs/a6_zeroshot_opt6.7b.yaml
 """
 from __future__ import annotations
 

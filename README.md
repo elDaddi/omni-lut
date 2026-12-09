@@ -147,7 +147,6 @@ quantizer. It does not run a perplexity pass.
 
 ```
 python scripts/zeroshot.py --model facebook/opt-125m --limit 100            # quick check
-python scripts/zeroshot.py --config configs/a6_zeroshot_opt1.3b.yaml        # OPT-1.3B sweep (~1 h GPU)
 python scripts/zeroshot.py --config configs/a6_zeroshot_opt6.7b.yaml        # paper rows, needs >=16 GB GPU
 python scripts/zeroshot.py --config configs/hpc2_zeroshot_llama2-7b.yaml    # LLaMA2-7B FP16 + KV rows
 python scripts/zeroshot.py --config configs/hpc4_zeroshot_llama2-7b.yaml    # LLaMA2-7B W4 rows
@@ -389,9 +388,8 @@ accumulate add costs about as much as an FP16 MAC (details in
 | C4 synthesis (Yosys + ASAP7), C4b zero point folded into the LGU | done; 0.94 mm² |
 | C5 timing closure, activity-based power (DC / PrimeTime) | scripts ready, not run |
 
-What is not done: OPT-6.7B perplexity rows and models larger than 7B were not
-run; the area is 1.8× the paper's with the open-source flow; there is no place and
-route and no power from simulated switching activity.
+What is not done: the area is 1.8× the paper's with the open-source flow, and
+there is no place and route and no power from simulated switching activity.
 
 Next steps:
 1. C5: DC + PrimeTime with real switching activity; optimized FP adders, a

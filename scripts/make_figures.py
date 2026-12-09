@@ -1,6 +1,6 @@
 """Result figures: our reproduction next to the Omni-LUT paper's numbers.
 
-    python scripts/make_figures.py                      # all four figures -> figures/
+    python scripts/make_figures.py                      # all five figures -> figures/
     python scripts/make_figures.py --only ppl area      # a subset
     python scripts/make_figures.py --zeroshot-log job.out   # add zero-shot rows from a log
 
@@ -9,6 +9,7 @@ Figures (PNG, 16:9, 200 dpi) and a CSV of the numbers behind each one:
   fig2_zeroshot_opt6.7b.png  PIQA / WinoGrande / HellaSwag, OPT-6.7B
   fig3_area.png              32x4 core area: Yosys + ASAP7 vs paper Table VII
   fig4_energy.png            energy and TOPS/W vs FPE and FIGLUT (Table VI, Fig. 11b, Fig. 12)
+  fig5_llama2-7b.png         LLaMA2-7B: WikiText-2 PPL and zero-shot average (Tables II, III)
 
 Where our numbers come from (re-run this script after any of them changes):
   fig1  results/a1_naive_uniform.jsonl (FP16), results/a3_omni_opt1.3b.jsonl,
@@ -22,6 +23,8 @@ Where our numbers come from (re-run this script after any of them changes):
   fig4  the simulator, run live through scripts/sim_compare.py, once with the energy
         table in configs/sim/omni_opt6.7b.yaml and once with
         configs/sim/energy_synth_asap7.yaml (Yosys power estimates)
+  fig5  results/hpc2_llama2-7b_prajna.log (FP16 and KV-only rows) and
+        results/hpc4_llama2-7b_prajna.log + hpc3 (W4 rows, w_bcq_init uniform)
 Only the default (paper-faithful) settings are plotted: AS-Bit 25 %, greedy encoder,
 BC-UQ values in groups of 64, no sink-token fix, W4 = BCQ in groups of 64,
 calibration keeps the first token of each window, BCQ key offset = BC-UQ midpoint.
@@ -72,6 +75,21 @@ PAPER_ENERGY = {
     "compute_ratio": {"FPE": 163.3 / 64.0, "FIGLUT": 93.4 / 64.0},  # baseline / Omni-KV4
 }
 PAPER_FIG12_RANGE = (1.25, 1.91)  # TOPS/W, Omni-KV4 / FIGLUT, across models
+# Tables II / III, LLaMA2-7B: WikiText-2 perplexity and zero-shot (PIQA, WinoGrande, HellaSwag).
+PAPER_LLAMA_PPL = {
+    "FP16": 5.47, "KV4 BCQ": 5.70, "KV4 BC-UQ": 5.51, "KV3 BCQ": 6.11, "KV3 BC-UQ": 5.68,
+    "W4KV4 BCQ": 5.83, "W4KV4 BC-UQ": 5.63,
+}
+PAPER_LLAMA_ZS = {
+    "FP16": (79.05, 69.14, 75.99),
+    "KV4 BCQ": (79.00, 70.17, 75.23), "KV4 BC-UQ": (78.51, 68.11, 75.99),
+    "KV3 BCQ": (78.78, 69.61, 73.67), "KV3 BC-UQ": (77.97, 67.17, 74.36),
+    "W4KV4 BCQ": (78.24, 69.22, 73.77), "W4KV4 BC-UQ": (77.75, 68.51, 74.38),
+}
+# On LLaMA2-7B the W4 rows start BCQ from the BC-UQ solution (w_bcq_init: uniform).
+LLAMA_LOGS = ["results/hpc2_llama2-7b_prajna.log", "results/hpc3_llama2-7b_prajna.log",
+              "results/hpc4_llama2-7b_prajna.log"]
+LLAMA_W4 = "W4-bcq-g64-inituniform"
 
 # ---------------------------------------------------------------- style
 SURFACE, INK, INK2 = "#ffffff", "#191919", "#666666"
@@ -120,13 +138,13 @@ def _save(fig, out_dir, name, rows, header):
 DEFAULT_KV = re.compile(r"^K(\d)V\1-k(bcq|bcuq)-greedy(-zpmid)?-as25-vbcuqg64$")
 
 
-def classify(label):
+def classify(label, w4="W4-bcq-g64"):
     """Config label from ppl.py / zeroshot.py -> (weights, kv, kquant), or None for
     rows that are not the paper-faithful defaults (sink fix, other groups, ...)."""
     w = "W16"
     if label.startswith("W"):
         wpart, _, label = label.partition("_")
-        if wpart != "W4-bcq-g64":
+        if wpart != w4:
             return None
         w = "W4"
     if label in ("none", "identity"):
@@ -432,17 +450,87 @@ def fig_energy(out_dir, config, synth_energy):
     _save(fig, out_dir, "fig4_energy", rows, ["panel", "point", "source", "value"])
 
 
+# ---------------------------------------------------------------- figure 5
+LLAMA_PPL_LINE = re.compile(r'(?:PPL\s+([\d.]+)\s*\|\s*(\S+))|(?:"config":\s*"([^"]+)"\s*"ppl":\s*([\d.]+))')
+
+
+def read_llama():
+    ppl, zs = {}, {}
+    for rel in LLAMA_LOGS:
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            print("not found:", path)
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = LLAMA_PPL_LINE.search(line)
+                if m:
+                    val, label = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+                    c = classify(label, LLAMA_W4)
+                    if c:
+                        ppl[zs_name(c)] = float(val)
+                m = RESULT_LINE.search(line)
+                if m:
+                    c = classify(m.group(4), LLAMA_W4)
+                    if c:
+                        zs[zs_name(c)] = tuple(float(m.group(i)) for i in (1, 2, 3))
+    return ppl, zs
+
+
+def fig_llama(out_dir):
+    ppl, zs = read_llama()
+    zs_avg = {k: sum(v) / 3 for k, v in zs.items()}
+    paper_avg = {k: sum(v) / 3 for k, v in PAPER_LLAMA_ZS.items()}
+    fig, axes = plt.subplots(1, 2, figsize=SIZE, sharey=True)
+    fig.subplots_adjust(left=0.13, right=0.98, top=0.78, bottom=0.12, wspace=0.1)
+    ys = list(range(len(ZS_ORDER)))[::-1]
+    rows = []
+    panels = [(axes[0], ppl, PAPER_LLAMA_PPL, "WikiText-2 perplexity (lower is better)", "{:.2f}"),
+              (axes[1], zs_avg, paper_avg, "Zero-shot average of 3 tasks (%, higher is better)",
+               "{:.2f}")]
+    for ax, ours, paper, title, fmt in panels:
+        vals = [v for v in list(ours.values()) + list(paper.values())]
+        lo, hi = min(vals), max(vals)
+        pad = (hi - lo) * 0.08
+        right = hi + (hi - lo) * 0.42
+        for y, k in zip(ys, ZS_ORDER):
+            p, o = paper.get(k), ours.get(k)
+            if p is not None and o is not None:
+                ax.plot([p, o], [y, y], color=AXIS, linewidth=2, zorder=1)
+            if p is not None:
+                ax.scatter([p], [y], s=170, facecolor="none", edgecolor=PAPER_C, linewidth=2.2, zorder=4)
+            if o is not None:
+                ax.scatter([o], [y], s=65, color=OURS_C, zorder=5)
+            txt = ("pending" if o is None else fmt.format(o)) + ("" if p is None else f"  ({fmt.format(p)})")
+            ax.text(right, y, txt, ha="right", va="center", fontsize=10, color=INK)
+            rows.append([k, title.split(" (")[0], "" if p is None else round(p, 2), "" if o is None else round(o, 2)])
+        ax.set_xlim(lo - pad, right + pad * 0.2)
+        ax.set_title(title, loc="left", fontsize=11)
+        _grid(ax, "x")
+        for y in (1.5, 2.5, 6.5):
+            ax.axhline(y, color=GRID, linewidth=0.8)
+    axes[0].set_yticks(ys, ZS_ORDER, fontsize=11, color=INK)
+    axes[0].set_ylim(-0.6, len(ZS_ORDER) - 0.4)
+    h1 = axes[0].scatter([], [], s=80, facecolor=SURFACE, edgecolor=PAPER_C, linewidth=2, label="Paper (Tables II, III)")
+    h2 = axes[0].scatter([], [], s=80, color=OURS_C, label="Ours (paper in brackets)")
+    fig.legend(handles=[h1, h2], loc="upper right", bbox_to_anchor=(0.98, 0.93), ncol=2, fontsize=10.5)
+    _title(fig, "LLaMA2-7B, ours vs paper: perplexity and zero-shot accuracy",
+           "Zero-shot = mean of PIQA, WinoGrande, HellaSwag. FP16 on one L40S; keys before RoPE; "
+           "W4 = BCQ g64 started from BC-UQ.")
+    _save(fig, out_dir, "fig5_llama2-7b", rows, ["config", "metric", "paper", "ours"])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=os.path.join(ROOT, "figures"))
-    ap.add_argument("--only", nargs="+", choices=["ppl", "zeroshot", "area", "energy"])
+    ap.add_argument("--only", nargs="+", choices=["ppl", "zeroshot", "area", "energy", "llama"])
     ap.add_argument("--zeroshot-log", nargs="*", default=[], help="logs with zeroshot.py RESULT / JSON lines")
     ap.add_argument("--sim-config", default="configs/sim/omni_opt6.7b.yaml")
     ap.add_argument("--synth-energy", default="configs/sim/energy_synth_asap7.yaml")
     args = ap.parse_args()
     os.chdir(ROOT)  # the simulator configs use repo-relative paths
     os.makedirs(args.out, exist_ok=True)
-    todo = args.only or ["ppl", "zeroshot", "area", "energy"]
+    todo = args.only or ["ppl", "zeroshot", "area", "energy", "llama"]
     if "ppl" in todo:
         fig_ppl(args.out)
     if "zeroshot" in todo:
@@ -451,6 +539,8 @@ def main():
         fig_area(args.out)
     if "energy" in todo:
         fig_energy(args.out, args.sim_config, args.synth_energy)
+    if "llama" in todo:
+        fig_llama(args.out)
 
 
 if __name__ == "__main__":

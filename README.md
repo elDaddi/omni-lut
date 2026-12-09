@@ -5,13 +5,15 @@ Accelerator with Hardware-Aware KV Cache Quantization** (ISCA 2026). The paper
 has no public code, so every part here is rebuilt from the paper's text and
 checked against a number in the paper.
 
-**Status (9 Dec 2026).** All three tracks run end to end on `main`:
+**Status (10 Dec 2026): the reproduction is complete.** All three tracks run end to end on `main`:
 the quantization software reproduces the paper's OPT-1.3B perplexities
 (Table II and III) to within 0.11, the simulator reproduces the paper's
 throughput and Fig. 10 ratios, and the Verilog datapath (LGU, PE/RAC, 32×4
 array, BQU, KV-cache write path) passes 39 of 39 checks bit-exact against
 the Python golden model and has been synthesized on ASAP7. OPT-6.7B
 zero-shot (A6) matches the paper's Table II and III rows to within 0.5 on average.
+LLaMA2-7B perplexity and zero-shot match too: FP16 exactly, the W4KV4 rows within
+0.04 perplexity, and every zero-shot average within 0.9.
 
 ![OPT-1.3B perplexity vs paper](figures/fig1_ppl_opt1.3b.png)
 
@@ -87,6 +89,8 @@ python scripts/ppl.py --config configs/a3_omni_opt125m.yaml  --log-every 20   # 
 python scripts/ppl.py --config configs/a3_omni_opt1.3b.yaml  --log-every 20   # paper Table II rows, OPT-1.3B
 python scripts/ppl.py --config configs/a6_w4g64_opt1.3b.yaml --log-every 20   # paper Table III rows (W4 BCQ, group 64)
 python scripts/ppl.py --config configs/a3_sink_opt125m.yaml  --log-every 20   # attention-sink study (not paper-faithful)
+python scripts/ppl.py --config configs/hpc2_ppl_llama2-7b.yaml                # LLaMA2-7B FP16 + KV rows (>=16 GB GPU)
+python scripts/ppl.py --config configs/hpc4_ppl_llama2-7b.yaml                # LLaMA2-7B W4KV4 rows (W4 init from BC-UQ)
 
 # one run from flags
 python scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
@@ -118,11 +122,15 @@ KV config fields (YAML `kv_configs` entries or CLI flags):
 | `as_bit_score` | `attention` (E[Q²]-weighted, paper) \| `mse` (ablation) |
 | `v_group_size` | 64 = one scale per head vector (OPT) |
 | `fp_first_tokens` | keep the first N tokens' K/V in full precision (default 0; study option, not in the paper) |
+| `key_rope` | `pre` (default: keys quantized at the `k_proj` output) \| `post` (after RoPE; Llama only) |
 
 Weight fields (A6): `w_bits` (16 or 4), `w_quant` (`bcq`, the paper's
 Algorithm 1 with offset, or `rtn`, which is the same as BC-UQ), and `w_group_size`
 (the paper does not give it; we use 64, which matches the paper's W4 rows;
-`null` = whole row). Only the linear layers inside decoder blocks are quantized.
+`null` = whole row), `w_bcq_init` (`greedy`, the default and Algorithm 1's own
+init, used for OPT; `uniform` starts from the BC-UQ solution, used for LLaMA2-7B;
+`best`) and `w_bcq_rounds` (default 20). Only the linear layers inside decoder
+blocks are quantized.
 
 ### Key quantizer diagnosis
 
@@ -141,6 +149,8 @@ quantizer. It does not run a perplexity pass.
 python scripts/zeroshot.py --model facebook/opt-125m --limit 100            # quick check
 python scripts/zeroshot.py --config configs/a6_zeroshot_opt1.3b.yaml        # OPT-1.3B sweep (~1 h GPU)
 python scripts/zeroshot.py --config configs/a6_zeroshot_opt6.7b.yaml        # paper rows, needs >=16 GB GPU
+python scripts/zeroshot.py --config configs/hpc2_zeroshot_llama2-7b.yaml    # LLaMA2-7B FP16 + KV rows
+python scripts/zeroshot.py --config configs/hpc4_zeroshot_llama2-7b.yaml    # LLaMA2-7B W4 rows
 ```
 
 The script runs PIQA (acc_norm), WinoGrande (acc) and HellaSwag (acc_norm) with lm-eval,
@@ -199,17 +209,18 @@ Details: [syn/README.md](syn/README.md).
 ### Figures
 
 ```
-python scripts/make_figures.py                         # all four figures -> figures/
+python scripts/make_figures.py                         # all five figures -> figures/
 python scripts/make_figures.py --zeroshot-log job.out  # add zero-shot rows from a log
 ```
 
 `figures/` holds the PNGs and the CSV behind each one: OPT-1.3B perplexity,
-OPT-6.7B zero-shot, core area, and energy / TOPS/W vs FPE and FIGLUT.
+OPT-6.7B zero-shot, core area, energy / TOPS/W vs FPE and FIGLUT, and LLaMA2-7B
+perplexity and zero-shot (read from `results/hpc{2,3,4}_llama2-7b_prajna.log`).
 
 ## Layout
 
 ```
-configs/                 YAML sweep configs for Track A (a1_* … a6_*, bcq_gap_*)
+configs/                 YAML sweep configs for Track A (a1_* … a6_*, bcq_gap_*, hpc*_llama2-7b)
 configs/sim/             simulator configs (model, workload, hardware calibration) and the energy tables
 eval/                    WikiText-2 loader and chunked perplexity
 omnilut/                 Track A library
@@ -290,6 +301,8 @@ Perplexity is WikiText-2 (2048-token chunks); zero-shot is the three-task averag
 | W4g64 KV4, BC-UQ keys | 5.67 (5.63) | 74.03 (73.55) | 77.75 (77.75) | 69.30 (68.51) | 75.05 (74.38) |
 
 FP16 matches exactly, all four KV-only rows are at or below the paper's perplexity, and the W4KV4 rows are within 0.04 (BCQ 5.82 vs 5.83, BC-UQ 5.67 vs 5.63). Every zero-shot average is within 0.9 of the paper's (largest: KV3 BC-UQ, +0.90). Raw lines: `results/hpc2_llama2-7b_prajna.log`, W4 rows `results/hpc4_llama2-7b_prajna.log`.
+
+![LLaMA2-7B perplexity and zero-shot vs paper](figures/fig5_llama2-7b.png)
 
 Follow-up on LLaMA2-7B (perplexity; FP16 5.47):
 
@@ -376,10 +389,18 @@ accumulate add costs about as much as an FP16 MAC (details in
 | C4 synthesis (Yosys + ASAP7), C4b zero point folded into the LGU | done; 0.94 mm² |
 | C5 timing closure, activity-based power (DC / PrimeTime) | scripts ready, not run |
 
+What is not done: OPT-6.7B perplexity rows and models larger than 7B were not
+run; the area is 1.8× the paper's with the open-source flow; there is no place and
+route and no power from simulated switching activity.
+
 Next steps:
-1. OPT-6.7B perplexity rows (optional).
-2. AS-Bit Fig. 4 sweep. Then join Tracks A and B in an accuracy-vs-energy plot (Fig. 15).
-3. C5: DC + PrimeTime with real switching activity; optimized FP adders, a
+1. C5: DC + PrimeTime with real switching activity; optimized FP adders, a
    plane-serial BQU and shallower FIFOs to close the area gap.
-4. After the reproduction: rotation + BC-UQ, output-aware BCQ for keys,
+2. AS-Bit Fig. 4 sweep. Then join Tracks A and B in an accuracy-vs-energy plot (Fig. 15).
+3. Extensions beyond the paper (proposed, not started), in ranked order:
+   E1 elastic bit-planes per token (sink token in 8 planes, recent window b+1,
+   older tokens drop LSB planes); E2 head-parallel OS-V mapping for P·V in decode;
+   E3 certified bit-plane early exit in Q·Kᵀ; E4 fixed-point LUT entries with an
+   integer RAC; E5 RoPE-aware channel permutation for LUT groups and AS-Bit;
+   E6 prompt-adapted key scales. Also: rotation + BC-UQ, output-aware BCQ for keys,
    latent-space KV + BC-UQ.

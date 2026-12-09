@@ -1,0 +1,17 @@
+config,metric,paper,ours
+FP16,WikiText-2 perplexity,5.47,5.47
+KV4 BCQ,WikiText-2 perplexity,5.7,5.62
+KV4 BC-UQ,WikiText-2 perplexity,5.51,5.49
+KV3 BCQ,WikiText-2 perplexity,6.11,5.86
+KV3 BC-UQ,WikiText-2 perplexity,5.68,5.56
+W4,WikiText-2 perplexity,,5.65
+W4KV4 BCQ,WikiText-2 perplexity,5.83,5.82
+W4KV4 BC-UQ,WikiText-2 perplexity,5.63,5.67
+FP16,Zero-shot average of 3 tasks,74.73,74.75
+KV4 BCQ,Zero-shot average of 3 tasks,74.8,74.56
+KV4 BC-UQ,Zero-shot average of 3 tasks,74.2,74.47
+KV3 BCQ,Zero-shot average of 3 tasks,74.02,73.97
+KV3 BC-UQ,Zero-shot average of 3 tasks,73.17,74.07
+W4,Zero-shot average of 3 tasks,,74.2
+W4KV4 BCQ,Zero-shot average of 3 tasks,73.74,73.88
+W4KV4 BC-UQ,Zero-shot average of 3 tasks,73.55,74.03

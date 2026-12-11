@@ -24,6 +24,7 @@ Omni-LUT (mode "omni", steps A2-A4) picks each path separately:
                        (variant for study, not in the paper)
   v_quant  "uniform"   A1 per-token min/max
            "bcuq"      online per-token BC-UQ (TSE + greedy BEA)
+           "none"      values not quantized (key-only studies)
 The calibrated key paths need per-layer parameters: pass key_quantizers
 (layer name -> callable) to KVHook; omnilut.calib.keys builds them.
 """
@@ -50,7 +51,7 @@ class KVQuantConfig:
     v_group_size: int | None = None   # channels per group for per-token values
     # --- Omni-LUT (mode "omni") ---
     k_quant: str = "bcq"          # "uniform" | "bcuq_dyn" | "bcuq" | "bcq"
-    v_quant: str = "bcuq"         # "uniform" | "bcuq"
+    v_quant: str = "bcuq"         # "uniform" | "bcuq" | "none" (values in full precision)
     k_encoder: str = "greedy"     # calibrated keys: "greedy" (BEA) | "optimal"
     bcq_rounds: int = 20          # Algorithm 1 iteration cap
     bcq_init: str = "greedy"      # "greedy" (paper) | "uniform" | "best" (both, keep lower MSE)
@@ -107,7 +108,7 @@ class KVQuantConfig:
             if self.as_bit_score != "attention":
                 s += f"{self.as_bit_score}"
         s += f"-v{self.v_quant}"
-        if self.v_group_size:
+        if self.v_group_size and self.v_quant != "none":
             s += f"g{self.v_group_size}"
         if self.fp_first_tokens:
             s += f"-fp{self.fp_first_tokens}"
@@ -131,6 +132,8 @@ def _value_quantizer(cfg: KVQuantConfig) -> Callable[[torch.Tensor], torch.Tenso
         return lambda x: fake_quant_asym(x, cfg.v_bits, dim=-1, group_size=cfg.v_group_size)
     if cfg.v_quant == "bcuq":
         return lambda x: fake_quant_bcuq(x, cfg.v_bits, dim=-1, group_size=cfg.v_group_size)
+    if cfg.v_quant == "none":       # values left in full precision (key-only studies, e.g. Fig. 4)
+        return lambda x: x
     raise ValueError(f"unknown v_quant {cfg.v_quant!r}")
 
 

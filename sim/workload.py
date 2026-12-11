@@ -22,6 +22,8 @@ from collections import Counter
 from dataclasses import dataclass
 from math import ceil
 
+from .models import FFN_NAMES
+
 
 @dataclass
 class GemmOp:
@@ -94,15 +96,27 @@ def weight_bytes(K, N, quant, scale_bits=16):
 
 # --- one decoder layer ------------------------------------------------------
 
+def moe_expert_load(model, M):
+    """MoE, batch 1: (experts that run, tokens per expert) for M tokens.
+    Routing is assumed balanced: the M x top_k token-expert pairs spread
+    evenly over the experts (ASSUMPTION; real routing is skewed)."""
+    pairs = M * model.top_k
+    used = min(model.n_experts, pairs)
+    return used, ceil(pairs / used)
+
+
 def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
     g = hw.group_size
     ops = []
     for name, K, N in model.linear_layers():
-        op = GemmOp(name, "AW", phase, M, K, N,
-                    steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g))
-        op.dram_read = weight_bytes(K, N, quant, hw.weights_scale_bits)
+        Mi, count = M, 1
+        if model.is_moe and name in FFN_NAMES:
+            count, Mi = moe_expert_load(model, M)   # one instance per expert that runs
+        op = GemmOp(name, "AW", phase, Mi, K, N,
+                    steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g), count=count)
+        op.dram_read = count * weight_bytes(K, N, quant, hw.weights_scale_bits)
         if hw.activations_in_dram:
-            op.dram_read += M * K * hw.act_bits / 8
+            op.dram_read += count * Mi * K * hw.act_bits / 8
         if name in ("k_proj", "v_proj") and quant.kv_fp16:
             op.dram_write = kv_bytes_written[name]
         elif name in ("k_proj", "v_proj"):
@@ -114,7 +128,7 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
             else:
                 op.bqu_value_vectors = vecs
         elif hw.activations_in_dram:
-            op.dram_write = M * N * hw.act_bits / 8
+            op.dram_write = count * Mi * N * hw.act_bits / 8
         ops.append(op)
     return ops
 

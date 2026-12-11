@@ -116,3 +116,14 @@ def test_fp_first_tokens(tiny_opt, ids):
     raw = seen["raw"]
     assert torch.equal(seen["q"][:, :1], raw[:, :1])
     assert torch.equal(seen["q"][:, 1:], fake_quant_asym(raw[:, 1:], 3, dim=1))
+
+
+def test_v_quant_none_leaves_values_exact(tiny_opt, ids):
+    """v_quant "none" (key-only studies such as the AS-Bit sweep) must not touch V."""
+    base = perplexity(tiny_opt, ids, 128)[0]
+    cfg = KVQuantConfig(mode="uniform", k_bits=16, v_bits=16)
+    cfg.v_quant = "none"
+    with KVHook(tiny_opt, cfg):
+        same = perplexity(tiny_opt, ids, 128)[0]
+    assert same == pytest.approx(base, rel=1e-4)
+    assert KVQuantConfig(mode="omni", k_quant="bcq", k_bits=3, v_quant="none").label().endswith("-vnone")

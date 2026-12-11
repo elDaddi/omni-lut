@@ -25,11 +25,13 @@ REQUIRED = [
 #   bqu_vector      one key or value head vector quantized by the BQU, replaces the compare/add/mul count
 #   fp_mac          one MAC of the baselines' FP16 PE (incl. its registers), replaces fp16_mul + fp16_add
 #   figlut_lut_build  one FIGLUT LUT (adders only), replaces figlut_lut_adds x fp16_add
+#   vpu_op          one FP16 element-op on the non-GEMM VPU, replaces fp16_mul + fp16_add
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
-            "fp_mac", "figlut_lut_build"]
+            "fp_mac", "figlut_lut_build", "vpu_op"]
 
-COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "sram", "dram", "static"]
+COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
+# vpu: non-GEMM operators (sim/vpu.py); only in SimResult.vpu / system_total, never in a GEMM op
 # fp_array: FP16 systolic array of the baselines (FPE, FIGLUT's AA backend), incl. FPE's INT4->FP16 dequantizers
 
 

@@ -48,6 +48,8 @@ class HardwareConfig:
                                               # the 4096-wide output tile. "broadcast": paper text, one LUT
                                               # broadcast, other LGUs gated. "per_row_heads": each row runs a
                                               # different head with its own LGU and FIFO (our reading, NOT stated).
+    vpu_lanes: int = 64               # non-GEMM VPU (sim/vpu.py): FP16 element-ops per cycle, same for every
+                                      # design. The paper gives no VPU size; only used for end-to-end results.
     psum_bits: int = 16               # accumulator / output width
     weights_scale_bits: int = 16      # FP16 alpha and zero point
     activations_in_dram: bool = True  # AW-GEMM inputs/outputs go to DRAM (False: they stay in the unified buffer)

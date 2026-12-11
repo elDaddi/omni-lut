@@ -6,6 +6,9 @@ Hugging Face config.json values of each model.
 """
 from dataclasses import dataclass
 
+# Linear layers of the feed-forward block (per expert in an MoE layer).
+FFN_NAMES = ("gate_proj", "up_proj", "down_proj", "fc1", "fc2")
+
 
 @dataclass(frozen=True)
 class ModelShape:
@@ -17,6 +20,17 @@ class ModelShape:
     head_dim: int
     d_ffn: int
     ffn_gated: bool        # True: LLaMA-style gate/up/down (3 matrices); False: OPT fc1/fc2
+    n_experts: int = 0     # MoE: routed experts per layer (0 = dense FFN); d_ffn is then ONE expert's width
+    top_k: int = 0         # MoE: experts each token is routed to
+    rope: bool = None      # rotary embedding on Q/K (non-GEMM work on the VPU); default: gated-FFN models
+
+    @property
+    def is_moe(self):
+        return self.n_experts > 0
+
+    @property
+    def has_rope(self):
+        return self.ffn_gated if self.rope is None else self.rope
 
     def linear_layers(self):
         """The weight GEMMs (AW-GEMM) of one decoder layer, as (name, K, N):
@@ -40,6 +54,8 @@ class ModelShape:
                 ("fc1", self.d_model, self.d_ffn),
                 ("fc2", self.d_ffn, self.d_model),
             ]
+        if self.is_moe:
+            layers.insert(4, ("router", self.d_model, self.n_experts))
         return layers
 
 
@@ -53,6 +69,9 @@ PRESETS = {
     "llama2-13b": ModelShape("llama2-13b", 40, 5120, 40, 40, 128, 13824, True),
     "llama3-8b": ModelShape("llama3-8b", 32, 4096, 32, 8, 128, 14336, True),
     "mistral-7b": ModelShape("mistral-7b", 32, 4096, 32, 8, 128, 14336, True),
+    "qwen3-8b": ModelShape("qwen3-8b", 36, 4096, 32, 8, 128, 12288, True),
+    # MoE: 128 experts of width 768, 8 active per token (Qwen3-30B-A3B config.json)
+    "qwen3-30b-a3b": ModelShape("qwen3-30b-a3b", 48, 2048, 32, 4, 128, 768, True, n_experts=128, top_k=8),
 }
 
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, asdict
 
 import copy
 
-from . import array, bqu, fp_array
+from . import array, bqu, fp_array, vpu
 from .config import load_config
 from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
 from .models import get_model
@@ -116,12 +116,22 @@ class SimResult:
     decode: PhaseTotal           # all layers, all decode steps
     energy_source: str = ""
     energy_is_placeholder: bool = False
+    by_kind: dict = field(default_factory=dict)   # "AW" / "AA" -> PhaseTotal, prefill + decode
+    vpu: PhaseTotal = field(default_factory=PhaseTotal)  # non-GEMM operators (sim/vpu.py), not in `total`
 
     @property
     def total(self):
+        """GEMM engine only (what Table VI, Fig. 11 and Fig. 12 report)."""
         t = PhaseTotal()
         t.merge(self.prefill)
         t.merge(self.decode)
+        return t
+
+    @property
+    def system_total(self):
+        """End to end: GEMM engine + non-GEMM operators on the VPU (Fig. 14)."""
+        t = self.total
+        t.merge(self.vpu)
         return t
 
     def to_dict(self):
@@ -162,12 +172,15 @@ def run(cfg, etable=None):
     L = model.n_layers
     T_in, T_out = wl.input_tokens, wl.output_tokens
 
+    by_kind = {"AW": PhaseTotal(), "AA": PhaseTotal()}
+
     # Prefill: one layer, x n_layers.
     pre = [simulate_op(op, model, cfg, etable, hw.prefill_dataflow)
            for op in prefill_layer_ops(model, cfg.quant, hw, T_in)]
     prefill = PhaseTotal()
     for r in pre:
         prefill.add(r, L)
+        by_kind[r.kind].add(r, L)
 
     # Decode: step s appends token T_in + s, so the cache holds T_in + s + 1 tokens.
     decode = PhaseTotal()
@@ -179,6 +192,7 @@ def run(cfg, etable=None):
             linear = [r for r in first if r.kind == "AW"]
             for r in linear:                       # identical in every step
                 decode.add(r, L * T_out)
+                by_kind["AW"].add(r, L * T_out)
             step = first
         else:
             step = linear + [simulate_op(op, model, cfg, etable, hw.decode_dataflow)
@@ -186,10 +200,30 @@ def run(cfg, etable=None):
         for r in step:
             if r.kind == "AA":
                 decode.add(r, L)
+                by_kind["AA"].add(r, L)
         if s == T_out - 1:
             last = step
     return SimResult(cfg, model, pre, first, last, prefill, decode,
-                     etable.source, etable.is_placeholder)
+                     etable.source, etable.is_placeholder, by_kind,
+                     vpu_total(model, cfg, etable, T_in, T_out))
+
+
+def vpu_total(model, cfg, etable, T_in, T_out):
+    """Non-GEMM operators of the whole run on the VPU (sim/vpu.py)."""
+    hw = cfg.hardware
+    work = vpu.prefill_layer(model, T_in, hw.causal)
+    for s in range(T_out):                 # decode step s: cache holds T_in + s + 1 tokens
+        step = vpu.decode_layer(model, T_in + s + 1)
+        work.elements += step.elements
+        work.ops += step.ops
+    work.elements *= model.n_layers
+    work.ops *= model.n_layers
+    t = PhaseTotal()
+    t.latency_cycles = t.compute_cycles = vpu.cycles(work, hw)
+    t.energy_pj["vpu"], t.energy_pj["sram"] = vpu.energy_pj(work, etable)
+    area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
+    t.energy_pj["static"] = static_energy_pj(t.latency_cycles, etable, hw) * area / hw.area_mm2_omni
+    return t
 
 
 def throughput_tops(phase_total, hw, use_latency=True):

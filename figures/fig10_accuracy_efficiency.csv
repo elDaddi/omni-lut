@@ -1,0 +1,6 @@
+design,ours_tops_per_w,ours_norm_kv4,ours_ppl,paper_norm_kv4,paper_ppl
+FPE,1.2681,0.55,5.47,,
+FIGLUT,1.3073,0.567,5.47,,
+Omni-KV4,2.3043,1.0,5.6196,1.0,5.63
+Omni-KV3,2.4465,1.062,5.8584,1.076,5.83
+Omni-KV2,2.6043,1.13,,1.168,9.96

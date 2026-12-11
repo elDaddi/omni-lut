@@ -208,13 +208,18 @@ Details: [syn/README.md](syn/README.md).
 ### Figures
 
 ```
-python scripts/make_figures.py                         # all five figures -> figures/
+python scripts/make_figures.py                         # all figures -> figures/
 python scripts/make_figures.py --zeroshot-log job.out  # add zero-shot rows from a log
+python scripts/fig_qkv.py                              # fig6: Q/K/V magnitudes (GPU, loads OPT-1.3B)
+python scripts/ppl.py --config configs/fig4_asbit_opt.yaml   # data for fig7 (AS-Bit sweep)
 ```
 
 `figures/` holds the PNGs and the CSV behind each one: OPT-1.3B perplexity,
 OPT-6.7B zero-shot, core area, energy / TOPS/W vs FPE and FIGLUT, and LLaMA2-7B
 perplexity and zero-shot (read from `results/hpc{2,3,4}_llama2-7b_prajna.log`).
+fig6–fig10 follow the paper's Fig. 3, 4, 13, 14 and 15: Q/K/V magnitudes, AS-Bit
+sensitivity, area efficiency (TOPS/mm²), end-to-end latency and energy, and
+perplexity vs TOPS/W (simulator, see [sim/README.md](sim/README.md)).
 
 ## Layout
 

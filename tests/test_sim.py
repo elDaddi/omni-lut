@@ -238,3 +238,48 @@ def test_omni_beats_baselines_on_long_context():
     wl = {"input_tokens": 8192, "output_tokens": 64}
     e = {d: run(cfg(design=d, workload=wl, hardware=hw)).total.energy_j for d in ("omni", "figlut", "fpe")}
     assert e["omni"] < e["figlut"] and e["omni"] < e["fpe"]
+
+
+# --- end-to-end additions (Fig. 13-15): AW/AA split, VPU, MoE -----------------
+
+def test_kind_split_adds_up_to_total():
+    r = run(cfg())
+    t = r.total
+    s = r.by_kind["AW"].latency_cycles + r.by_kind["AA"].latency_cycles
+    assert s == pytest.approx(t.latency_cycles)
+    assert r.by_kind["AW"].energy_j + r.by_kind["AA"].energy_j == pytest.approx(t.energy_j)
+
+
+def test_vpu_is_extra_and_identical_work_across_designs():
+    res = {d: run(cfg(design=d)) for d in ("omni", "figlut", "fpe")}
+    for r in res.values():
+        assert r.vpu.latency_cycles > 0
+        assert r.system_total.latency_cycles == pytest.approx(r.total.latency_cycles + r.vpu.latency_cycles)
+        assert r.total.energy_pj["vpu"] == 0          # GEMM-only totals unchanged
+    cyc = {d: r.vpu.latency_cycles for d, r in res.items()}
+    assert cyc["omni"] == cyc["fpe"] == cyc["figlut"]
+
+
+def test_vpu_softmax_grows_with_context():
+    a = run(cfg(workload={"input_tokens": 1024, "output_tokens": 8})).vpu.latency_cycles
+    b = run(cfg(workload={"input_tokens": 4096, "output_tokens": 8})).vpu.latency_cycles
+    assert b > 4 * a                                 # prefill softmax is quadratic in T
+
+
+def test_moe_decode_runs_only_top_k_experts():
+    m = get_model("qwen3-30b-a3b")
+    hw, q = HardwareConfig(), QuantConfig()
+    ops = {o.name: o for o in decode_layer_ops(m, q, hw, 100)}
+    up = ops["up_proj"]
+    assert (up.count, up.M) == (8, 1)
+    assert up.macs == 8 * m.d_model * m.d_ffn
+    assert up.dram_read == pytest.approx(8 * weight_bytes(m.d_model, m.d_ffn, q) + 8 * m.d_model * 2)
+    assert ops["router"].N == 128
+
+
+def test_moe_prefill_reads_every_expert_once():
+    m = get_model("qwen3-30b-a3b")
+    hw, q = HardwareConfig(), QuantConfig()
+    up = {o.name: o for o in prefill_layer_ops(m, q, hw, 1024)}["up_proj"]
+    assert up.count == 128 and up.M == 1024 * 8 // 128
+    assert up.macs == 1024 * 8 * m.d_model * m.d_ffn

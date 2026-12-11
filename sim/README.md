@@ -44,13 +44,14 @@ scripts/run_sim.py tables, totals, Table VII-style breakdown, JSON
 | File | What it does | Paper |
 |---|---|---|
 | `config.py` | Every setting, with defaults. Fields marked ASSUMPTION are not in the paper. | Table I, Sec. V-C |
-| `models.py` | Model shapes (OPT-125m … 30b, LLaMA2/3, Mistral). Add a model here or pass a dict in the YAML. | |
+| `models.py` | Model shapes (OPT-125m … 30b, LLaMA2/3, Mistral, Qwen3-8B, Qwen3-30B-A3B MoE). Add a model here or pass a dict in the YAML. | |
 | `workload.py` | B1. The GEMMs of one decoder layer: 6–7 weight GEMMs (AW) and the two attention GEMMs (AA: `qk` = Q·Kᵀ, `av` = P·V). Prefill attention is cut into FlashAttention tiles of 256; causal tiles above the diagonal are skipped. Also the DRAM bytes. | Sec. V-C |
 | `array.py` | B2. Cycles and events for the three dataflows. | Sec. IV-D, Fig. 9–10 |
 | `bqu.py` | BQU events: TSE min/max tree and BEA add/subs. | Sec. IV-B, Eq. 6–9 |
 | `energy.py` | B3. Prices the events; components follow Table VII (PE array, LGU, BQU, FIFOs) plus accumulator, SRAM, DRAM, leakage. | Table VII, Fig. 11 |
 | `fp_array.py` | B4. The 64×64 FP16 systolic array (FPE, and FIGLUT's FP backend for attention), and FIGLUT's LUT path. | Sec. V-D, Table I |
-| `simulate.py` | Runs prefill and all decode steps; sums per phase. | |
+| `simulate.py` | Runs prefill and all decode steps; sums per phase, per GEMM kind (`by_kind`: AW / AA) and, separately, the non-GEMM VPU work (`vpu`, `system_total`). | Fig. 14 |
+| `vpu.py` | Non-GEMM operators (softmax, LayerNorm, residual, activation, RoPE) on a VPU that is the same for every design. Only used for end-to-end numbers. | Sec. VI-C |
 
 ## The one idea to understand: "LUT steps"
 
@@ -162,6 +163,22 @@ at 1K input and 1.81× at 8K. The paper's average GEMM power (0.76 W vs
 1.65 W peak, Table VI) suggests a large clock/idle share, which a per-event
 model only captures through `static_power_mw`.
 
+## End-to-end additions (paper Fig. 13, 14, 15)
+
+Plotted by `scripts/make_figures.py` (fig8_area_efficiency, fig9_end_to_end,
+fig10_accuracy_efficiency). What was added, all ASSUMPTIONS where the paper is silent:
+
+* **VPU** (`vpu.py`, `vpu_lanes: 64`): FP16 element-ops per cycle; softmax 5,
+  LayerNorm 5, residual 1, ReLU 1 / SiLU·up 5, RoPE 3 ops per element; one SRAM
+  read + write per element; VPU time adds to GEMM time (no overlap). The
+  GEMM-only `total` is unchanged, so Table VI / Fig. 11 / Fig. 12 numbers do not move.
+* **MoE** (`n_experts`, `top_k` in `ModelShape`): batch 1, routing assumed
+  balanced. Decode runs top_k experts (M = 1 each); prefill spreads
+  T·top_k token-expert pairs over all experts, so every expert's weights are
+  read once. A router GEMM (d_model × n_experts) is added.
+* **Area efficiency** uses Table I areas (FPE 0.64, FIGLUT 1.03, Omni 0.53 mm²)
+  so it compares throughput on the paper's footing; our synthesized core is 0.943 mm².
+
 ## Open questions (for the supervisor / the paper)
 
 1. **P·V in decode with OS-V.** With one broadcast LUT, P·V of one head has
@@ -185,7 +202,7 @@ model only captures through `static_power_mw`.
 * **B2**: first calibration done (above). Remaining: the paper calibrates
   with gate-level runs; we can only check against Fig. 10 and Table VI.
 * **B4**: first version done (above). Open: idle/clock power per design; Tender is not modelled.
-* **Join with Track A**: sweep `as_bit_frac` and bit widths here, take PPL from Track A, plot PPL vs energy (Fig. 15).
+* **Join with Track A**: done for Fig. 15 (fig10_accuracy_efficiency); LLaMA2-7B KV2 perplexity not run.
 
 ## Energy from synthesis (`energy_synth_asap7.yaml`)
 

@@ -1,0 +1,34 @@
+# AS-Bit sensitivity sweep (paper Fig. 4), OPT-1.3B and OPT-125m on the laptop GPU.
+# Keys: 3-bit BCQ (paper default key path), AS-Bit raises a fraction of the key
+# channels to 4 bits, so the effective key bit width runs from 3.0 to 4.0 (x axis
+# of Fig. 4). Values are left in FP16 (v_quant none) so only the key choice moves
+# the perplexity; the paper does not say what it did with the values here.
+#   as_bit_score attention = AS-Bit (E[Q^2]-weighted, "Attention-Aware" in Fig. 4a)
+#   as_bit_score mse       = key MSE gain only ("Key-Aware" in Fig. 4a)
+# At fraction 0 and 1 the two rankings give the same model, so those run once.
+# 16 runs per model; OPT-125m goes first (quick), then OPT-1.3B. One-off key
+# calibration per model (cached in results/calib_cache).
+models:
+  - facebook/opt-125m
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/fig4_asbit_opt.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, k_quant: bcq, k_bits: 3, as_bit_high: 4, v_quant: none, v_bits: 16}
+kv_configs:
+  - {as_bit_frac: 0.0}
+  - {as_bit_frac: 1.0}
+  - {as_bit_frac: 0.125}
+  - {as_bit_frac: 0.25}
+  - {as_bit_frac: 0.375}
+  - {as_bit_frac: 0.5}
+  - {as_bit_frac: 0.625}
+  - {as_bit_frac: 0.75}
+  - {as_bit_frac: 0.875}
+  - {as_bit_frac: 0.125, as_bit_score: mse}
+  - {as_bit_frac: 0.25, as_bit_score: mse}
+  - {as_bit_frac: 0.375, as_bit_score: mse}
+  - {as_bit_frac: 0.5, as_bit_score: mse}
+  - {as_bit_frac: 0.625, as_bit_score: mse}
+  - {as_bit_frac: 0.75, as_bit_score: mse}
+  - {as_bit_frac: 0.875, as_bit_score: mse}

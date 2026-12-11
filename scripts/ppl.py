@@ -105,7 +105,7 @@ def main():
     p.add_argument("--k-group-size", type=int, default=None)
     p.add_argument("--v-group-size", type=int, default=None)
     p.add_argument("--k-quant", default="bcq", choices=["uniform", "bcuq_dyn", "bcuq", "bcq", "bcq_range"])
-    p.add_argument("--v-quant", default="bcuq", choices=["uniform", "bcuq"])
+    p.add_argument("--v-quant", default="bcuq", choices=["uniform", "bcuq", "none"])
     p.add_argument("--k-encoder", default="greedy", choices=["greedy", "optimal"])
     p.add_argument("--bcq-rounds", type=int, default=20)
     p.add_argument("--bcq-init", default="greedy", choices=["greedy", "uniform", "best"])

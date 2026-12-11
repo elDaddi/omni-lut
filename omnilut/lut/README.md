@@ -1,95 +1,89 @@
-# A5: golden model of the LUT datapath
+# omnilut/lut: golden model of the LUT datapath
 
-`omnilut/lut` is a bit-exact Python model of the part of Omni-LUT that does
-the multiplications: the **LGU** (LUT Generation Unit, paper Sec. IV-C,
-Fig. 8) and the **PE / RAC** units (paper Sec. IV-D, Fig. 9). It is the
-reference the RTL (Track C) must match bit for bit, and it writes the test
-vectors for it.
+A bit-exact Python model of the part of Omni-LUT that performs the multiplications:
+the **LGU** (LUT Generation Unit, paper Sec. IV-C, Fig. 8), the **PE / RAC** units
+(Sec. IV-D, Fig. 9) and the **BQU** (Sec. IV-B). It is the reference the RTL in
+`rtl/` is verified against bit for bit, and it generates the RTL test vectors.
 
 ## The idea in one example
 
-Take one output of Q·Kᵀ: `score = sum_c q[c] * k[c]` over the head's channels.
-Each quantized key value is stored as bit-planes (A2-A4):
+Take one output of Q·Kᵀ: `score = Σ_c q[c]·k[c]` over a head's channels. Each
+quantized key value is stored as bit-planes:
 
-    k[c] = zp[c] + s1[c]*alpha1[c] + s2[c]*alpha2[c] + ...     s = +1 or -1
+    k[c] = zp[c] + s1[c]·α1[c] + s2[c]·α2[c] + ...     s = +1 or −1
 
-Put that in the sum and regroup:
+Substituting and regrouping:
 
-    score = sum_c q[c]*zp[c]                       (zero-point term)
-          + sum_i sum_c (q[c]*alpha_i[c]) * s_i[c]  (one term per bit-plane)
+    score = Σ_c q[c]·zp[c]                        (zero-point term)
+          + Σ_i Σ_c (q[c]·α_i[c]) · s_i[c]         (one term per bit-plane)
 
-Look at 4 channels at a time (a *group*). For bit-plane i, the 4 numbers
-`c_j = q[j]*alpha_i[j]` are fixed, and the only thing that changes from key
-to key is the 4 signs. There are only 16 sign patterns, so precompute all 16
-sums `±c0 ±c1 ±c2 ±c3` once (the **LUT**), and then every key costs one
-table read and one add instead of 4 multiplies. One query is compared with
-thousands of keys, so the table is reused thousands of times.
+Take 4 channels at a time (a *group*). For bit-plane i the 4 numbers
+`c_j = q[j]·α_i[j]` are fixed, and only the 4 signs change from key to key. There
+are only 16 sign patterns, so all 16 sums `±c0 ±c1 ±c2 ±c3` are precomputed once
+(the **LUT**), and every key then costs one table read and one add instead of 4
+multiplies. One query meets thousands of keys, so each table is reused thousands
+of times.
 
-That is the whole trick. The pieces:
-
-| Piece | File | What it does |
+| Component | Location | Function |
 |---|---|---|
-| Scaling stage | `lgu/lgu.py: scale_stage` | `c_j = a_j * alpha_j`, 4 FP16 multipliers. The scale is applied *before* the table, so each of the 4 rows can have its own scale (paper Fig. 7(b), "row-wise"). |
-| Table stage | `lgu/lgu.py: table_stage` | builds 8 entries `c0 ±c1 ±c2 ±c3` as `(c0±c1) ± (c2±c3)`: 6 adders + 6 subtractors, as in the paper. Only half the table is stored; the other half is the negative (`-c0 ∓ ...`). |
-| Zero point | `lgu/lgu.py: zero_point_term` | `z = (a0*zp0 + a1*zp1) + (a2*zp2 + a3*zp3)`, added once per group, with plane 0. |
-| LGU output | `lgu/lgu.py: hw_table` | What the RTL LGU sends: on plane 0 the full 16-entry LUT with `z` folded into every entry (`fold_zero_point`), else the half-LUT. |
-| RAC read | `pe_rac/pe_rac.py: lut_read_hw` | 4 sign bits → entry of the LGU output (plane 0: direct; else half-LUT, negated when the first sign is −). `lut_read` is the same with `z` added after a half-LUT read (bit-identical, tested). |
+| Scaling stage | `lgu/lgu.py: scale_stage` | `c_j = a_j·α_j`, 4 FP16 multipliers. The scale is applied *before* the table, so each of the 4 rows can have its own scale (paper Fig. 7(b), "row-wise"). |
+| Table stage | `lgu/lgu.py: table_stage` | Builds the 8 entries `c0 ±c1 ±c2 ±c3` as `(c0±c1) ± (c2±c3)`: 6 adders and 6 subtractors, as in the paper. Only half the table is stored; the other half is its negation. |
+| Zero point | `lgu/lgu.py: zero_point_term` | `z = (a0·zp0 + a1·zp1) + (a2·zp2 + a3·zp3)`, added once per group on plane 0. |
+| LGU output | `lgu/lgu.py: hw_table` | What the hardware LGU emits: on plane 0 the full 16-entry LUT with `z` folded into every entry (`fold_zero_point`), otherwise the half-LUT. |
+| RAC read | `pe_rac/pe_rac.py: lut_read_hw` | 4 sign bits select an entry (plane 0: direct; other planes: half-LUT, negated when the first sign is −). `lut_read` adds `z` after a half-LUT read instead; the two are bit-identical (tested). |
 | RAC accumulate | `pe_rac/pe_rac.py: rac_accumulate` | `acc = acc + v` in FP32. |
-| Whole GEMM | `golden_model/golden.py: lut_gemm` | loops over groups and planes in a fixed order and calls the above. `lut_gemm_scalar` is the same thing written one number at a time, for reading and for checking. |
-| Operands | `golden_model/bitplanes.py` | `BitPlaneMatrix`: signs, alphas, zero points, bits per row. Built from the real quantizers: `from_keys` (Key path, BC-UQ or BCQ, AS-Bit) and `from_values_bcuq` (Value path). |
+| Whole GEMM | `golden_model/golden.py: lut_gemm` | Loops over groups and planes in a fixed order. `lut_gemm_scalar` is the same computation one number at a time; `lut_gemm_folded` reproduces the WS fold order of the array. |
+| Operands | `golden_model/bitplanes.py` | `BitPlaneMatrix`: signs, alphas, zero points, bits per row, built from the real quantizers: `from_keys` (BC-UQ or BCQ keys, AS-Bit) and `from_values_bcuq` (values). |
+| BQU | `golden_model/bqu.py` | FP16 model of the online K/V encoder: min/max tree, zp, step and α for values; calibrated zp/α for keys; greedy BEA. |
 | Attention | `golden_model/attention.py` | `qk_golden` / `pv_golden` and the fake-quant references `qk_reference` / `pv_reference`. |
-| Formats | `numerics.py` | `HW` = FP16 LUT, FP32 accumulator (default). `EXACT` = float64 everywhere, for checking the algebra. |
+| Formats | `numerics.py` | `HW` = FP16 LUT, FP32 accumulator (default). `EXACT` = float64 throughout, for checking the algebra. |
 
-The same datapath does Q·Kᵀ and P·V. The "rows" of the quantized matrix are
-Key channels for Q·Kᵀ (per-channel Key scales) and tokens for P·V (per-token
-Value scales), so both are row-wise and fit the LGU. Nothing in it is
-specific to BC-UQ: BCQ keys just bring arbitrary alphas instead of powers of
-two.
+The same datapath computes Q·Kᵀ and P·V. The rows of the quantized matrix are key
+channels for Q·Kᵀ (per-channel key scales) and tokens for P·V (per-token value
+scales), so both are row-wise and fit the LGU. Nothing in it is specific to BC-UQ:
+BCQ keys simply bring arbitrary α instead of powers of two.
 
-**AS-Bit.** Channels with fewer bits get `alpha = 0` on the missing plane. By
-default (`pack_as_bit=True`) the high-bit channels are moved next to each
-other first, so the extra plane only costs LUT steps for their groups: 3-bit
-keys with 25% at 4 bits on d=128 take 32·3 + 8 = 104 steps instead of 128.
+**AS-Bit.** Channels with fewer bits get `α = 0` on the missing plane. By default
+(`pack_as_bit=True`) the high-bit channels are permuted next to each other, so the
+extra plane only costs LUT steps for their groups: 3-bit keys with 25 % at 4 bits on
+d = 128 take 32·3 + 8 = 104 steps instead of 128.
 
-## What "bit-exact" means here
+## Bit-exactness
 
-Every add and multiply is rounded to its format one at a time, in a fixed
-order (see the docstring of `golden.py`). An FP16 add/multiply in PyTorch on
-CPU gives the correctly rounded IEEE result, the same as a standard FP16
-adder. So an RTL that does the same operations in the same order must give
-the same bits. The order of the reduction across PEs is not in the paper;
-`lut_gemm` uses "groups in order, planes in order" and that loop is the one
-place to change once the RTL's order is fixed.
+Every add and multiply is rounded to its format individually, in a fixed order
+(see the docstring of `golden.py`). FP16 arithmetic in PyTorch on CPU gives the
+correctly rounded IEEE result, the same as a standard FP16 adder, so RTL that
+performs the same operations in the same order produces the same bits. The
+reduction order (groups in order, planes in order within a group) matches the RTL.
 
-## Checks (tests/test_golden_model.py)
+## Tests (`tests/test_golden_model.py`, `tests/test_bqu.py`)
 
-1. In float64 the LUT path equals dequantize-then-matmul to ~1e-12, for
-   every bit width, odd K (padding), AS-Bit, packed or not.
-2. The vectorized model equals the scalar model bit for bit in FP16/FP32,
-   FP16/FP16 and BF16/FP32.
-3. Q·Kᵀ (BC-UQ and BCQ keys, with AS-Bit) and P·V (BC-UQ values) equal the
-   A2-A4 fake-quant reference in float64; in FP16/FP32 they are within
-   ~0.05-0.2% (relative). For comparison, an ordinary FP16 GEMM on the same
-   data is ~0.03%: rounding each LUT entry to FP16 costs a few times more, but
-   it is far below the quantization error itself (several %).
+1. In float64 the LUT path equals dequantize-then-matmul to about 1e-12, for every
+   bit width, odd K (padding) and AS-Bit, packed or not.
+2. The vectorized model equals the scalar model bit for bit in FP16/FP32, FP16/FP16
+   and BF16/FP32.
+3. Q·Kᵀ (BC-UQ and BCQ keys, with AS-Bit) and P·V (BC-UQ values) equal the fake-quant
+   reference in float64. In FP16/FP32 they are within about 0.05–0.2 % relative error,
+   compared with about 0.03 % for an ordinary FP16 GEMM on the same data, and far
+   below the quantization error itself (several percent).
+4. The FP16 BQU is at most one level away from the FP32 software quantizer, for
+   under 0.3 % of elements.
 
-## Points the paper does not pin down (our choices)
+## Design choices where the paper is silent
 
 * Accumulator format: FP32 (configurable).
-* Where `z` is added with a half-LUT: the paper adds it "to every entry",
-  but a stored half-LUT plus sign flip cannot hold it. So on plane 0 the LGU
-  sends the full 16-entry LUT with `z` inside (`hw_table`), as the RTL does;
-  bit-identical to adding `z` after a half-LUT read (tested).
-* The zero-point dot product needs 4 multiplies beyond the 4 scaling
-  multipliers; the paper does not say which hardware does them.
-* Reduction order across PEs / accumulator: see above.
-* Value quantization is per token **per head** (the BQU is one head vector
-  wide). In the perplexity runs that is `v_group_size = head_dim`.
+* Zero point with a half-LUT: the paper adds `z` "to every entry", but a stored
+  half-LUT with sign flip cannot hold it. On plane 0 the LGU therefore emits the
+  full 16-entry LUT with `z` folded in (`hw_table`), bit-identical to adding `z`
+  after a half-LUT read.
+* The zero-point dot product needs 4 multiplies in addition to the 4 scaling
+  multipliers; these are placed in the LGU.
+* Value quantization is per token **per head** (the BQU is one head vector wide).
 
-## Commands
+## Usage
 
-    python -m pytest -q tests/test_golden_model.py
+    python -m pytest -q tests/test_golden_model.py tests/test_bqu.py
     python scripts/export_test_vectors.py        # -> results/test_vectors/<case>/
 
-The file formats are described at the top of `scripts/export_test_vectors.py`
-and in each case's `meta.json`.
+File formats are described at the top of `scripts/export_test_vectors.py` and in each
+case's `meta.json`.

@@ -1,3 +1,6 @@
+# NOTE (2026-12-13): only the FP16 row of this config is reported. The KV rows are reported
+# from configs/hpc5_zs_llama2-7b_kv.yaml (keys after RoPE, value groups of 128) and the
+# W4 rows from configs/hpc4_*_llama2-7b.yaml (BCQ g64 started from BC-UQ).
 # LLaMA2-7B zero-shot, paper Table II / III rows (Prajna HPC, one L40S, FP16).
 # Paper (PIQA acc_norm / WinoGrande acc / HellaSwag acc_norm):
 #   FP16        79.05 / 69.14 / 75.99

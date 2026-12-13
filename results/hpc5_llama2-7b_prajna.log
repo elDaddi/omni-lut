@@ -1,0 +1,24 @@
+# LLaMA2-7B, Prajna batch 5 (logic-check fixes), one L40S, FP16, 2026-12-12/13.
+# Keys quantized after RoPE (key_rope: post), values in groups of 128 (one scale per head vector).
+# Perplexity (WikiText-2, seq 2048), configs/hpc5_ppl_llama2-7b_{kv,w4in,w4in128,w4rope}.yaml (3 decimals, hand-copied)
+"config": "K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 5.628
+"config": "K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 5.504
+"config": "K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 5.875
+"config": "K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 5.653
+"config": "W4-bcq-g128-in-inituniform_none" "ppl": 5.641
+"config": "W4-bcq-g128-in-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 5.842
+"config": "W4-bcq-g128-in-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 5.682
+"config": "W4-bcq-gch-in-inituniform_none" "ppl": 6.102
+"config": "W4-bcq-gch-in-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 6.422
+"config": "W4-bcq-gch-in-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 6.148
+"config": "W4-bcq-g64-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg64-kpostrope" "ppl": 5.835
+"config": "W4-bcq-g64-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg64-kpostrope" "ppl": 5.680
+# Zero-shot, configs/hpc5_zs_llama2-7b_{kv,w4in}.yaml, jobs 430947 / 430948
+# PIQA acc_norm / WinoGrande acc / HellaSwag acc_norm, then (in brackets) PIQA acc / HellaSwag acc; avg = 3-task mean.
+RESULT piqa 79.11  winogrande 69.22  hellaswag 75.23  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope   (77.26 / 56.58) avg 74.52
+RESULT piqa 78.13  winogrande 69.06  hellaswag 76.08  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope        (77.58 / 57.13) avg 74.42
+RESULT piqa 79.00  winogrande 68.19  hellaswag 73.96  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope   (77.31 / 55.56) avg 73.72
+RESULT piqa 78.24  winogrande 67.64  hellaswag 74.87  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope        (77.48 / 56.17) avg 73.58
+RESULT piqa 78.02  winogrande 65.90  hellaswag 74.07  | W4-bcq-gch-in-inituniform_none                    (77.69 / 55.96) avg 72.66
+RESULT piqa 77.64  winogrande 66.69  hellaswag 73.35  | W4-bcq-gch-in-inituniform_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope  (77.37 / 55.15) avg 72.56
+RESULT piqa 76.93  winogrande 66.06  hellaswag 73.91  | W4-bcq-gch-in-inituniform_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope       (77.37 / 55.74) avg 72.30

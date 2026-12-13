@@ -1,3 +1,5 @@
+# SUPERSEDED (2026-12-13) by configs/a6_w4_rowwise_opt1.3b.yaml (w_scale_dir in, group 128),
+# which is the scale direction the LGU can apply. Kept for reference.
 # A6 Table III rows with W4 BCQ weights in groups of 64 (paper does not give
 # the group size; g64 W4-only = 14.96, which matches the ~+0.4 the paper's
 # Omni-LUT rows imply, while g128 gave 15.36).

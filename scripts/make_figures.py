@@ -18,24 +18,30 @@ Figures (PNG, 16:9, 200 dpi) and a CSV of the numbers behind each one:
 
 Where our numbers come from (re-run this script after any of them changes):
   fig1  results/a1_naive_uniform.jsonl (FP16), results/a3_omni_opt1.3b.jsonl,
-        results/a6_w4g64_opt1.3b.jsonl, results/bcq_gap_opt1.3b.jsonl. "Ours" = the
-        current defaults (calibration keep_first 1, BCQ key offset at the BC-UQ
-        midpoint, label "-zpmid"); rows with other settings are not plotted.
-  fig2  results/a6_zeroshot_opt6.7b.jsonl, plus any --zeroshot-log file (the JSON or
-        "RESULT ... | <config>" lines that scripts/zeroshot.py prints), plus the
-        ZEROSHOT_SEEN rows below for configs found nowhere else
+        results/bcq_gap_opt1.3b.jsonl (KV rows), results/a6_w4_rowwise_opt1.3b.jsonl
+        (W4 rows, w_scale_dir in, group 128). "Ours" = the current defaults (calibration
+        keep_first 1, BCQ key offset at the BC-UQ midpoint, label "-zpmid"); rows with
+        other settings are not plotted.
+  fig2  results/a6_zeroshot_opt6.7b_prajna.log (FP16 row) and results/hpc5_opt6.7b_prajna.log
+        (KV rows with value groups of 128, W4 rows in-g128), plus any --zeroshot-log file
+        (the JSON or "RESULT ... | <config>" lines that scripts/zeroshot.py prints), plus
+        the ZEROSHOT_SEEN rows below for configs found nowhere else
   fig3  syn/results.json (scripts/run_synth.py)
   fig4  the simulator, run live through scripts/sim_compare.py, once with the energy
         table in configs/sim/omni_opt6.7b.yaml and once with
         configs/sim/energy_synth_asap7.yaml (Yosys power estimates)
-  fig5  results/hpc2_llama2-7b_prajna.log (FP16 and KV-only rows) and
-        results/hpc4_llama2-7b_prajna.log + hpc3 (W4 rows, w_bcq_init uniform)
+  fig5  results/hpc2_llama2-7b_prajna.log (FP16 row), results/hpc5_llama2-7b_prajna.log
+        (KV-only rows: keys after RoPE, value groups of 128) and
+        results/hpc4_llama2-7b_prajna.log + hpc3 (W4 rows: BCQ g64, w_bcq_init uniform,
+        keys before RoPE, value groups of 64)
   fig7  results/fig4_asbit_opt.jsonl (configs/fig4_asbit_opt.yaml); skipped until it exists
   fig8-9  the simulator, live, energy table from --sim-config (fig9 adds the non-GEMM VPU)
   fig10 the simulator (TOPS/W) + LLaMA2-7B KV4/KV3 BCQ perplexity from the fig5 logs
 Only the default (paper-faithful) settings are plotted: AS-Bit 25 %, greedy encoder,
-BC-UQ values in groups of 64, no sink-token fix, W4 = BCQ in groups of 64,
-calibration keeps the first token of each window, BCQ key offset = BC-UQ midpoint.
+BC-UQ values with one scale per head vector (group 64 on OPT-1.3B, 128 on OPT-6.7B and
+LLaMA2-7B KV rows), no sink-token fix, calibration keeps the first token of each window,
+BCQ key offset = BC-UQ midpoint. W4 = BCQ with one scale set per input channel per 128
+output channels on OPT (w_scale_dir in); BCQ g64 started from BC-UQ on LLaMA2-7B.
 Needs matplotlib and pyyaml.
 """
 import argparse
@@ -96,8 +102,11 @@ PAPER_LLAMA_ZS = {
 }
 # On LLaMA2-7B the W4 rows start BCQ from the BC-UQ solution (w_bcq_init: uniform).
 LLAMA_LOGS = ["results/hpc2_llama2-7b_prajna.log", "results/hpc3_llama2-7b_prajna.log",
-              "results/hpc4_llama2-7b_prajna.log"]
+              "results/hpc4_llama2-7b_prajna.log", "results/hpc5_llama2-7b_prajna.log"]
 LLAMA_W4 = "W4-bcq-g64-inituniform"
+LLAMA_KV = "-vbcuqg128-kpostrope"   # KV-only rows: keys after RoPE, one value scale per head
+LLAMA_W4_KV = "-vbcuqg64"           # W4KV4 rows as run in hpc4 (keys before RoPE)
+OPT_W4 = "W4-bcq-g128-in"           # OPT W4: per input channel, blocks of 128 outputs
 
 # ---------------------------------------------------------------- style
 SURFACE, INK, INK2 = "#ffffff", "#191919", "#666666"
@@ -146,22 +155,23 @@ def _save(fig, out_dir, name, rows, header):
 
 
 # ---------------------------------------------------------------- reading results
-DEFAULT_KV = re.compile(r"^K(\d)V\1-k(bcq|bcuq)-greedy(-zpmid)?-as25-vbcuqg64$")
+DEFAULT_KV = re.compile(r"^K(\d)V\1-k(bcq|bcuq)-greedy(-zpmid)?-as25-vbcuqg\d+(-kpostrope)?$")
 
 
-def classify(label, w4="W4-bcq-g64"):
+def classify(label, w4=OPT_W4, kv="-vbcuqg64", w4_kv=None):
     """Config label from ppl.py / zeroshot.py -> (weights, kv, kquant), or None for
-    rows that are not the paper-faithful defaults (sink fix, other groups, ...)."""
-    w = "W16"
+    rows that are not the paper-faithful defaults (sink fix, other groups, ...).
+    kv / w4_kv: the value-group (+ RoPE) tail the KV part must end with, for W16 / W4 rows."""
+    w, tail = "W16", kv
     if label.startswith("W"):
         wpart, _, label = label.partition("_")
         if wpart != w4:
             return None
-        w = "W4"
+        w, tail = "W4", (w4_kv or kv)
     if label in ("none", "identity"):
         return (w, None, None)
     m = DEFAULT_KV.match(label)
-    if not m:
+    if not m or not label.endswith(tail):
         return None
     return (w, f"KV{m.group(1)}", m.group(2))
 
@@ -191,7 +201,7 @@ def fig_ppl(out_dir):
     for r in read_jsonl(os.path.join(ROOT, "results/a1_naive_uniform.jsonl")):
         if r["model"].endswith("opt-1.3b") and r["config"] == "none":
             ours["FP16"] = r["ppl"]
-    for fn in ["results/a3_omni_opt1.3b.jsonl", "results/a6_w4g64_opt1.3b.jsonl",
+    for fn in ["results/a3_omni_opt1.3b.jsonl", "results/a6_w4_rowwise_opt1.3b.jsonl",
                "results/bcq_gap_opt1.3b.jsonl"]:
         for r in read_jsonl(os.path.join(ROOT, fn)):
             if not r["model"].endswith("opt-1.3b") or r.get("fp_first_tokens", 0) != 0:
@@ -243,14 +253,16 @@ def fig_ppl(out_dir):
     h2 = ax.scatter([], [], s=90, color=OURS_C, label="Ours")
     ax.legend(handles=[h1, h2], loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=2, fontsize=10.5)
     _title(fig, "OPT-1.3B perplexity: BC-UQ and BCQ keys both match the paper",
-           "WikiText-2, seq 2048, AS-Bit 25 %, W4 = BCQ group 64. Calibration keeps each "
-           "window's first token; BCQ key offset = BC-UQ midpoint.")
+           "WikiText-2, seq 2048, AS-Bit 25 %, W4 = BCQ, one scale set per input channel per 128 outputs.\n"
+           "Calibration keeps each window's first token; BCQ key offset = BC-UQ midpoint.")
     _save(fig, out_dir, "fig1_ppl_opt1.3b", rows,
           ["config", "paper_ppl", "ours_ppl", "ours_minus_paper"])
 
 
 # ---------------------------------------------------------------- figure 2
-ZEROSHOT_LOGS = ["results/a6_zeroshot_opt6.7b_prajna.log"]  # Prajna job 427229
+ZEROSHOT_LOGS = ["results/a6_zeroshot_opt6.7b_prajna.log",  # Prajna job 427229 (FP16 row)
+                 "results/hpc5_opt6.7b_prajna.log"]          # batch 5: KV vg128, W4 in-g128
+ZS_KV = "-vbcuqg128"                                         # OPT-6.7B head dim 128
 RESULT_LINE = re.compile(r"RESULT\s+piqa\s+([\d.]+)\s+winogrande\s+([\d.]+)\s+hellaswag\s+([\d.]+)\s*\|\s*(\S+)")
 
 
@@ -270,13 +282,13 @@ def read_zeroshot(logs):
                     r = json.loads(line)
                     if not r.get("model", "").endswith("opt-6.7b") or r.get("limit") or r.get("fp_first_tokens"):
                         continue
-                    c = classify(r["config"])
+                    c = classify(r["config"], kv=ZS_KV)
                     if c:
                         ours[zs_name(c)] = tuple(100 * r[t]["headline"] if r[t]["headline"] <= 1 else r[t]["headline"]
                                                  for t, _ in TASKS)
                 m = RESULT_LINE.search(line)
                 if m:
-                    c = classify(m.group(4))
+                    c = classify(m.group(4), kv=ZS_KV)
                     if c:
                         ours[zs_name(c)] = tuple(float(m.group(i)) for i in (1, 2, 3))
     for k, v in ZEROSHOT_SEEN.items():
@@ -324,7 +336,8 @@ def fig_zeroshot(out_dir, logs):
     n = sum(1 for k in ZS_ORDER if k in ours)
     _title(fig, "OPT-6.7B zero-shot accuracy, ours vs paper (higher is better)",
            (f"lm-eval 0.4.13, full test sets. {n} of {len(ZS_ORDER)} configs in so far." if n < len(ZS_ORDER)
-            else "lm-eval 0.4.13, full test sets, FP16 on one L40S. The paper has no W4-only row."))
+            else "lm-eval 0.4.13, full test sets, FP16 on one L40S. Values: one scale per head vector (128); "
+                "W4 = BCQ per input channel per 128 outputs.\nThe paper has no W4-only row."))
     _save(fig, out_dir, "fig2_zeroshot_opt6.7b", rows, ["config", "task", "paper", "ours"])
 
 
@@ -477,12 +490,12 @@ def read_llama():
                 m = LLAMA_PPL_LINE.search(line)
                 if m:
                     val, label = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
-                    c = classify(label, LLAMA_W4)
+                    c = classify(label, LLAMA_W4, LLAMA_KV, LLAMA_W4_KV)
                     if c:
                         ppl[zs_name(c)] = float(val)
                 m = RESULT_LINE.search(line)
                 if m:
-                    c = classify(m.group(4), LLAMA_W4)
+                    c = classify(m.group(4), LLAMA_W4, LLAMA_KV, LLAMA_W4_KV)
                     if c:
                         zs[zs_name(c)] = tuple(float(m.group(i)) for i in (1, 2, 3))
     return ppl, zs
@@ -526,8 +539,8 @@ def fig_llama(out_dir):
     h2 = axes[0].scatter([], [], s=80, color=OURS_C, label="Ours (paper in brackets)")
     fig.legend(handles=[h1, h2], loc="upper right", bbox_to_anchor=(0.98, 0.93), ncol=2, fontsize=10.5)
     _title(fig, "LLaMA2-7B, ours vs paper: perplexity and zero-shot accuracy",
-           "Zero-shot = mean of PIQA, WinoGrande, HellaSwag. FP16 on one L40S; keys before RoPE; "
-           "W4 = BCQ g64 started from BC-UQ.")
+           "Zero-shot = mean of PIQA, WinoGrande, HellaSwag. FP16 on one L40S. KV rows: keys after RoPE, "
+           "one value scale per head vector.\nW4 rows: BCQ g64 started from BC-UQ, keys before RoPE, value groups of 64.")
     _save(fig, out_dir, "fig5_llama2-7b", rows, ["config", "metric", "paper", "ours"])
 
 

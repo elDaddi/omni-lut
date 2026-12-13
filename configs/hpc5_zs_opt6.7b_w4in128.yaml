@@ -1,0 +1,17 @@
+# Logic-check batch (hpc5, 2026-12-11): hardware-consistent settings, see
+# Omni-LUT_logic_verification.pdf. v_group_size 128 = one value scale per token
+# per head (head dim 128), as the paper's BQU does. Keys: per-channel, AS-Bit 25%.
+# As hpc5_zs_opt6.7b_w4in but one set per input channel per block of 128 output
+# channels (what one PE row serves in WS mode).
+models:
+  - facebook/opt-6.7b
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/hpc5_zs_opt6.7b_w4in128.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {w_bits: 4, w_quant: bcq, w_scale_dir: in, w_group_size: 128,
+           mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 128}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}

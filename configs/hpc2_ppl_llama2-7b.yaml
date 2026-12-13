@@ -1,3 +1,6 @@
+# NOTE (2026-12-13): only the FP16 row of this config is reported. The KV rows are reported
+# from configs/hpc5_ppl_llama2-7b_kv.yaml (keys after RoPE, value groups of 128) and the
+# W4 rows from configs/hpc4_*_llama2-7b.yaml (BCQ g64 started from BC-UQ).
 # LLaMA2-7B WikiText-2 perplexity, paper Table II / III rows (Prajna HPC, one L40S, FP16).
 # Paper: FP16 5.47; KV4-BCQ 5.70, KV4-BCUQ 5.51; KV3-BCQ 6.11, KV3-BCUQ 5.68;
 #        W4KV4-BCQ 5.83, W4KV4-BCUQ 5.63. W4 = BCQ groups of 64 (as on OPT).

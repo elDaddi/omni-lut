@@ -99,3 +99,26 @@ def test_grouping_by_weights():
     assert [w.label() for w, _ in groups] == ["W16", "W4-bcq-g128"]
     assert [[c.mode for c in kv] for _, kv in groups] == [["none", "omni"], ["none", "omni"]]
     assert all(c.v_group_size == 64 for _, kv in groups for c in kv)
+
+
+def test_scale_dir_in_is_rowwise_per_input_channel():
+    """w_scale_dir "in": every input channel (column of W, a row of the LUT
+    GEMM's reduction axis) has at most 2^b distinct values per block of
+    output channels, i.e. its own (zp, alpha) set: the layout the LGU folds."""
+    torch.manual_seed(1)
+    w = torch.randn(64, 32)
+    for g in (None, 16):
+        cfg = WeightQuantConfig(w_bits=3, w_group_size=g, w_scale_dir="in")
+        q = quantize_weight(w, cfg)
+        assert q.shape == w.shape
+        blocks = q.T.reshape(32, -1, g or 64)          # (in, blocks, outputs per block)
+        for k in range(32):
+            for blk in range(blocks.shape[1]):
+                assert blocks[k, blk].unique().numel() <= 8
+        # same as quantizing W^T with the default direction
+        ref = quantize_weight(w.T.contiguous(), WeightQuantConfig(w_bits=3, w_group_size=g)).T
+        assert torch.equal(q, ref)
+    assert WeightQuantConfig(w_bits=4, w_group_size=128, w_scale_dir="in").label() == "W4-bcq-g128-in"
+    assert WeightQuantConfig(w_bits=4, w_group_size=64).label() == "W4-bcq-g64"
+    with pytest.raises(ValueError):
+        quantize_weight(w, WeightQuantConfig(w_bits=4, w_scale_dir="sideways"))

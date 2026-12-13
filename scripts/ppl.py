@@ -67,7 +67,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                        seconds=round(time.time() - t0, 1))
             if wcfg.enabled:
                 row.update(w_bits=wcfg.w_bits, w_quant=wcfg.w_quant,
-                           w_group_size=wcfg.w_group_size, w_rel_mse=wsum["rel_mse"])
+                           w_group_size=wcfg.w_group_size, w_scale_dir=wcfg.w_scale_dir,
+                           w_rel_mse=wsum["rel_mse"])
             if cfg.mode == "omni":
                 row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
                            bcq_offset=cfg.bcq_offset, bcq_rounds=cfg.bcq_rounds,

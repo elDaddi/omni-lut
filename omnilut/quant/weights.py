@@ -15,6 +15,21 @@ size or solver. Choices here (each one a config field):
   w_group_size  input channels that share one (zp, alpha) set per output row.
                 128 is the usual choice for LUT-GEMM-style BCQ weights;
                 None = one set per whole row (per-channel).
+                With w_scale_dir "in": output channels that share one set per
+                input channel (None = all of them).
+  w_scale_dir   which axis the (zp, alpha) sets belong to.
+                "out" (default, all paper-row configs so far): one set per
+                       OUTPUT channel and group of input channels. That is the
+                       LUT-GEMM / FIGLUT direction ("column-wise" in the
+                       paper's A x W terms, Fig. 7(a)); it needs a multiply
+                       after the lookup, which the Omni-LUT LGU does not have.
+                "in":  one set per INPUT channel (a row of the reduction
+                       axis) and block of w_group_size output channels: the
+                       paper's "row-wise" direction (Fig. 7(b), Sec. IV-C),
+                       the layout the LGU can fold into the table. A block of
+                       128 output columns is what one PE row serves in WS
+                       mode; None (one set per input channel over all outputs)
+                       is what the OS-V broadcast LUT also supports.
 
 Each weight row W[o, :] is cut into groups of w_group_size consecutive input
 channels; every group is one "row" for bcq_fit. Only nn.Linear layers inside
@@ -45,6 +60,7 @@ class WeightQuantConfig:
     w_group_size: int | None = 128    # None = per output channel (whole row)
     w_bcq_rounds: int = 20
     w_bcq_init: str = "greedy"        # "greedy" (Algorithm 1) | "uniform" (start from BC-UQ) | "best"
+    w_scale_dir: str = "out"          # "out" (per output row, groups of inputs) | "in" (per input row, LGU-compatible)
 
     @property
     def enabled(self) -> bool:
@@ -55,6 +71,8 @@ class WeightQuantConfig:
             return "W16"
         g = f"g{self.w_group_size}" if self.w_group_size else "gch"
         s = f"W{self.w_bits}-{self.w_quant}-{g}"
+        if self.w_scale_dir != "out":
+            s += f"-{self.w_scale_dir}"
         if self.w_quant == "bcq" and self.w_bcq_init != "greedy":
             s += f"-init{self.w_bcq_init}"
         if self.w_quant == "bcq" and self.w_bcq_rounds != 20:
@@ -104,9 +122,20 @@ def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
     return out, mse
 
 
+def _out_dir(cfg: WeightQuantConfig) -> WeightQuantConfig:
+    from dataclasses import replace
+    return replace(cfg, w_scale_dir="out")
+
+
 @torch.no_grad()
 def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
     """Fake-quantize one weight matrix (out, in); returns a new tensor."""
+    if cfg.w_scale_dir == "in":
+        # Quantize W^T (in, out): every input channel is a row, cut into
+        # blocks of w_group_size output channels.
+        return quantize_weight(w.T.contiguous(), _out_dir(cfg)).T.contiguous()
+    if cfg.w_scale_dir != "out":
+        raise ValueError(f"unknown w_scale_dir {cfg.w_scale_dir!r}")
     x = _rows(w.float(), cfg.w_group_size)
     if cfg.w_quant == "rtn":
         q = fake_quant_asym(x, cfg.w_bits, dim=-1)

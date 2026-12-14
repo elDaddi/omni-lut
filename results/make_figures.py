@@ -801,7 +801,13 @@ def main():
     args = ap.parse_args()
     os.chdir(ROOT)  # the simulator configs use repo-relative paths
     os.makedirs(args.out, exist_ok=True)
-    todo = args.only or ["ppl", "zeroshot", "area", "energy", "llama", "asbit", "area_eff", "e2e", "tradeoff"]
+    todo = args.only
+    if not todo:  # every figure whose track is in this checkout (the track-a / track-b branches hold one)
+        todo = []
+        if os.path.exists(os.path.join(ROOT, "software", "scripts", "ppl.py")):
+            todo += ["ppl", "zeroshot", "llama", "asbit"]
+        if os.path.exists(os.path.join(ROOT, "hardware", "sim", "__init__.py")):
+            todo += ["area", "energy", "area_eff", "e2e", "tradeoff"]
     if "ppl" in todo:
         fig_ppl(args.out)
     if "zeroshot" in todo:

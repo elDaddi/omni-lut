@@ -1,0 +1,244 @@
+# Track A: software
+
+Quantization software and the bit-exact golden model, in Python (PyTorch and Hugging Face
+models). Run every command from the repository root; perplexity and zero-shot results are
+appended as JSON lines to `results/*.jsonl`.
+
+```
+software/
+  omnilut/               Python package
+    patch_attention.py     forward hooks on k_proj / v_proj (OPT, LLaMA) that fake-quantize K and V
+    rope_tap.py            keys after RoPE (LLaMA)
+    runner.py              model loading, weight quantization, calibration cache
+    quant/                 quantizers: uniform, binary coding, BC-UQ, BCQ, per-channel keys + AS-Bit, W4 weights
+    calib/                 calibration pass and per-layer key quantizer build / save / load
+    eval/                  WikiText-2 loader and chunked perplexity
+    lut/                   golden model: LGU, PE/RAC, BQU, whole-GEMM model, number formats
+  configs/               YAML experiment configs (perplexity, zero-shot, ablations, LLaMA2-7B)
+  scripts/               ppl.py, zeroshot.py, diag_keys.py, fig_qkv.py
+  tests/                 unit tests (tiny random models, no download)
+```
+
+[omnilut/quant/](omnilut/quant/README.md) and [omnilut/lut/](omnilut/lut/README.md) have
+their own READMEs.
+
+```
+python -m pytest -q software/tests
+```
+
+## Usage
+
+### Perplexity
+
+```
+# quick check, 4 chunks
+python software/scripts/ppl.py --model facebook/opt-125m --max-chunks 4 --log-every 1
+
+python software/scripts/ppl.py --config software/configs/a1_naive_uniform.yaml   # FP16, identity hook, uniform K/V 8/4/3/2
+python software/scripts/ppl.py --config software/configs/a2_bcuq_check.yaml      # BC-UQ must equal uniform
+python software/scripts/ppl.py --config software/configs/a3_omni_opt125m.yaml    # Omni-LUT quantizers on OPT-125m
+python software/scripts/ppl.py --config software/configs/a3_omni_opt1.3b.yaml    # paper Table II rows, OPT-1.3B
+python software/scripts/ppl.py --config software/configs/a6_w4_rowwise_opt1.3b.yaml # paper Table III rows (W4 BCQ, per input channel)
+python software/scripts/ppl.py --config software/configs/a3_sink_opt125m.yaml    # attention-sink study (beyond the paper)
+python software/scripts/ppl.py --config software/configs/hpc2_ppl_llama2-7b.yaml     # LLaMA2-7B FP16 row
+python software/scripts/ppl.py --config software/configs/hpc5_ppl_llama2-7b_kv.yaml  # LLaMA2-7B KV rows (post-RoPE keys)
+python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows
+
+# a single configuration from flags
+python software/scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
+    --v-quant bcuq --k-bits 3 --v-bits 3 --as-bit-frac 0.25 --max-chunks 4
+```
+
+**Calibration.** The first calibrated run for a model collects key statistics and
+caches them in `results/calib_cache/` (about 75 MB for OPT-125m, 400 MB for OPT-1.3B).
+The pass uses 16 random 2048-token windows of WikiText-2 train and keeps 256 key rows
+per window, always including position 0 of each window (`keep_first: 1`), plus E[Q²]
+per channel. Later runs reuse the cache; a W4 model gets its own cache file.
+`--save-params DIR` writes each configuration's per-layer key parameters (zp, α, bits).
+`--calib-seqlen`, `--calib-keep-first` and `--calib-window-start` change the sampling;
+`software/configs/bcq_gap_*.yaml` are the ablations behind the default calibration settings.
+
+**KV configuration fields** (YAML `kv_configs` entries or CLI flags):
+
+| Field | Values |
+|---|---|
+| `mode` | `omni` \| `uniform` \| `identity` \| `none` |
+| `k_quant` | `bcq` \| `bcuq` (calibrated per channel) \| `bcuq_dyn` \| `uniform` \| `bcq_range` |
+| `v_quant` | `bcuq` \| `uniform` \| `none` |
+| `k_encoder` | `greedy` (BEA, as in the paper) \| `optimal` (nearest level) |
+| `bcq_offset` | BCQ keys: `mid` (default; offset fixed at the BC-UQ midpoint, Algorithm 1 fits α) \| `joint` \| `mean` |
+| `bcq_init` | `greedy` (default, as in the paper) \| `uniform` \| `best` |
+| `as_bit_frac` | fraction of key channels at `as_bit_high` (default `k_bits + 1`) |
+| `as_bit_score` | `attention` (E[Q²]-weighted, as in the paper) \| `mse` |
+| `v_group_size` | value group size; set it to the head dimension (64 on OPT-1.3B, 128 on OPT-6.7B / LLaMA2-7B) for one scale per head vector, as the BQU does |
+| `fp_first_tokens` | keep the first N tokens' K/V in full precision (default 0; not in the paper) |
+| `key_rope` | `pre` (code default; keys quantized at the `k_proj` output) \| `post` (after RoPE, what the LUT Q·Kᵀ reads; used for the reported LLaMA KV rows) |
+
+**Weight fields:** `w_bits` (16 or 4); `w_quant` (`bcq`, Algorithm 1 with offset, or
+`rtn`, which equals BC-UQ); `w_scale_dir` (`out`, the code default: one (zp, α) set per
+output row per group of input channels, LUT-GEMM style; `in`: one set per input channel
+per block of output channels, the direction the LGU applies, used for the reported OPT
+rows); `w_group_size` (not given in the paper; with `in`, 128 = the outputs one PE row
+serves in WS mode; `null` = whole row); `w_bcq_init` (`greedy`, the default and Algorithm 1's own
+initialization; `uniform` starts from the BC-UQ solution; `best`); `w_bcq_rounds`
+(default 20). Only the linear layers inside decoder blocks are quantized.
+
+### Zero-shot accuracy
+
+```
+python software/scripts/zeroshot.py --model facebook/opt-125m --limit 100         # quick check
+python software/scripts/zeroshot.py --config software/configs/a6_zeroshot_opt6.7b.yaml     # OPT-6.7B paper rows
+python software/scripts/zeroshot.py --config software/configs/hpc2_zeroshot_llama2-7b.yaml # LLaMA2-7B FP16 row
+python software/scripts/zeroshot.py --config software/configs/hpc5_zs_llama2-7b_kv.yaml     # LLaMA2-7B KV rows (post-RoPE keys)
+python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows
+```
+
+PIQA (acc_norm), WinoGrande (acc) and HellaSwag (acc_norm), 0-shot, with lm-eval on
+the in-memory quantized model.
+
+### Key quantizer diagnostics
+
+```
+python software/scripts/diag_keys.py --model facebook/opt-125m --bits 3 4 [--per-layer]
+```
+
+Prints per layer the key MSE on calibration and test keys, the clipping rate, the
+error on the attention-sink token and the attention-logit error, each relative to a
+dynamic uniform quantizer.
+
+### Golden model of the LUT datapath
+
+```
+python -m pytest -q software/tests/test_golden_model.py software/tests/test_bqu.py
+```
+
+A bit-exact Python model of the LGU, PE/RAC units and BQU; it is the reference the RTL
+must match. The RTL test vectors are exported from it (see
+[hardware/README.md](../hardware/README.md)). Details in [omnilut/lut/README.md](omnilut/lut/README.md).
+
+## Results
+
+All perplexities are WikiText-2 test with 2048-token chunks. Paper values are quoted
+from the paper; other baselines (KIVI, KVQuant, Oaken, Atom, Tender, QServe, NVFP4) are
+not rerun. Unless noted, AS-Bit is 25 % of key channels at b+1 bits.
+
+### OPT-1.3B perplexity (Tables II and III; GPU, FP16)
+
+| Configuration | Ours | Paper |
+|---|---|---|
+| KV4, BCQ keys | 14.73 | 14.74 |
+| KV4, BC-UQ keys | 14.76 | 14.81 |
+| KV3, BCQ keys | 15.27 | 15.22 |
+| KV3, BC-UQ keys | 15.25 | 15.45 |
+| W4 only | 15.03 | – |
+| W4 KV4, BCQ keys | 15.20 | 15.19 |
+| W4 KV4, BC-UQ keys | 15.21 | 15.23 |
+
+Every row is within 0.05 of the paper, except KV3 BC-UQ, which is 0.20 better. W4 is BCQ
+with one (zp, α) set per input channel per block of 128 output channels
+(`w_scale_dir: in`, `w_group_size: 128`), the scale direction the LGU can apply; one set
+per input channel over all outputs costs about 1.2 perplexity (16.23 W4 alone). Raw output:
+`results/a3_omni_opt1.3b.jsonl`, `results/bcq_gap_opt1.3b.jsonl`,
+`results/a6_w4_rowwise_opt1.3b.jsonl`. The paper leaves two details of BCQ key
+calibration open; our defaults are to always keep the first token of each calibration
+window (`keep_first: 1`) and to fix the key offset at the BC-UQ midpoint while
+Algorithm 1 fits the scales α (`bcq_offset: mid`).
+
+For reference, the full-precision baseline and naive uniform KV quantization
+(per-token min/max; CPU, FP32). The paper's FP16 perplexity for OPT-1.3B is 14.64.
+
+| Model | FP | K8V8 | K4V4 | K3V3 | K2V2 |
+|---|---|---|---|---|---|
+| OPT-125m | 27.66 | 27.66 | 28.40 | 32.84 | 222.60 |
+| OPT-1.3B | 14.62 | 14.62 | 15.02 | 16.90 | 204.34 |
+
+### OPT-6.7B zero-shot (Tables II and III; one L40S, FP16, lm-eval 0.4.13, full test sets)
+
+Ours, with the paper in brackets. PIQA and HellaSwag are acc_norm, WinoGrande is acc.
+
+| Configuration | PIQA | WinoGrande | HellaSwag | Avg | Paper avg |
+|---|---|---|---|---|---|
+| FP16 | 76.77 (76.50) | 65.67 (65.35) | 67.14 (67.18) | 69.86 | 69.68 |
+| KV4, BCQ keys | 76.44 (76.28) | 65.19 (64.96) | 66.30 (66.35) | 69.31 | 69.20 |
+| KV4, BC-UQ keys | 76.66 (76.71) | 64.64 (64.56) | 66.61 (66.87) | 69.30 | 69.38 |
+| KV3, BCQ keys | 76.22 (76.33) | 63.38 (64.09) | 64.97 (64.64) | 68.19 | 68.35 |
+| KV3, BC-UQ keys | 76.39 (76.12) | 63.69 (64.64) | 66.46 (66.09) | 68.85 | 68.95 |
+| W4 only | 76.82 | 65.27 | 66.30 | 69.46 | – |
+| W4 KV4, BCQ keys | 76.55 (76.39) | 65.04 (63.62) | 65.14 (65.07) | 68.91 | 68.36 |
+| W4 KV4, BC-UQ keys | 76.33 (76.06) | 64.72 (65.04) | 65.90 (65.97) | 68.98 | 69.02 |
+
+Values use one scale per token per head vector (`v_group_size: 128`, head dimension 128),
+as the BQU does. W4 is BCQ per input channel per block of 128 output channels, as on
+OPT-1.3B. Every three-task average is within 0.55 of the paper (the KV-only rows within
+0.16), and every individual score within 1.5 points. The standard error is about ±1.3
+points on WinoGrande (1,267 examples) and ±1 on PIQA. Raw output:
+`results/a6_zeroshot_opt6.7b_prajna.log` (FP16) and `results/hpc5_opt6.7b_prajna.log`.
+
+![OPT-6.7B zero-shot vs paper](../results/figures/fig2_zeroshot_opt6.7b.png)
+
+### LLaMA2-7B (Tables II and III; one L40S, FP16)
+
+Perplexity on WikiText-2; zero-shot is the three-task average (PIQA acc_norm, WinoGrande
+acc, HellaSwag acc_norm). Paper in brackets. KV-only rows quantize keys after RoPE
+(`key_rope: post`, what the LUT Q·Kᵀ reads) with one value scale per head vector
+(`v_group_size: 128`). W4 rows are BCQ in groups of 64 started from the BC-UQ solution
+(`w_bcq_init: uniform`), with keys quantized before RoPE and value groups of 64.
+
+| Configuration | PPL | Zero-shot avg | PIQA | WinoGrande | HellaSwag |
+|---|---|---|---|---|---|
+| FP16 | 5.47 (5.47) | 74.75 (74.73) | 78.73 (79.05) | 69.38 (69.14) | 76.13 (75.99) |
+| KV4, BCQ keys | 5.63 (5.70) | 74.52 (74.80) | 79.11 (79.00) | 69.22 (70.17) | 75.23 (75.23) |
+| KV4, BC-UQ keys | 5.50 (5.51) | 74.42 (74.20) | 78.13 (78.51) | 69.06 (68.11) | 76.08 (75.99) |
+| KV3, BCQ keys | 5.88 (6.11) | 73.72 (74.02) | 79.00 (78.78) | 68.19 (69.61) | 73.96 (73.67) |
+| KV3, BC-UQ keys | 5.65 (5.68) | 73.58 (73.17) | 78.24 (77.97) | 67.64 (67.17) | 74.87 (74.36) |
+| W4 only | 5.65 | 74.20 | 78.02 | 69.30 | 75.28 |
+| W4 KV4, BCQ keys | 5.82 (5.83) | 73.88 (73.74) | 78.89 (78.24) | 68.19 (69.22) | 74.57 (73.77) |
+| W4 KV4, BC-UQ keys | 5.67 (5.63) | 74.03 (73.55) | 77.75 (77.75) | 69.30 (68.51) | 75.05 (74.38) |
+
+FP16 matches exactly, the KV-only rows are at or below the paper's perplexity, the W4KV4
+rows are within 0.04, and every zero-shot average is within 0.5. Raw output:
+`results/hpc2_llama2-7b_prajna.log` (FP16), `results/hpc5_llama2-7b_prajna.log` (KV rows)
+and `results/hpc4_llama2-7b_prajna.log` (W4 rows).
+
+![LLaMA2-7B perplexity and zero-shot vs paper](../results/figures/fig5_llama2-7b.png)
+
+**LLaMA2-7B ablations** (perplexity, FP16 = 5.47; raw output `results/hpc3_llama2-7b_prajna.log`
+and `results/hpc5_llama2-7b_prajna.log`):
+
+| W4 weights only | PPL |
+|---|---|
+| BCQ g64, greedy init | 5.75 |
+| BCQ g64, greedy init, 50 rounds | 5.75 |
+| BCQ g32, greedy init | 5.67 |
+| RTN g64 (= BC-UQ weights) | 5.68 |
+| BCQ g64, init from BC-UQ (`w_bcq_init: uniform`) | 5.65 |
+| BCQ per input channel, blocks of 128 outputs (`w_scale_dir: in`), init from BC-UQ | 5.64 |
+| BCQ per input channel, all outputs, init from BC-UQ | 6.10 |
+
+| W4 KV4 (keys after RoPE, value groups of 128) | BCQ keys | BC-UQ keys |
+|---|---|---|
+| W4 per input channel, blocks of 128 outputs | 5.84 | 5.68 |
+| W4 per input channel, all outputs | 6.42 | 6.15 |
+| paper | 5.83 | 5.63 |
+
+| Keys quantized | KV4 BCQ | KV4 BC-UQ | KV3 BCQ | KV3 BC-UQ |
+|---|---|---|---|---|
+| at `k_proj` (before RoPE), value groups of 64 | 5.62 | 5.49 | 5.86 | 5.56 |
+| after RoPE, value groups of 64 | 5.63 | 5.50 | 5.85 | 5.63 |
+| after RoPE, value groups of 128 (reported) | 5.63 | 5.50 | 5.88 | 5.65 |
+| paper | 5.70 | 5.51 | 6.11 | 5.68 |
+
+On LLaMA2-7B, greedy-initialized BCQ weights converge to a worse optimum than plain RTN;
+starting Algorithm 1 from the BC-UQ solution fixes this. OPT models keep the greedy
+initialization, which already matches the paper. Quantizing keys before or after RoPE
+changes perplexity by at most 0.07, and value groups of 128 instead of 64 by at most
+0.03. As on OPT, one weight scale set per input channel over all outputs is clearly worse
+(zero-shot W4 KV4 72.6 / 72.3 instead of 73.9 / 74.0), while blocks of 128 outputs match the
+paper's perplexity.
+
+### Golden model
+
+In float64 the LUT path equals dequantize-then-matmul to about 1e-12. With FP16 LUT
+entries and an FP32 accumulator the relative error is 0.05–0.2 %, against about 0.03 %
+for a plain FP16 GEMM. The FP16 BQU picks a neighbouring level for under 0.3 % of
+elements (values within FP16 rounding of a decision boundary).

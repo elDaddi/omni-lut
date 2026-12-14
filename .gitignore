@@ -8,9 +8,9 @@ results/*.jsonl
 results/calib_cache/
 results/calib_params/
 results/sim/
-rtl/build/
+hardware/rtl/build/
 results/test_vectors/*/
 *.vcd
-syn/lib/
-syn/build/
-syn/dc/work_*/
+hardware/syn/lib/
+hardware/syn/build/
+hardware/syn/dc/work_*/

@@ -7,8 +7,7 @@ results/
   *_prajna.log           raw output of the OPT-6.7B and LLaMA2-7B runs (one L40S GPU)
   fig4_asbit_opt.jsonl   data for fig7 (AS-Bit sweep)
   figures/               PNG + CSV of every figure
-  make_figures.py        draws the figures from the logs, the synthesis results and the simulator
-  test_vectors/          RTL test vectors (generated, not committed)
+  make_figures.py        draws the figures from the logs (hardware figures: `main` branch)
 ```
 
 New perplexity and zero-shot runs append JSON lines to `results/*.jsonl` (not committed).
@@ -28,11 +27,6 @@ python software/scripts/ppl.py --config software/configs/fig4_asbit_opt.yaml   #
 |---|---|---|
 | fig1 | OPT-1.3B perplexity | Tables II, III |
 | fig2 | OPT-6.7B zero-shot | Tables II, III |
-| fig3 | Core area breakdown | Table VII |
-| fig4 | Energy and TOPS/W vs FPE and FIGLUT | Fig. 11, 12 |
 | fig5 | LLaMA2-7B perplexity and zero-shot | Tables II, III |
 | fig6 | Q/K/V magnitudes per channel and token | Fig. 3 |
 | fig7 | AS-Bit sensitivity | Fig. 4 |
-| fig8 | Area efficiency (TOPS/mm²) | Fig. 13 |
-| fig9 | End-to-end latency and energy | Fig. 14 |
-| fig10 | Perplexity vs TOPS/W | Fig. 15 |

@@ -114,7 +114,7 @@ python -m pytest -q software/tests/test_golden_model.py software/tests/test_bqu.
 
 A bit-exact Python model of the LGU, PE/RAC units and BQU; it is the reference the RTL
 must match. The RTL test vectors are exported from it (see
-[hardware/README.md](../hardware/README.md)). Details in [omnilut/lut/README.md](omnilut/lut/README.md).
+`hardware/README.md` on the `main` branch). Details in [omnilut/lut/README.md](omnilut/lut/README.md).
 
 ## Results
 

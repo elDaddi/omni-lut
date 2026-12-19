@@ -48,6 +48,10 @@ class CalibConfig:
     keep_first: int = 1              # always keep positions [0, n) of each window (0 = old sampling)
     window_start: str = "random"     # "random" | "doc" (article starts)
     key_rope: str = "pre"            # "pre" (k_proj/q_proj outputs) | "post" (after RoPE)
+    # E7 (extension study): also store, for every kept key row, the
+    # attention-weighted query energy w[t, c] = sum_q p[q, t] (s q_c)^2 of the
+    # FP model (p = causal softmax of the block, s = 1/sqrt(head_dim)).
+    attn_weights: bool = False
 
     def tag(self) -> str:
         """Suffix for cache file names; empty for the default sampling."""
@@ -58,6 +62,8 @@ class CalibConfig:
             s += f"_{self.window_start}"
         if self.key_rope == "post":
             s += "_postrope"
+        if self.attn_weights:
+            s += "_aw"
         return s
 
 
@@ -67,15 +73,18 @@ class CalibStats:
     q_energy: dict = field(default_factory=dict)   # layer name -> (C,) float32
     n_tokens: int = 0
     config: dict = field(default_factory=dict)
+    key_weights: dict = field(default_factory=dict)  # E7: layer name -> (N, C) float32
 
     def save(self, path):
         torch.save(dict(keys=self.keys, q_energy=self.q_energy,
-                        n_tokens=self.n_tokens, config=self.config), path)
+                        n_tokens=self.n_tokens, config=self.config,
+                        key_weights=self.key_weights), path)
 
     @classmethod
     def load(cls, path):
         d = torch.load(path, map_location="cpu")
-        return cls(d["keys"], d["q_energy"], d["n_tokens"], d.get("config", {}))
+        return cls(d["keys"], d["q_energy"], d["n_tokens"], d.get("config", {}),
+                   d.get("key_weights", {}))
 
 
 def load_wikitext2_train(data_file: str | None = None) -> str:
@@ -155,6 +164,8 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
 
     def k_hook(name):
         def h(_m, _i, out):
+            if cfg.attn_weights:
+                state["k"] = out
             rows = out.reshape(-1, out.shape[-1])
             if state["keep"] is not None:
                 rows = rows[state["keep"]]
@@ -163,10 +174,25 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
 
     def q_hook(name):
         def h(_m, _i, out):
+            if cfg.attn_weights:
+                state["q"] = out
             s = out.float().pow(2).reshape(-1, out.shape[-1]).sum(0).cpu()
             q_sum[name] = q_sum.get(name, 0) + s
         return h
 
+    w_chunks: dict[str, list] = {}
+
+    def attn_hook(name):
+        def h(mod, _i, _o):
+            w = attention_key_weights(state.pop("q"), state.pop("k"), mod)
+            rows = w.reshape(-1, w.shape[-1])
+            if state["keep"] is not None:
+                rows = rows[state["keep"].to(rows.device)]
+            w_chunks.setdefault(name, []).append(rows.cpu())
+        return h
+
+    if cfg.attn_weights and cfg.key_rope == "post":
+        raise ValueError("attn_weights is implemented for pre-RoPE (OPT) keys only")
     tap = None
     if cfg.key_rope == "post":
         from omnilut.rope_tap import btc, rope_tap
@@ -187,6 +213,8 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
             q = getattr(attn, "q_proj", None)
             if isinstance(q, nn.Linear):
                 handles.append(q.register_forward_hook(q_hook(name)))
+            if cfg.attn_weights:
+                handles.append(attn.register_forward_hook(attn_hook(name)))
     try:
         t0 = time.time()
         for i, w in enumerate(windows):
@@ -210,4 +238,28 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
         stats.keys[name] = torch.cat(chunks, 0)
         if name in q_sum:
             stats.q_energy[name] = q_sum[name] / stats.n_tokens
+        if name in w_chunks:
+            stats.key_weights[name] = torch.cat(w_chunks[name], 0)
     return stats
+
+
+@torch.no_grad()
+def attention_key_weights(q: torch.Tensor, k: torch.Tensor, mod, head_chunk: int = 8):
+    """E7 weights for one block. q, k: (B, T, C) projection outputs (OPT).
+
+    Returns w (B, T, C) float32 with w[t, c] = sum_{q >= t} p[q, t] (s q_c)^2,
+    p the causal softmax of head(c), s = 1/sqrt(head_dim) (OPT's scaling)."""
+    B, T, C = q.shape
+    H = getattr(mod, "num_heads", None) or mod.config.num_attention_heads
+    D = C // H
+    s = getattr(mod, "scaling", D ** -0.5)
+    qh = (q.float() * s).view(B, T, H, D).transpose(1, 2)
+    kh = k.float().view(B, T, H, D).transpose(1, 2)
+    causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=q.device))
+    out = torch.empty(B, H, T, D, device=q.device)
+    for h0 in range(0, H, head_chunk):
+        sl = slice(h0, h0 + head_chunk)
+        sc = (qh[:, sl] @ kh[:, sl].transpose(-1, -2)).masked_fill(~causal, float("-inf"))
+        p = torch.softmax(sc, -1)                              # (B, h, Tq, Tk)
+        out[:, sl] = p.transpose(-1, -2) @ qh[:, sl].pow(2)    # (B, h, Tk, D)
+    return out.transpose(1, 2).reshape(B, T, C)

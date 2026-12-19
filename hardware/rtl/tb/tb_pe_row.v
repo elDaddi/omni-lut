@@ -15,6 +15,7 @@
 module tb_pe_row;
     parameter NRAC = 32;
     parameter NPE  = 4;
+    parameter ALPHA_MB = 10;      // E10 (10 = off)
     localparam NC   = NRAC * NPE;
     localparam MAXW = 1 << 16;
 
@@ -26,7 +27,7 @@ module tb_pe_row;
     reg  [63:0]  in_a = 0, in_alpha = 0, in_zp = 0;
     wire         l_valid, l_first;
     wire [255:0] l_lut;
-    lgu u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+    lgu #(.ALPHA_MB(ALPHA_MB)) u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
                .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
                .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
 

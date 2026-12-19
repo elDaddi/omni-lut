@@ -9,10 +9,18 @@
 // Method: multiply the full significands exactly, move the leading one to
 // the top, shift right again if the result is subnormal (bits lost there go
 // into the sticky bit), round, pack.
+//
+// BW (extension E10, default MW = full multiplier): use only the top BW
+// fraction bits of b, so the significand product is an (MW+1) x (BW+1)
+// shift-add of BW+1 terms instead of a full (MW+1) x (MW+1) multiply. The
+// result is identical to the full multiplier whenever the low MW-BW fraction
+// bits of b are zero, i.e. b is on the BW-bit mantissa grid (E10 scales,
+// omnilut/quant/outliers.py round_mantissa). Off-grid low bits are ignored.
 `default_nettype none
 module fp_mul #(
     parameter EW = 5,
-    parameter MW = 10
+    parameter MW = 10,
+    parameter BW = MW                   // used fraction bits of b, 1..MW (E10)
 ) (
     input  wire [EW+MW:0] a,
     input  wire [EW+MW:0] b,
@@ -25,7 +33,8 @@ module fp_mul #(
 
     wire          sa = a[W-1],          sb = b[W-1];
     wire [EW-1:0] ea = a[W-2:MW],       eb = b[W-2:MW];
-    wire [MW-1:0] fa = a[MW-1:0],       fb = b[MW-1:0];
+    wire [MW-1:0] fa = a[MW-1:0],       fb0 = b[MW-1:0];
+    wire [MW-1:0] fb;                   // b's fraction as used (E10: low MW-BW bits dropped)
     wire a_nan = (ea == EMAX) && (fa != 0);
     wire b_nan = (eb == EMAX) && (fb != 0);
     wire a_inf = (ea == EMAX) && (fa == 0);
@@ -34,8 +43,20 @@ module fp_mul #(
     wire b_zero = (eb == 0) && (fb == 0);
     wire sy = sa ^ sb;
 
-    wire [MW:0]   ma = {ea != 0, fa},   mb = {eb != 0, fb};
-    wire [PW-1:0] p  = ma * mb;         // value = p * 2^(ea1 + eb1 - 2*BIAS - 2*MW)
+    wire [MW:0]   ma = {ea != 0, fa};
+    wire [PW-1:0] p;                    // value = p * 2^(ea1 + eb1 - 2*BIAS - 2*MW)
+    generate
+        if (BW >= MW) begin : g_full    // default: the original full multiplier
+            wire [MW:0] mb = {eb != 0, fb0};
+            assign fb = fb0;
+            assign p  = ma * mb;
+        end else begin : g_e10          // E10: (MW+1) x (BW+1) shift-add
+            wire [BW:0]      mb = {eb != 0, fb0[MW-1 -: BW]};
+            wire [MW+BW+1:0] pm = ma * mb;
+            assign fb = {fb0[MW-1 -: BW], {(MW-BW){1'b0}}};
+            assign p  = {pm, {(MW-BW){1'b0}}};
+        end
+    endgenerate
 
     reg  [PW-1:0] n;                    // leading one at PW-1
     reg  [PW-1:0] t;

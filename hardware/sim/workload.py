@@ -186,6 +186,24 @@ def prefill_layer_ops(model, quant, hw, T):
     return ops
 
 
+def e1_mean_plane_offset(quant, T_ctx):
+    """E1: mean extra planes (vs k_bits) over the T_ctx cached tokens seen by
+    the newest query: sink tokens, recent windows (age < W), the rest old."""
+    if not (quant.e1_sink_tokens or quant.e1_recent or quant.e1_old_planes is not None):
+        return 0.0
+    old = quant.e1_old_planes if quant.e1_old_planes is not None else quant.k_bits
+    n_sink = min(quant.e1_sink_tokens, T_ctx)
+    tot = n_sink * (quant.e1_sink_planes - quant.k_bits)
+    rest = T_ctx - n_sink
+    prev = 0
+    for w, p in sorted(quant.e1_recent or [], key=lambda x: x[0]):
+        n = max(0, min(w, rest) - prev)          # tokens with age in [prev, w)
+        tot += n * (p - quant.k_bits)
+        prev = max(prev, min(w, rest))
+    tot += (rest - prev) * (old - quant.k_bits)
+    return tot / T_ctx
+
+
 def decode_layer_ops(model, quant, hw, T_ctx):
     """GEMMs of one decoder layer for one decode step. T_ctx = tokens in the
     KV cache after this step's token was appended."""
@@ -206,6 +224,16 @@ def decode_layer_ops(model, quant, hw, T_ctx):
                 steps=ceil(T_ctx / g) * quant.v_bits, n_groups=ceil(T_ctx / g),
                 count=model.n_heads)
     av.dram_read = model.n_kv_heads * T_ctx * v_vec / 8
+    d = e1_mean_plane_offset(quant, T_ctx) if not quant.kv_fp16 else 0.0
+    if not quant.kv_fp16 and (d or quant.e3_v_skip or quant.e3_k_read_frac != 1.0):
+        # E1 changes the planes per token; E3 reads only a fraction of the key
+        # planes and skips V rows (planes and their per-token scales).
+        k_planes = (k_vec + hd * d) * quant.e3_k_read_frac
+        v_keep = 1.0 - quant.e3_v_skip
+        qk.dram_read = model.n_kv_heads * (T_ctx * k_planes + key_static_bits(hd, quant, hw.weights_scale_bits)) / 8
+        av.dram_read = model.n_kv_heads * T_ctx * (v_vec + hd * d) * v_keep / 8
+        qk.steps = max(1, round((key_steps(hd, quant, g) + ceil(hd / g) * d) * quant.e3_k_read_frac))
+        av.steps = max(1, round(ceil(T_ctx / g) * (quant.v_bits + d) * v_keep))
     if hw.activations_in_dram:
         qk.dram_read += q_bytes
         av.dram_write = q_bytes

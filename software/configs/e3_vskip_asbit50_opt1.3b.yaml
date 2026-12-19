@@ -1,0 +1,31 @@
+# Follow-up to the E1/E3/E7 go/no-go (results in e1_e7_opt1.3b.jsonl), OPT-1.3B,
+# WikiText-2, same calibration and defaults as the final rows.
+# 1) E3 as V-row skipping: tokens whose certified upper score after key plane j is
+#    tau below the best lower score leave the softmax and P.V (e3_tau). With
+#    e3_mass_cap each query drops only while the sum of the per-token bounds stays
+#    <= the cap, so its dropped attention mass is certified <= cap. Rows print
+#    e3_v_rows_skipped and e3_avg_k_planes (of e3_max_k_planes).
+#    Reference: KV4 BCQ 14.73, KV3 BCQ 15.27 (no skipping).
+# 2) Static baseline for E1: KV3 with AS-Bit 50% = 3.5 key bits, 3.25 average
+#    K/V bits (same budget as E1 sink + 256 recent at 2048 context: 14.92, and
+#    below E1 sink + 64 recent per chunk: 14.98 at 3.28).
+# 9 rows, ~4-6 min each on the laptop GPU.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e3_vskip_asbit50_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  # E3 V-row skipping, KV4
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8, e3_mass_cap: 0.01}
+  - {k_bits: 4, v_bits: 4, e3_tau: 10, e3_mass_cap: 0.01}
+  - {k_bits: 4, v_bits: 4, e3_tau: 12, e3_mass_cap: 0.01}
+  # E3 V-row skipping, KV3
+  - {k_bits: 3, v_bits: 3, e3_tau: 8, e3_mass_cap: 0.01}
+  - {k_bits: 3, v_bits: 3, e3_tau: 10, e3_mass_cap: 0.01}
+  - {k_bits: 3, v_bits: 3, e3_tau: 12, e3_mass_cap: 0.01}
+  # E1 static baseline: KV3 with AS-Bit 50%
+  - {k_bits: 3, v_bits: 3, as_bit_frac: 0.5}
+  - {k_bits: 3, v_bits: 3, as_bit_frac: 0.5, k_quant: bcuq}

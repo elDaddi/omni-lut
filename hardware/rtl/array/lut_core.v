@@ -44,7 +44,8 @@ module lut_core #(
     parameter AW = 16,
     parameter KW_STEPS = 128,     // steps per Key column write (max NS of a Key GEMM)
     parameter VW = 128,           // columns per Value row write (head dim)
-    parameter PW_B = 4            // alphas per parameter write
+    parameter PW_B = 4,           // alphas per parameter write
+    parameter ALPHA_MB = 10       // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -234,7 +235,8 @@ module lut_core #(
         endcase
     end
 
-    lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW)) u_array (
+    lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW),
+                .ALPHA_MB(ALPHA_MB)) u_array (
         .clk(clk), .rst(rst), .mode_ws(mode), .pe_en(pe_en),
         .lgu_valid(lgu_valid), .lgu_first(lgu_first),
         .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp),

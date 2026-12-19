@@ -119,3 +119,24 @@ per RAC update), so the small array is the default.
 Vector generators: `hardware/scripts/gen_fp_vectors.py` (FP units, NumPy reference),
 `hardware/scripts/export_test_vectors.py` (golden cases, plus `steps.txt` and `dims.txt` for the
 testbenches), `hardware/scripts/export_bqu_vectors.py` and `hardware/scripts/export_kv_vectors.py`.
+
+## Extension E10: mantissa-limited scales (off by default)
+
+E10 keeps every scale that enters the LGU (key alphas, value steps, W4 weight
+alphas) on an m-bit mantissa grid (`software/omnilut/quant/outliers.py` `round_mantissa`,
+`w_scale_mant` in `software/omnilut/quant/weights.py`). The LGU's 4 scale multipliers
+`c_j = a_j·α_j` then only need the top m fraction bits of α: an 11 × (m+1)
+shift-add instead of an 11 × 11 multiply.
+
+* `fp_mul #(.BW(m))` uses only the top `BW` fraction bits of `b` (default
+  `BW = MW`: the original multiplier, same netlist). Identical to the full
+  multiplier whenever the low `10 − m` fraction bits of `b` are zero.
+* `lgu #(.ALPHA_MB(m))`, passed down from `lut_core` / `lut_array` (default 10 =
+  off). The zero-point multipliers stay full FP16.
+* Checks: `python hardware/scripts/run_e10_rtl_tests.py` (m = 3 and 2): the multiplier
+  against the full one on every on-grid FP16 scale, then LGU, PE row and the
+  small core (OS-V and WS) bit-exact against the golden model on E10 vectors
+  (`hardware/scripts/export_e10_vectors.py`), plus a negative control (full-precision
+  scales must fail).
+* Synthesis: `python hardware/scripts/run_synth_e10.py` → `hardware/syn/results_e10.md`;
+  simulator energy tables: `python hardware/scripts/e10_energy.py`.

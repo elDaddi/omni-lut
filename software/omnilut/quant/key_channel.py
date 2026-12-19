@@ -75,8 +75,18 @@ def _pad(alpha: torch.Tensor, b_max: int) -> torch.Tensor:
     return torch.cat([alpha, pad], -1)
 
 
+def fit_weights(w: torch.Tensor, mix: float = 1.0) -> torch.Tensor:
+    """E7: (N, C) attention weights -> per-channel normalised fit weights,
+    blended with the plain fit: (1 - mix) + mix * w / mean_t(w)."""
+    w = w.float().clamp(min=0)
+    w = w / w.mean(0, keepdim=True).clamp(min=1e-30)
+    return (1 - mix) + mix * w
+
+
 def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int = 20,
-                       bcq_init: str = "greedy", bcq_offset: str = "mid"):
+                       bcq_init: str = "greedy", bcq_offset: str = "mid",
+                       weights: torch.Tensor | None = None,
+                       alpha_mant: int | None = None):
     """Calibrate (zp, alpha) for every channel at one bit width.
 
     k_cal: (N, C) calibration keys (tokens x channels).
@@ -85,14 +95,23 @@ def fit_channel_params(k_cal: torch.Tensor, bits: int, method: str, rounds: int 
     method "bcq":  Algorithm 1 (bcq_init / bcq_offset: see bcq.bcq_fit).
     method "bcq_range": Algorithm 1 with the outer levels pinned to the
                    calibration min/max (variant, see bcq.bcq_fit_range).
+    weights (N, C): E7 attention-weighted BCQ fit (method "bcq" only).
+    alpha_mant: E10, alphas on an n-bit mantissa grid (outliers.constrain_alpha).
     Returns (zp (C,), alpha (C, bits)).
     """
+    if alpha_mant is not None:
+        from .outliers import constrain_alpha
+        zp, alpha = fit_channel_params(k_cal, bits, method, rounds, bcq_init, bcq_offset,
+                                       weights)
+        return zp, constrain_alpha(k_cal, zp, alpha, alpha_mant, refit=method == "bcq",
+                                   weights=weights)
     k = k_cal.float()
     if method == "bcuq":
         zp, alpha = bcuq_params(k.amin(0), k.amax(0), bits)
         return zp, alpha
     if method == "bcq":
-        fit = bcq_fit(k.T.contiguous(), bits, rounds, init=bcq_init, offset=bcq_offset)
+        fit = bcq_fit(k.T.contiguous(), bits, rounds, init=bcq_init, offset=bcq_offset,
+                      weights=None if weights is None else weights.T.contiguous())
         return fit["zp"], fit["alpha"]
     if method == "bcq_range":
         fit = bcq_fit_range(k.T.contiguous(), bits, rounds)
@@ -136,7 +155,8 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
                             as_bit_score: str = "attention",
                             fit_cache: dict | None = None,
                             cache_key=None, bcq_init: str = "greedy",
-                            bcq_offset: str = "mid") -> ChannelBCQuant:
+                            bcq_offset: str = "mid", fit_w: torch.Tensor | None = None,
+                            fit_w_tag=None, alpha_mant: int | None = None) -> ChannelBCQuant:
     """Build one layer's Key quantizer from calibration keys k_cal (N, C).
 
     With as_bit_frac > 0, channels chosen by AS-Bit use as_bit_high bits
@@ -144,14 +164,23 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
     gain; "mse" ranks by Key MSE gain alone (the paper's ablation, Fig. 4a).
     fit_cache (with a cache_key naming the layer) reuses fits across configs:
     a K3 run with AS-Bit and a K4 run share the 4-bit fit.
+    fit_w (N, C): E7 fit weights (see fit_weights); fit_w_tag names them in
+    the cache key.
     """
+    if fit_w is not None and method != "bcq":
+        raise ValueError("fit weights apply to BCQ keys only")
+
     def fit(b):
         if fit_cache is None:
-            return fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset)
+            return fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset, fit_w,
+                                      alpha_mant)
         key = (cache_key, method, b, rounds if method != "bcuq" else None,
                (bcq_init, bcq_offset) if method == "bcq" else None)
+        if fit_w is not None:
+            key = key + (fit_w_tag,)
         if key not in fit_cache:
-            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset)
+            fit_cache[key] = fit_channel_params(k_cal, b, method, rounds, bcq_init, bcq_offset,
+                                                fit_w, alpha_mant)
         return fit_cache[key]
 
     zp, alpha = fit(bits)

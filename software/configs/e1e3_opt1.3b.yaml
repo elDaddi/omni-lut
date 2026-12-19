@@ -1,0 +1,21 @@
+# E1 + E3 together (extension study), OPT-1.3B, WikiText-2, same calibration and
+# defaults as the final rows. E1 plane tiers (sink 8 planes, recent window at 4,
+# rest at k_bits) and E3 V-row skipping in one attention pass: tokens are scored
+# plane by plane on their own tier's planes and dropped (out of softmax and P.V)
+# once certified tau below the best. Rows print e1_avg_kv_bits (stored, at 2048 /
+# chunk mean), e3_v_rows_skipped and e3_avg_k_planes (key planes actually read).
+# Reference: KV4 BCQ 14.73; KV3 BCQ 15.27; E1 alone s1x8-r64x4 14.98, s1x8-r256x4
+# 14.92, k4 r512x4-o3 14.83; E3 alone KV3 tau8 cap1% 15.27 (34% V skipped),
+# KV4 tau8 14.71 (54%). Static KV3 AS-Bit 50%: 15.04.
+# 4 rows, ~25-40 min each on the laptop GPU.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e1e3_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e3_mass_cap: 0.01}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]], e3_tau: 8}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[512, 4]], e1_old_planes: 3, e3_tau: 8}

@@ -37,6 +37,7 @@ hardware/            Track B
   scripts/             RTL tests, test-vector export, synthesis, simulator runs
   tests/
 results/             raw logs of the large-model runs, figures/, make_figures.py
+  extensions/          logs and result rows of the extension studies (this branch only)
 ```
 
 Every command runs from the repository root. Each track folder has a README with its
@@ -49,6 +50,8 @@ usage and full results; `software/omnilut/quant/`, `software/omnilut/lut/`,
 * `track-a`: the software track alone (`software/` and its results).
 * `track-b`: the hardware track alone (`hardware/` and its results, plus the
   `software/omnilut` package, whose golden model generates the RTL test vectors).
+* `extensions`: `main` plus the extension studies below. Every extension is an
+  option that is off by default, so the default path gives the same results as `main`.
 
 ## What Omni-LUT is
 
@@ -154,8 +157,29 @@ The choices that affect reported numbers:
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
 and route and no power from simulated switching activity.
 
-Possible extensions beyond the paper (not implemented): elastic bit-planes per token,
-head-parallel OS-V mapping for P·V in decode, bit-plane early exit in Q·Kᵀ, fixed-point
-LUT entries with an integer RAC, RoPE-aware channel permutation for LUT groups and
-AS-Bit, prompt-adapted key scales, rotation-based outlier removal combined with BC-UQ,
-and latent-space KV compression combined with BC-UQ.
+## Extensions (this branch)
+
+Studies beyond the paper, each behind an option that is off by default. Perplexity is
+WikiText-2, OPT-1.3B unless noted, BCQ keys with AS-Bit 25 % and BC-UQ values; the
+references are KV4 = 14.73 and KV3 = 15.27 (OPT-6.7B: 10.92 and 11.30). Result rows are in
+`results/extensions/`.
+
+| Extension | What it does | Where | Result | Verdict |
+|---|---|---|---|---|
+| E1 elastic key planes | per-token plane count: attention-sink and recent tokens get extra planes, old tokens fewer | `software/omnilut/elastic.py`; `e1*` options; `software/configs/e1_e7_opt1.3b.yaml` | sink + 64 recent at 3.16 bits: 14.98 (closes 55 % of the KV3→KV4 gap; 70 % on OPT-6.7B, 11.04). Beats every static policy at the same bits: AS-Bit 50 % 15.04, best 3 layers +1 bit 15.08, best 96 heads +1 bit 15.05 (OPT-6.7B: 0.19–0.27 better) | go |
+| E3 early exit in Q·Kᵀ | bound each score after each key plane; skip tokens that cannot matter | `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`; `e3_tau`, `e3_mass_cap` | as key-plane saving: only 3–8 % of tokens exit by plane 2 (no-go). As V-row skipping: 34–54 % of P·V rows skipped with no perplexity loss (KV4 14.71, KV3 15.27); no extra loss on top of E1 | go as V-row skipping |
+| E1 + E3 in the simulator | decode KV traffic and energy with E1 and E3 | `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml` | KV3 + E1 + E3 on OPT-6.7B: total energy 0.96× of KV4 at 2K context, 0.90× at 8K, 0.80× at 32K | supports E1/E3 |
+| E7 attention-weighted key fit | weight the BCQ fit by attention mass; clip value ranges; drop the key zero point | `k_fit_weight`, `k_fit_mix`, `v_clip`, `k_drop_zp`; `software/omnilut/quant/vclip.py` | weighted fit hurts (KV4 15.13 vs 14.73); best value clipping KV3 15.28; dropping the zero point is exact | no-go |
+| E9 outlier slots | keep the m worst K/V elements per token in FP16 | `software/omnilut/quant/outliers.py`; `e9_*` options | 1 slot KV3 15.12–15.17; 2 slots 15.03 at about 3.8 bits, worse than E1 | no-go |
+| E10 mantissa-limited scales | all scales that enter the LGU on an m-bit mantissa grid, so its scale multipliers become shift-adds | `k_scale_mant`, `v_scale_mant`, `w_scale_mant`; `lgu #(.ALPHA_MB(m))`, `fp_mul #(.BW(m))`; `hardware/scripts/*e10*` | K/V only, m = 3: free (within 0.02). With the W4 weights also on the grid (needed, the LGU is shared): +0.07. Hardware: scale multiplier −47 %, LGU −7.8 %, core −0.7 % area, ~−0.1 % energy; bit-exact RTL | no-go (cost > saving) |
+| E2 head-parallel OS-V | map several heads onto the PE rows for P·V in decode | `hardware/scripts/e2_head_parallel.py`; simulator `per_row_heads` | P·V utilization 3 % → 99 %; decode 1.04–1.15× faster at batch 1 (7B, 4K–32K), energy unchanged (decode is weight-bound at batch 1) | small gain at batch 1 |
+
+Static per-layer and per-head plane baselines for E1 (`s3_*` options,
+`software/configs/s3_*.yaml`) are included for comparison.
+
+Run checks: `python -m pytest` (all extension tests included), and for the E10 RTL
+`python hardware/scripts/run_e10_rtl_tests.py`.
+
+Further ideas not studied here: fixed-point LUT entries with an integer RAC, RoPE-aware
+channel permutation for LUT groups and AS-Bit, prompt-adapted key scales, rotation-based
+outlier removal combined with BC-UQ, and latent-space KV compression combined with BC-UQ.

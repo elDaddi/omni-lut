@@ -1,0 +1,23 @@
+# E7 part 3 go/no-go: clipped value range (one constant gamma in the TSE),
+# OPT-1.3B, WikiText-2, same calibration and defaults as the final rows.
+# "mse" = per-token best gamma from a grid: not hardware, the ceiling for any
+# offline per-head clip. If "mse" gains < ~0.03 at KV3, E7 part 3 is NO-GO.
+# Reference (no clip): KV4 BCQ 14.73, KV3 BCQ 15.27.
+# 8 rows, ~4-6 min each on the laptop GPU (calibration cache is reused).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e7p3_vclip_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  # KV3 first (where E1 + E3 run)
+  - {k_bits: 3, v_bits: 3, v_clip: mse}
+  - {k_bits: 3, v_bits: 3, v_clip: 0.95}
+  - {k_bits: 3, v_bits: 3, v_clip: 0.9}
+  - {k_bits: 3, v_bits: 3, v_clip: 0.85}
+  - {k_bits: 3, v_bits: 3, v_clip: 0.8}
+  - {k_bits: 3, v_bits: 3}
+  # KV4
+  - {k_bits: 4, v_bits: 4, v_clip: mse}
+  - {k_bits: 4, v_bits: 4, v_clip: 0.9}

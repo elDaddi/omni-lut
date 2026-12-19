@@ -28,8 +28,18 @@
 // (*) The paper says the LGU computes the zero-point dot product on the first
 // bit-plane but not with which hardware. Here it has its own 4 multipliers,
 // 3 adders and 16 fold adders, the same operation order as the golden model.
+//
+// ALPHA_MB (extension E10, off by default = 10 = full FP16 multipliers): the
+// scales alpha are on an ALPHA_MB-bit mantissa grid (key alphas and value
+// steps rounded by omnilut/quant/outliers.py round_mantissa), so the 4 scale
+// multipliers c_j = a_j * alpha_j only use the top ALPHA_MB fraction bits of
+// alpha: an 11 x (ALPHA_MB+1) shift-add instead of an 11 x 11 multiply
+// (fp_mul BW). Bit-identical to the full LGU for on-grid alphas. The zero
+// point multipliers stay full FP16 (E10 does not constrain zp).
 `default_nettype none
-module lgu (
+module lgu #(
+    parameter ALPHA_MB = 10
+) (
     input  wire         clk,
     input  wire         rst,
     input  wire         in_valid,
@@ -46,7 +56,7 @@ module lgu (
     genvar j;
     generate
         for (j = 0; j < 4; j = j + 1) begin : g_scale
-            fp_mul #(.EW(5), .MW(10)) u_c (.a(in_a[16*j +: 16]), .b(in_alpha[16*j +: 16]), .y(c_w[16*j +: 16]));
+            fp_mul #(.EW(5), .MW(10), .BW(ALPHA_MB)) u_c (.a(in_a[16*j +: 16]), .b(in_alpha[16*j +: 16]), .y(c_w[16*j +: 16]));
             fp_mul #(.EW(5), .MW(10)) u_t (.a(in_a[16*j +: 16]), .b(in_zp[16*j +: 16]),    .y(t_w[16*j +: 16]));
         end
     endgenerate

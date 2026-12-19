@@ -1,0 +1,10 @@
+# OPT-6.7B WikiText-2 PPL, E1 (elastic planes) + E3 (V-row skipping), Prajna batch 7, one L40S each, FP16, 2026-12-13/14
+# configs hpc7_e1e3_opt6.7b_<name>.yaml in ~/prajna/omni-lut-e1e3; BCQ keys AS-Bit 25%, BC-UQ values g128, seqlen 2048, 140 chunks.
+# columns: ppl | V rows skipped | K planes read / tier planes | E1 avg KV bits at 2048 (chunk mean)
+RESULT ppl 10.9200 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128                                  | -      | -           | 4.125
+RESULT ppl 11.3039 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128                                  | -      | -           | 3.125
+RESULT ppl 11.0348 | K3V3-...-e3t8-e1-s1x8-r64x4                                            | 33.27% | 3.663/4.066 | 3.159 (3.282)
+RESULT ppl 11.0354 | K3V3-...-e3t8c0.01-e1-s1x8-r64x4                                       | 24.18% | 3.768/4.066 | 3.159 (3.282)
+RESULT ppl 11.0204 | K3V3-...-e3t8-e1-s1x8-r256x4                                           | 33.72% | 3.834/4.239 | 3.252 (3.527)
+RESULT ppl 10.9536 | K4V4-...-e3t8-e1-s1x8-r512x4-o3                                        | 34.68% | 4.028/4.442 | 3.377 (3.738)
+# check7: 15 passed, CHECK7 OK

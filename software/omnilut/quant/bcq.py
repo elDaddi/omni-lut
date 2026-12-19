@@ -41,29 +41,42 @@ def fixed_offset(k: torch.Tensor, offset: str) -> torch.Tensor:
     raise ValueError(f"unknown fixed offset {offset!r}")
 
 
-def greedy_init(k: torch.Tensor, bits: int, zp: torch.Tensor | None = None):
+def greedy_init(k: torch.Tensor, bits: int, zp: torch.Tensor | None = None,
+                weights: torch.Tensor | None = None):
     """k: (R, N). Returns zp (R,), alpha (R, b), signs (R, N, b).
-    zp defaults to the row mean."""
-    zp = k.mean(dim=1) if zp is None else zp
+    zp defaults to the row mean. weights (R, N) >= 0 (E7) make every mean a
+    weighted mean (the weighted single-plane optimum)."""
+    def mean(x):
+        return x.mean(dim=1) if weights is None else (x * weights).sum(1) / weights.sum(1)
+    zp = mean(k) if zp is None else zp
     r = k - zp[:, None]
     alphas, signs = [], []
     for _ in range(bits):
         s = sign_pm1(r)
-        a = r.abs().mean(dim=1)
+        a = mean(r.abs())
         r = r - s * a[:, None]
         alphas.append(a)
         signs.append(s)
     return zp, torch.stack(alphas, -1), torch.stack(signs, -1)
 
 
-def least_squares(k: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
+def least_squares(k: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6,
+                  weights: torch.Tensor | None = None):
     """Solve [zp, alpha] = argmin || k - [1, B] [zp; alpha] ||^2 per row.
 
     k: (R, N), signs: (R, N, b). Returns zp (R,), alpha (R, b).
     A tiny ridge keeps rank-deficient rows (e.g. a bit-plane that is constant
-    over the calibration set) solvable.
+    over the calibration set) solvable. weights (R, N): weighted least squares.
     """
     R, N, b = signs.shape
+    if weights is not None:
+        A = torch.cat([torch.ones(R, N, 1, device=k.device), signs], -1).double()
+        w = weights.double()
+        G = A.transpose(1, 2) @ (A * w[..., None])
+        G = G + ridge * w.sum(1)[:, None, None] * torch.eye(b + 1, dtype=G.dtype, device=k.device)
+        rhs = A.transpose(1, 2) @ (w * k.double()).unsqueeze(-1)
+        sol = torch.linalg.solve(G, rhs).squeeze(-1).to(k.dtype)
+        return sol[:, 0], sol[:, 1:]
     # Normal equations for A = [1, B] without materialising A.
     ssum = signs.sum(1)                                           # (R, b)
     G = torch.empty(R, b + 1, b + 1, dtype=torch.float64, device=k.device)
@@ -79,13 +92,21 @@ def least_squares(k: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
     return sol[:, 0], sol[:, 1:]
 
 
-def least_squares_alpha(y: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6):
+def least_squares_alpha(y: torch.Tensor, signs: torch.Tensor, ridge: float = 1e-6,
+                        weights: torch.Tensor | None = None):
     """alpha = argmin || y - B alpha ||^2 per row, offset already removed
-    (y = k - zp). y: (R, N), signs: (R, N, b). Returns alpha (R, b)."""
+    (y = k - zp). y: (R, N), signs: (R, N, b). Returns alpha (R, b).
+    weights (R, N): minimise sum_n w_n (y_n - B_n alpha)^2 instead (E7)."""
     R, N, b = signs.shape
     S = signs.double()
-    G = S.transpose(1, 2) @ S + ridge * N * torch.eye(b, dtype=torch.float64, device=y.device)
-    rhs = S.transpose(1, 2) @ y.double().unsqueeze(-1)
+    if weights is None:
+        G = S.transpose(1, 2) @ S + ridge * N * torch.eye(b, dtype=torch.float64, device=y.device)
+        rhs = S.transpose(1, 2) @ y.double().unsqueeze(-1)
+        return torch.linalg.solve(G, rhs).squeeze(-1).to(y.dtype)
+    w = weights.double()
+    G = S.transpose(1, 2) @ (S * w[..., None])
+    G = G + ridge * w.sum(1)[:, None, None] * torch.eye(b, dtype=torch.float64, device=y.device)
+    rhs = S.transpose(1, 2) @ (w * y.double()).unsqueeze(-1)
     return torch.linalg.solve(G, rhs).squeeze(-1).to(y.dtype)
 
 
@@ -100,7 +121,8 @@ def uniform_init(k: torch.Tensor, bits: int):
 
 
 def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
-            init: str = "greedy", offset: str = "joint"):
+            init: str = "greedy", offset: str = "joint",
+            weights: torch.Tensor | None = None):
     """Algorithm 1 on calibration data k of shape (R, N) (rows = channels).
 
     init "greedy" is the paper's GREEDY_INIT. Alternating minimisation only
@@ -117,13 +139,20 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
     Returns dict(zp (R,), alpha (R, b) non-negative and sorted largest first,
     rounds_run, mse (R,) of the final optimal encoding).
     The normal equations are solved in float64.
+
+    weights (R, N), non-negative (E7, extension study): every alpha step
+    becomes a weighted least squares, and GREEDY_INIT uses weighted means. The
+    code step (nearest level per element) is unchanged, since a positive
+    per-element weight does not move the nearest level. mse stays unweighted.
     """
     k = k.float()
     if offset not in OFFSETS:
         raise ValueError(f"unknown offset {offset!r}")
+    if weights is not None:
+        weights = weights.float().to(k.device)
     if init == "best":
-        a = bcq_fit(k, bits, rounds, verbose, "greedy", offset)
-        b = bcq_fit(k, bits, rounds, verbose, "uniform", offset)
+        a = bcq_fit(k, bits, rounds, verbose, "greedy", offset, weights)
+        b = bcq_fit(k, bits, rounds, verbose, "uniform", offset, weights)
         pick_b = b["mse"] < a["mse"]
         return dict(zp=torch.where(pick_b, b["zp"], a["zp"]),
                     alpha=torch.where(pick_b[:, None], b["alpha"], a["alpha"]),
@@ -131,7 +160,7 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
                     mse=torch.minimum(a["mse"], b["mse"]))
     zp_fixed = None if offset == "joint" else fixed_offset(k, offset)
     if init == "greedy":
-        zp, alpha, signs = greedy_init(k, bits, zp_fixed)
+        zp, alpha, signs = greedy_init(k, bits, zp_fixed, weights)
     elif init == "uniform":
         zp, alpha, signs = uniform_init(k, bits)
         if zp_fixed is not None:
@@ -143,8 +172,8 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
 
     def ls(signs):
         if zp_fixed is None:
-            return least_squares(k, signs)
-        return zp_fixed, least_squares_alpha(k - zp_fixed[:, None], signs)
+            return least_squares(k, signs, weights=weights)
+        return zp_fixed, least_squares_alpha(k - zp_fixed[:, None], signs, weights=weights)
 
     ran = 0
     for ran in range(1, rounds + 1):

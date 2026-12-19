@@ -1,0 +1,21 @@
+# S3: static mixed-plane baseline for E1, OPT-1.3B, WikiText-2, same calibration
+# and defaults as the final rows. n of the 24 layers get one more plane for keys
+# and values (K3V3 -> K4V4 in those layers); the rest stay KV3. Layers ranked by
+# calibration score-error reduction (AS-Bit's rule per layer); "first" = layers
+# 0..n-1 as a sanity check. Average K/V bits (KV3 with AS25 = 3.125):
+#   n=1 -> 3.167, n=3 -> 3.25, n=6 -> 3.375. Static, so the same at every context.
+# E1 to beat (BCQ): sink+64 recent 14.98 (3.16 bits at 2048, 3.28 chunk mean);
+#   sink+256 recent 14.92 (3.25 / 3.53); KV4 base r512 old3 14.83 (3.38 / 3.74).
+#   KV3 AS50 (3.25) 15.04. KV3 15.27, KV4 14.73.
+# 4 rows, ~4-6 min each on the laptop GPU (calibration cache reused).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/s3_static_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, s3_hi_layers: 3}
+  - {k_bits: 3, v_bits: 3, s3_hi_layers: 1}
+  - {k_bits: 3, v_bits: 3, s3_hi_layers: 6}
+  - {k_bits: 3, v_bits: 3, s3_hi_layers: 3, s3_rank: first}

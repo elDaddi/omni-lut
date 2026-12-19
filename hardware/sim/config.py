@@ -75,6 +75,18 @@ class QuantConfig:
     as_bit_layout: str = "packed"   # ASSUMPTION: high-bit channels permuted next to each other offline,
                                     # so they fill whole 4-channel groups ("scattered": spread evenly, worst case)
     kv_fp16: bool = False           # KV cache kept in FP16 (FPE / FIGLUT: W4A16KV16). Set automatically by `design`.
+    # --- Extension studies (decode attention only; off by default) ---------------
+    # E1 elastic bit-planes: planes per cached token by age (same fields as the
+    # Track A configs). Planes are counted against k_bits; a tier with p planes
+    # stores and reads (p - k_bits) more (or fewer) planes for keys and values.
+    e1_sink_tokens: int = 0
+    e1_sink_planes: int = 8
+    e1_recent: list = None          # [[window, planes], ...]
+    e1_old_planes: int = None       # default k_bits
+    # E3 V-row skipping, measured shares from the perplexity hook
+    # (software/scripts/ppl.py fields e3_v_rows_skipped and e3_avg_k_planes / full planes).
+    e3_v_skip: float = 0.0          # fraction of V rows never read in decode attention
+    e3_k_read_frac: float = 1.0     # fraction of key bit-planes read (tokens exit after plane j)
 
     def __post_init__(self):
         if self.k_bits_high is None:

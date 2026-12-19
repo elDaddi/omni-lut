@@ -9,6 +9,7 @@
 `default_nettype none
 module tb_core;
     parameter ROWS = 32, COLS = 4, NRAC = 32;
+    parameter ALPHA_MB = 10;      // E10 (10 = off)
     localparam CN = COLS * NRAC;
     localparam MAXW = 1 << 20;
 
@@ -18,7 +19,7 @@ module tb_core;
     wire busy, done;
     reg  [15:0] rd_addr = 0;
     wire [32*CN-1:0] rd_data;
-    lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC)) dut (
+    lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ALPHA_MB(ALPHA_MB)) dut (
         .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
         .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .busy(busy), .done(done),
         .rd_addr(rd_addr), .rd_data(rd_data),

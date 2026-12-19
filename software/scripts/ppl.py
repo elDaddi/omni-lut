@@ -77,6 +77,27 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                            avg_k_bits=avg_k_bits,
                            calib=dict(stats.config, n_key_tokens=next(iter(stats.keys.values())).shape[0])
                            if cfg.needs_calibration else None)
+                if cfg.k_fit_weight != "none":
+                    row.update(k_fit_weight=cfg.k_fit_weight, k_fit_mix=cfg.k_fit_mix)
+                if cfg.k_drop_zp:
+                    row.update(k_drop_zp=True)
+                if cfg.e3_tau is not None:
+                    row.update(e3_tau=cfg.e3_tau, e3_mass_cap=cfg.e3_mass_cap,
+                               **h.e3)
+                if cfg.e1:
+                    from omnilut.elastic import avg_planes
+                    pl = avg_planes(cfg, seqlen)
+                    d_at, d_mean = pl["at_L"] - cfg.k_bits, pl["chunk_mean"] - cfg.k_bits
+                    row.update(e1=dict(sink_tokens=cfg.e1_sink_tokens,
+                                       sink_planes=cfg.e1_sink_planes, recent=cfg.e1_recent,
+                                       old_planes=cfg.e1_old_planes),
+                               # average stored planes per token at context = seqlen;
+                               # K adds AS-Bit's extra planes on top
+                               e1_avg_k_bits=round(avg_k_bits + d_at, 4),
+                               e1_avg_v_bits=round(cfg.v_bits + d_at, 4),
+                               e1_avg_kv_bits=round((avg_k_bits + cfg.v_bits) / 2 + d_at, 4),
+                               e1_avg_kv_bits_chunk_mean=round(
+                                   (avg_k_bits + cfg.v_bits) / 2 + d_mean, 4))
             print(json.dumps(row), flush=True)
             rows.append(row)
             if out:

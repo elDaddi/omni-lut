@@ -1,0 +1,211 @@
+{
+ "period_ps": 2000,
+ "activity": 0.1,
+ "blocks": {
+  "fp16_mul": {
+   "desc": "FP16 multiplier, full 11x11 significands",
+   "top": "fp_mul",
+   "params": {
+    "EW": 5,
+    "MW": 10
+   },
+   "area_um2": 102.24954,
+   "cells": 1176,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 3.0016e-05,
+    "switching": 4.8344e-05,
+    "leakage": 8.8747e-08,
+    "total": 7.8449e-05
+   },
+   "crit_ps": 1896.7
+  },
+  "lgu": {
+   "desc": "LGU, full FP16 scale multipliers (baseline)",
+   "top": "lgu",
+   "params": {},
+   "area_um2": 2684.77578,
+   "cells": 31126,
+   "wns_ps": -2627.84,
+   "power_w_estimate": {
+    "internal": 0.0012482,
+    "switching": 0.001487,
+    "leakage": 2.3493e-06,
+    "total": 0.0027376
+   },
+   "crit_ps": 4597.8
+  },
+  "fp16_mul_m3": {
+   "desc": "FP16 x (FP16 with 3 mantissa bits): 11x4 shift-add",
+   "top": "fp_mul",
+   "params": {
+    "EW": 5,
+    "MW": 10,
+    "BW": 3
+   },
+   "area_um2": 53.97516,
+   "cells": 634,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 1.599e-05,
+    "switching": 2.6262e-05,
+    "leakage": 4.546e-08,
+    "total": 4.2297e-05
+   },
+   "crit_ps": 1598.3
+  },
+  "lgu_e10_m3": {
+   "desc": "LGU, E10 scale multipliers with 3 mantissa bits",
+   "top": "lgu",
+   "params": {
+    "ALPHA_MB": 3
+   },
+   "area_um2": 2474.8092,
+   "cells": 28748,
+   "wns_ps": -2601.6,
+   "power_w_estimate": {
+    "internal": 0.0012159,
+    "switching": 0.0014471,
+    "leakage": 2.1473e-06,
+    "total": 0.0026651
+   },
+   "crit_ps": 4571.6
+  },
+  "fp16_mul_m2": {
+   "desc": "FP16 x (FP16 with 2 mantissa bits): 11x3 shift-add",
+   "top": "fp_mul",
+   "params": {
+    "EW": 5,
+    "MW": 10,
+    "BW": 2
+   },
+   "area_um2": 47.8953,
+   "cells": 559,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 1.4296e-05,
+    "switching": 2.259e-05,
+    "leakage": 4.1199e-08,
+    "total": 3.6928e-05
+   },
+   "crit_ps": 1607.2
+  },
+  "lgu_e10_m2": {
+   "desc": "LGU, E10 scale multipliers with 2 mantissa bits",
+   "top": "lgu",
+   "params": {
+    "ALPHA_MB": 2
+   },
+   "area_um2": 2450.83968,
+   "cells": 28408,
+   "wns_ps": -2601.6,
+   "power_w_estimate": {
+    "internal": 0.0012094,
+    "switching": 0.001433,
+    "leakage": 2.1314e-06,
+    "total": 0.0026446
+   },
+   "crit_ps": 4571.6
+  },
+  "fp16_mul_m1": {
+   "desc": "FP16 x (FP16 with 1 mantissa bits): 11x2 shift-add",
+   "top": "fp_mul",
+   "params": {
+    "EW": 5,
+    "MW": 10,
+    "BW": 1
+   },
+   "area_um2": 42.01956,
+   "cells": 495,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 1.1871e-05,
+    "switching": 1.9608e-05,
+    "leakage": 3.5368e-08,
+    "total": 3.1514e-05
+   },
+   "crit_ps": 1551.0
+  },
+  "lgu_e10_m1": {
+   "desc": "LGU, E10 scale multipliers with 1 mantissa bits",
+   "top": "lgu",
+   "params": {
+    "ALPHA_MB": 1
+   },
+   "area_um2": 2428.7364,
+   "cells": 28180,
+   "wns_ps": -2601.6,
+   "power_w_estimate": {
+    "internal": 0.0011987,
+    "switching": 0.0014131,
+    "leakage": 2.1142e-06,
+    "total": 0.0026139
+   },
+   "crit_ps": 4571.6
+  }
+ },
+ "e10": [
+  {
+   "mant": 3,
+   "mul_area_um2": 53.97516,
+   "mul_area_rel": -0.47212319977185224,
+   "mul_power_mw": 0.042297,
+   "mul_power_rel": -0.46083442746242775,
+   "mul_crit_ps": 1598.3,
+   "lgu_area_um2": 2474.8092,
+   "lgu_d_area_um2": -209.9665799999998,
+   "lgu_area_rel": -0.07820637446304726,
+   "lgu_power_mw": 2.6651000000000002,
+   "lgu_d_power_mw": -0.07249999999999979,
+   "lgu_power_rel": -0.02648305084745755,
+   "lgu_wns_ps": -2601.6,
+   "core_d_area_mm2": -0.006718930559999993,
+   "core_area_rel": -0.00712678124295857,
+   "core_d_power_mw": -2.319999999999993,
+   "core_power_rel": -0.0023950666582151026
+  },
+  {
+   "mant": 2,
+   "mul_area_um2": 47.8953,
+   "mul_area_rel": -0.5315842007699986,
+   "mul_power_mw": 0.036928,
+   "mul_power_rel": -0.5292737957144131,
+   "mul_crit_ps": 1607.2,
+   "lgu_area_um2": 2450.83968,
+   "lgu_d_area_um2": -233.9360999999999,
+   "lgu_area_rel": -0.0871343155516696,
+   "lgu_power_mw": 2.6446,
+   "lgu_d_power_mw": -0.09299999999999997,
+   "lgu_power_rel": -0.03397136177673874,
+   "lgu_wns_ps": -2601.6,
+   "core_d_area_mm2": -0.0074859551999999965,
+   "core_area_rel": -0.007940365602615813,
+   "core_d_power_mw": -2.975999999999999,
+   "core_power_rel": -0.003072292402951795
+  },
+  {
+   "mant": 1,
+   "mul_area_um2": 42.01956,
+   "mul_area_rel": -0.5890489091686868,
+   "mul_power_mw": 0.03151399999999999,
+   "mul_power_rel": -0.5982867850450612,
+   "mul_crit_ps": 1551.0,
+   "lgu_area_um2": 2428.7364,
+   "lgu_d_area_um2": -256.03938000000016,
+   "lgu_area_rel": -0.0953671371394747,
+   "lgu_power_mw": 2.6139,
+   "lgu_d_power_mw": -0.12369999999999992,
+   "lgu_power_rel": -0.04518556399766216,
+   "lgu_wns_ps": -2601.6,
+   "core_d_area_mm2": -0.008193260160000005,
+   "core_area_rel": -0.008690605194611184,
+   "core_d_power_mw": -3.9583999999999975,
+   "core_power_rel": -0.004086479249947709
+  }
+ ],
+ "core_ref": {
+  "area_mm2": 0.9427721058,
+  "power_mw_estimate": 968.6578,
+  "lgu_area_um2_in_results_json": 2655.65952
+ }
+}

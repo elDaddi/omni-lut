@@ -1,0 +1,7 @@
+# OPT-6.7B WikiText-2 PPL, S3 static per-layer baseline (n of 32 layers at K4V4, rest KV3), Prajna batch 8, L40S, FP16, 2026-12-14
+# configs hpc8_s3_opt6.7b_n{1,4,8}.yaml in ~/prajna/omni-lut-s3; BCQ keys AS-Bit 25%, BC-UQ values g128, seqlen 2048, 140 chunks.
+# columns: ppl | config | layers at +1 plane | avg K/V bits (static, same at every context)
+RESULT ppl 11.3037 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-s3score1 | [31]                            | 3.1562
+RESULT ppl 11.2663 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-s3score4 | [13, 29, 30, 31]                | 3.2500
+RESULT ppl 11.1961 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-s3score8 | [11, 13, 14, 15, 16, 29, 30, 31] | 3.3750
+# compare (batch 7, E1 + E3): r64 11.0348 @3.159 (3.282); r256 11.0204 @3.252 (3.527); k4 r512 o3 10.9536 @3.377 (3.738); KV3 11.3039, KV4 10.9200

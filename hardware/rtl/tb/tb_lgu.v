@@ -6,6 +6,7 @@
 `default_nettype none
 module tb_lgu;
     localparam MAXW = 1 << 16;
+    parameter ALPHA_MB = 10;      // E10 (10 = off)
 
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -14,7 +15,7 @@ module tb_lgu;
     reg  [63:0] in_a = 0, in_alpha = 0, in_zp = 0;
     wire        out_valid, out_first;
     wire [255:0] out_lut;
-    lgu dut (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+    lgu #(.ALPHA_MB(ALPHA_MB)) dut (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
              .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
              .out_valid(out_valid), .out_first(out_first), .out_lut(out_lut));
 

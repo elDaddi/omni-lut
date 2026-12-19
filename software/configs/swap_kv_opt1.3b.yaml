@@ -1,0 +1,33 @@
+# Swapped K/V split vs Omni-LUT's split, with Hadamard rotation (study, not in
+# the paper). OPT-1.3B, WikiText-2, KV4 and KV3.
+#   paper split  : per-channel calibrated BC-UQ keys, per-token BC-UQ values (g64)
+#   swapped split: per-token keys (one scale per token and head) and per-channel
+#                  values over 128-token blocks, last T mod 128 tokens FP16;
+#                  both scales are constant along their reduction, so they can
+#                  be applied after the lookup.
+#   rrotK / rrotV: random-sign Hadamard per head before quantizing (QuaRot-style).
+# Existing rows for reference (same calibration, AS-Bit 25%): KV4 BCQ 14.73,
+# BCUQ 14.76; KV3 BCQ 15.27, BCUQ 15.25. Paper: KV4 BCQ 14.74, BCUQ 14.81;
+# KV3 BCQ 15.22, BCUQ 15.45; FP16 14.62.
+# Only the first row of each bit width needs calibration; the rest are online.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/swap_kv_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni}
+kv_configs:
+  # KV4
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq, v_quant: bcuq, v_group_size: 64}                 # paper split, no AS-Bit (equal bits)
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128}      # swapped
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128, k_rotate: rand_hadamard}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128, k_rotate: rand_hadamard, v_rotate: rand_hadamard}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 32, k_rotate: rand_hadamard}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq_tok, v_quant: bcuq, v_group_size: 64, k_rotate: rand_hadamard}   # rotated per-token K, paper V
+  # KV3
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, v_quant: bcuq, v_group_size: 64}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128, k_rotate: rand_hadamard}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 128, k_rotate: rand_hadamard, v_rotate: rand_hadamard}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq_tok, v_quant: bcuq_chan, v_group_size: 32, k_rotate: rand_hadamard}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq_tok, v_quant: bcuq, v_group_size: 64, k_rotate: rand_hadamard}

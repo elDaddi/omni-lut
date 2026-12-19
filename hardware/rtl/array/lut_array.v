@@ -30,7 +30,8 @@ module lut_array #(
     parameter COLS  = 4,
     parameter NRAC  = 32,
     parameter ACC_DEPTH = 256,
-    parameter AW    = 16
+    parameter AW    = 16,
+    parameter ALPHA_MB = 10       // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
 ) (
     input  wire                      clk,
     input  wire                      rst,
@@ -71,7 +72,7 @@ module lut_array #(
     genvar r, c;
     generate
         for (r = 0; r < ROWS; r = r + 1) begin : g_lgu
-            lgu u_lgu (.clk(clk), .rst(rst),
+            lgu #(.ALPHA_MB(ALPHA_MB)) u_lgu (.clk(clk), .rst(rst),
                        .in_valid(lgu_valid[r]), .in_first(lgu_first[r]),
                        .in_a(lgu_a[64*r +: 64]), .in_alpha(lgu_alpha[64*r +: 64]),
                        .in_zp(lgu_zp[64*r +: 64]),

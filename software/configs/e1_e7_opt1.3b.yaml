@@ -1,0 +1,52 @@
+# Go/no-go checks for the core extensions (extensions doc v6, Sec. 9), OPT-1.3B,
+# WikiText-2, 2048-token chunks. Not in the paper; every option is off by default.
+# Same calibration and settings as the final rows (keep_first 1, BCQ offset mid,
+# AS-Bit 25%, values per token g64). Reference rows (no need to rerun):
+#   FP16 14.62 | KV4 BCQ 14.73, BCUQ 14.76 | KV3 BCQ 15.27, BCUQ 15.25
+#
+# E1 elastic bit-planes: per (query, key) plane count. sink = first token at 8
+#   planes, recent = tokens younger than W at p planes, the rest at k_bits.
+#   Go if E1 at ~3.1-3.3 average bits matches KV4 (14.73). Average K/V bits
+#   (K includes AS-Bit's +0.25, so plain KV3 = 3.125 and KV4 = 4.125):
+#     e1_avg_kv_bits            cache at 2048 context (what decode stores)
+#     e1_avg_kv_bits_chunk_mean averaged over the chunk's query positions
+#                               (what the perplexity actually reads: short
+#                               contexts are mostly "recent", so this is higher)
+#   Base-3 rows, at 2048 / chunk mean: sink only 3.13/3.15, +W32x4 3.14/3.22,
+#   +W64x4 3.16/3.28, +W128x4 3.19/3.38, +W256x4 3.25/3.53, +W512x4 3.38/3.74,
+#   +W256x5 3.38/3.91. Row "k4 old3" reaches the W512x4 budget by ageing a
+#   native 4-bit code down to 3 planes (the other nesting direction).
+# E7 part 4: key zero-point dropped from QK^T; must give 14.73 again (exact).
+# E7 part 1: BCQ key alphas fitted with attention weights (diagonal level-2
+#   objective); the first such row runs one extra calibration pass (cache *_aw).
+# 17 rows. Time on the laptop GPU: ~4-6 min per row, E1 rows somewhat more.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e1_e7_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  # E7 part 4 (exactness check) and the E1 emulation check (no tiers = plain KV3)
+  - {k_bits: 4, v_bits: 4, k_drop_zp: true}
+  - {k_bits: 3, v_bits: 3, e1: true}
+  # E1, base 3 bits, BCQ keys
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[32, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[128, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[512, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 5]]}
+  # E1, native 4-bit code, tokens older than 512 truncated to 3 planes
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[512, 4]], e1_old_planes: 3}
+  # E1 with BC-UQ keys
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]]}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  # E7 part 1: attention-weighted BCQ key fit (mix 1 = fully weighted, 0.5 = half)
+  - {k_bits: 4, v_bits: 4, k_fit_weight: attn}
+  - {k_bits: 4, v_bits: 4, k_fit_weight: attn, k_fit_mix: 0.5}
+  - {k_bits: 3, v_bits: 3, k_fit_weight: attn}
+  - {k_bits: 3, v_bits: 3, k_fit_weight: attn, k_fit_mix: 0.5}
+  # E1 + E7 together
+  - {k_bits: 3, v_bits: 3, k_fit_weight: attn, k_fit_mix: 0.5, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]]}

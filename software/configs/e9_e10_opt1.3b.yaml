@@ -1,0 +1,28 @@
+# E9 (dense-and-sparse KV: outlier slots per token, exact correction on the
+# LGU/RAC) and E10 (multiplier-light LGU: scales with an n-bit mantissa).
+# OPT-1.3B, WikiText-2, same calibration and defaults as the final rows.
+# Baselines (no extension): KV4 BCQ 14.73 / BC-UQ 14.76, KV3 BCQ 15.27 / BC-UQ 15.25.
+# E9 go: one slot brings KV3 BC-UQ from 15.25 to <= 15.04.
+# E9 storage per slot and 64-channel head: FP16 residual + 6-bit index = 0.34 bit/elem.
+# Keys: slots per token and head (e9_k_group 64); values: per v_group_size (64).
+# 9 rows, ~4-6 min each on the laptop GPU (longer while another run shares it).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e9_e10_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  # E9, KV3 BC-UQ keys: V only, K+V, K+V with 2 slots
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, e9_v_slots: 1}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, e9_v_slots: 1, e9_k_slots: 1}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, e9_v_slots: 2, e9_k_slots: 2}
+  # E9, KV3 BCQ keys and KV4 BC-UQ keys, K+V 1 slot
+  - {k_bits: 3, v_bits: 3, e9_v_slots: 1, e9_k_slots: 1}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq, e9_v_slots: 1, e9_k_slots: 1}
+  # E10, 3-bit mantissa on key alphas and value steps
+  - {k_bits: 3, v_bits: 3, k_scale_mant: 3, v_scale_mant: 3}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq, k_scale_mant: 3, v_scale_mant: 3}
+  - {k_bits: 4, v_bits: 4, k_scale_mant: 3, v_scale_mant: 3}
+  # E10 at the cheap end: 1-bit mantissa, KV3 BCQ
+  - {k_bits: 3, v_bits: 3, k_scale_mant: 1, v_scale_mant: 1}

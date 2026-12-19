@@ -61,6 +61,7 @@ class WeightQuantConfig:
     w_bcq_rounds: int = 20
     w_bcq_init: str = "greedy"        # "greedy" (Algorithm 1) | "uniform" (start from BC-UQ) | "best"
     w_scale_dir: str = "out"          # "out" (per output row, groups of inputs) | "in" (per input row, LGU-compatible)
+    w_scale_mant: int | None = None   # E10 (extension): BCQ alphas on an n-bit mantissa grid (None = off)
 
     @property
     def enabled(self) -> bool:
@@ -77,6 +78,8 @@ class WeightQuantConfig:
             s += f"-init{self.w_bcq_init}"
         if self.w_quant == "bcq" and self.w_bcq_rounds != 20:
             s += f"-r{self.w_bcq_rounds}"
+        if self.w_scale_mant is not None:
+            s += f"-wm{self.w_scale_mant}"
         return s
 
 
@@ -106,9 +109,12 @@ def _rows(w: torch.Tensor, group_size: int | None) -> torch.Tensor:
 
 
 def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
-                      chunk_elems: int = 1 << 22, init: str = "greedy") -> tuple[torch.Tensor, torch.Tensor]:
+                      chunk_elems: int = 1 << 22, init: str = "greedy",
+                      mant: int | None = None) -> tuple[torch.Tensor, torch.Tensor]:
     """BCQ (Algorithm 1, with offset) on every row of x (R, N), in chunks.
 
+    mant (E10, extension): alphas on an n-bit mantissa grid, refit as for
+    the keys (outliers.constrain_alpha: encode -> LS -> round, keep best).
     Returns (dequantized rows, per-row MSE)."""
     out = torch.empty_like(x)
     mse = torch.empty(x.shape[0], device=x.device)
@@ -116,9 +122,14 @@ def bcq_quantize_rows(x: torch.Tensor, bits: int, rounds: int = 20,
     for s in range(0, x.shape[0], step):
         xs = x[s:s + step]
         fit = bcq_fit(xs, bits, rounds=rounds, init=init)
-        signs = optimal_encode(xs, fit["zp"], fit["alpha"])
-        out[s:s + step] = decode(signs, fit["zp"][:, None], fit["alpha"][:, None, :])
-        mse[s:s + step] = fit["mse"]
+        alpha = fit["alpha"]
+        if mant is not None:
+            from .outliers import constrain_alpha
+            alpha = constrain_alpha(xs.T, fit["zp"], alpha, mant, refit=True)
+        signs = optimal_encode(xs, fit["zp"], alpha)
+        y = decode(signs, fit["zp"][:, None], alpha[:, None, :])
+        out[s:s + step] = y
+        mse[s:s + step] = fit["mse"] if mant is None else (xs - y).pow(2).mean(1)
     return out, mse
 
 
@@ -138,9 +149,12 @@ def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
         raise ValueError(f"unknown w_scale_dir {cfg.w_scale_dir!r}")
     x = _rows(w.float(), cfg.w_group_size)
     if cfg.w_quant == "rtn":
+        if cfg.w_scale_mant is not None:
+            raise ValueError("w_scale_mant (E10) needs w_quant bcq")
         q = fake_quant_asym(x, cfg.w_bits, dim=-1)
     elif cfg.w_quant == "bcq":
-        q, _ = bcq_quantize_rows(x, cfg.w_bits, cfg.w_bcq_rounds, init=cfg.w_bcq_init)
+        q, _ = bcq_quantize_rows(x, cfg.w_bits, cfg.w_bcq_rounds, init=cfg.w_bcq_init,
+                                 mant=cfg.w_scale_mant)
     else:
         raise ValueError(f"unknown w_quant {cfg.w_quant!r}")
     return q.reshape(w.shape).to(w.dtype)

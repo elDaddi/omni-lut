@@ -72,10 +72,92 @@ def calib_for(cfg: KVQuantConfig, cache: dict, model, tok, model_name, calib_cfg
     once per key_rope and memoised in `cache`, plus that variant's fit cache."""
     from dataclasses import replace
     rope = cfg.key_rope
-    if rope not in cache:
-        c = replace(calib_cfg, key_rope=rope)
-        cache[rope] = (get_calib_stats(model, tok, model_name, c, device, calib_cache, wcfg), {})
-    return cache[rope]
+    # E7: attention-weighted fits need the weights in the calibration pass
+    # (own cache file, suffix _aw; its keys are the same rows as without).
+    aw = calib_cfg.attn_weights or cfg.k_fit_weight == "attn"
+    key = (rope, aw)
+    if key not in cache:
+        c = replace(calib_cfg, key_rope=rope, attn_weights=aw)
+        cache[key] = (get_calib_stats(model, tok, model_name, c, device, calib_cache, wcfg), {})
+    return cache[key]
+
+
+def _s3_assign(cfg: KVQuantConfig, stats, kqs, fit_cache):
+    """S3: give cfg.s3_hi_layers layers one more key and value plane.
+
+    Ranking "score": per layer, the calibration score-error reduction from
+    k_bits to k_bits+1 keys, sum_c E[q_c^2] (MSE_c(b) - MSE_c(b+1)), the
+    AS-Bit criterion summed over a layer. Values follow the same layers."""
+    from dataclasses import replace
+    hi_cfg = replace(cfg, k_bits=cfg.k_bits + 1, v_bits=cfg.v_bits + 1,
+                     as_bit_high=cfg.as_bit_high + 1 if cfg.as_bit_high else None,
+                     s3_hi_layers=0, s3_names=None)
+    kqs_hi = build_key_quantizers(stats, hi_cfg, fit_cache=fit_cache)
+    names = list(kqs)
+    if cfg.s3_unit == "head":
+        return _s3_assign_heads(cfg, stats, kqs, kqs_hi, names)
+    if cfg.s3_rank == "first":
+        chosen = names[:cfg.s3_hi_layers]
+        gains = {}
+    else:
+        gains = {}
+        for n in names:
+            k = stats.keys[n].float()
+            e_lo = (kqs[n](k).float() - k).pow(2).mean(0)
+            e_hi = (kqs_hi[n](k).float() - k).pow(2).mean(0)
+            qe = stats.q_energy[n].float()
+            gains[n] = float((qe * (e_lo - e_hi)).sum())
+        chosen = sorted(names, key=lambda n: -gains[n])[:cfg.s3_hi_layers]
+    cfg.s3_names = chosen
+    out = {n: (kqs_hi[n] if n in chosen else q) for n, q in kqs.items()}
+    idx = [names.index(n) for n in chosen]
+    avg_k = sum(q.avg_bits() for q in out.values()) / len(out)
+    avg_v = cfg.v_bits + len(chosen) / len(names)
+    print(f"  S3: +1 plane on layers {sorted(idx)} ({cfg.s3_rank}); "
+          f"avg K {avg_k:.4f}, V {avg_v:.4f}, K/V {(avg_k + avg_v) / 2:.4f} bits", flush=True)
+    return out
+
+
+def _s3_assign_heads(cfg, stats, kqs, kqs_hi, names):
+    """S3 per head: the s3_hi_layers heads (over all layers) with the largest
+    score-error gain get one more key and value plane."""
+    from omnilut.quant.key_channel import ChannelBCQuant, _pad
+    hd = cfg.head_dim or 64
+    gains = []
+    for n in names:
+        k = stats.keys[n].float()
+        e_lo = (kqs[n](k).float() - k).pow(2).mean(0)
+        e_hi = (kqs_hi[n](k).float() - k).pow(2).mean(0)
+        g = stats.q_energy[n].float() * (e_lo - e_hi)
+        for h in range(g.numel() // hd):
+            gains.append((float(g[h * hd:(h + 1) * hd].sum()), n, h))
+    gains.sort(key=lambda t: -t[0])
+    chosen = {}
+    for _, n, h in (gains if cfg.s3_rank == "score"
+                    else [(0, n, h) for n in names for h in range(stats.keys[n].shape[1] // hd)]
+                    )[:cfg.s3_hi_layers]:
+        chosen.setdefault(n, []).append(h)
+    cfg.s3_names = chosen
+    out = {}
+    for n, q in kqs.items():
+        if n not in chosen:
+            out[n] = q
+            continue
+        hi = kqs_hi[n]
+        m = torch.zeros(q.channels, dtype=torch.bool)
+        for h in chosen[n]:
+            m[h * hd:(h + 1) * hd] = True
+        b = max(q.alpha.shape[1], hi.alpha.shape[1])
+        out[n] = ChannelBCQuant(torch.where(m, hi.zp, q.zp),
+                                torch.where(m[:, None], _pad(hi.alpha, b), _pad(q.alpha, b)),
+                                torch.where(m, hi.bits, q.bits), q.encoder, q.method)
+    nh = sum(stats.keys[n].shape[1] // hd for n in names)
+    avg_k = sum(q.avg_bits() for q in out.values()) / len(out)
+    avg_v = cfg.v_bits + cfg.s3_hi_layers / nh
+    per_layer = {names.index(n): len(h) for n, h in chosen.items()}
+    print(f"  S3 heads: +1 plane on {cfg.s3_hi_layers} of {nh} heads, per layer {dict(sorted(per_layer.items()))}; "
+          f"avg K {avg_k:.4f}, V {avg_v:.4f}, K/V {(avg_k + avg_v) / 2:.4f} bits", flush=True)
+    return out
 
 
 def key_quantizers_for(cfg: KVQuantConfig, stats, fit_cache, device,
@@ -84,8 +166,16 @@ def key_quantizers_for(cfg: KVQuantConfig, stats, fit_cache, device,
     if not cfg.needs_calibration:
         return None, None
     kqs = build_key_quantizers(stats, cfg, fit_cache=fit_cache)
+    if cfg.s3_hi_layers:
+        kqs = _s3_assign(cfg, stats, kqs, fit_cache)
     avg = round(sum(q.avg_bits() for q in kqs.values()) / len(kqs), 4)
     kqs = {n: q.to(device) for n, q in kqs.items()}
+    if cfg.e1:
+        # E1: extension planes below the native fit, from the calibration keys.
+        from omnilut.elastic import key_extension, tier_offsets
+        extra = max(0, max(tier_offsets(cfg).values()))
+        for n, q in kqs.items():
+            q.ext = key_extension(q, stats.keys[n], extra).to(device)
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
         save_key_quantizers(kqs, os.path.join(save_dir, f"{slug(model_name)}_{tag}{cfg.label()}.pt"),

@@ -36,6 +36,7 @@ class OpResult:
     latency_cycles: float
     utilization: float
     energy_pj: dict
+    dataflow: str = ""        # dataflow the op ran with (omni design; "auto" resolved)
 
     @property
     def bound(self):
@@ -74,14 +75,24 @@ class PhaseTotal:
 DESIGNS = ("omni", "figlut", "fpe")
 
 
-def op_cost(op, cfg, phase):
+def omni_dataflow(op, hw, phase):
+    """Dataflow the Omni-LUT array uses for op: the per-kind M5 override if set,
+    else the phase default (WS prefill / OS-V decode, Sec. IV-D)."""
+    key = f"{phase}_{op.kind.lower()}_dataflow"
+    df = getattr(hw, key, None)
+    if df is None:
+        df = hw.prefill_dataflow if phase == "prefill" else hw.decode_dataflow
+    return df
+
+
+def op_cost(op, cfg, phase, dataflow=None):
     """Which engine runs this op, by design (Sec. V-D):
       omni   : every GEMM on the LUT array (WS prefill / OS-V decode)
       figlut : AW-GEMM on the LUT array with post-lookup scaling, AA-GEMM on the FP backend
       fpe    : every GEMM on the 64x64 FP16 array"""
     hw = cfg.hardware
     if cfg.design == "omni":
-        df = hw.prefill_dataflow if phase == "prefill" else hw.decode_dataflow
+        df = dataflow or omni_dataflow(op, hw, phase)
         return array.run_op(op, hw, df)
     df = hw.baseline_prefill_dataflow if phase == "prefill" else hw.baseline_decode_dataflow
     if cfg.design == "figlut" and op.kind == "AW":
@@ -91,18 +102,52 @@ def op_cost(op, cfg, phase):
     raise ValueError(f"design must be one of {DESIGNS}, got {cfg.design}")
 
 
+AUTO_CANDIDATES = ("ws", "os", "osv")
+
+
+def weight_refetch_bytes(op, hw, dataflow):
+    """M5: extra DRAM weight reads when an AW op's weights do not fit on chip
+    and the dataflow cannot reuse them across all M tokens in one pass (see
+    HardwareConfig.weight_buffer_kb). 0 for the batch-1 model (buffer None)."""
+    if hw.weight_buffer_kb is None or op.kind != "AW" or dataflow is None or op.M <= 1:
+        return 0.0
+    if op.w_bytes <= hw.weight_buffer_kb * 1024:
+        return 0.0
+    passes = {"ws": 1, "os": -(-op.M // hw.rows), "osv": op.M}[dataflow]
+    return (passes - 1) * op.w_bytes * op.count
+
+
 def simulate_op(op, model, cfg, etable, dataflow=None):
+    """dataflow argument is ignored (kept for old callers); the dataflow comes
+    from the config. "auto" (M5) tries every dataflow and keeps the fastest,
+    then the lowest energy."""
     hw = cfg.hardware
-    cost = op_cost(op, cfg, op.phase)
+    if cfg.design == "omni" and omni_dataflow(op, hw, op.phase) == "auto":
+        best = None
+        for df in AUTO_CANDIDATES:
+            r = _simulate_op(op, model, cfg, etable, df)
+            key = (round(r.latency_cycles), sum(r.energy_pj.values()))
+            if best is None or key < best[0]:
+                best = (key, r)
+        return best[1]
+    return _simulate_op(op, model, cfg, etable, None)
+
+
+def _simulate_op(op, model, cfg, etable, dataflow):
+    hw = cfg.hardware
+    cost = op_cost(op, cfg, op.phase, dataflow)
     bq = bqu.op_cost(op, model.head_dim, cfg.quant)
-    dram = op.dram_read + op.dram_write
+    dram_read = op.dram_read + weight_refetch_bytes(op, hw, dataflow or omni_dataflow(op, hw, op.phase)
+                                                    if cfg.design == "omni" else None)
+    dram = dram_read + op.dram_write
     mem_cycles = dram / hw.dram_bytes_per_cycle
     latency = max(cost.cycles, mem_cycles)
-    e = op_energy_pj(cost, bq, op.dram_read, op.dram_write, etable, hw)
+    e = op_energy_pj(cost, bq, dram_read, op.dram_write, etable, hw)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
     e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni
+    df = (dataflow or omni_dataflow(op, hw, op.phase)) if cfg.design == "omni" else ""
     return OpResult(op.name, op.kind, op.phase, op.M, op.K, op.N, op.count, op.macs,
-                    cost.cycles, dram, mem_cycles, latency, cost.utilization, e)
+                    cost.cycles, dram, mem_cycles, latency, cost.utilization, e, df)
 
 
 @dataclass
@@ -167,8 +212,9 @@ def run(cfg, etable=None):
         cfg.quant.kv_fp16 = True      # FPE and FIGLUT keep the KV cache in FP16 (W4A16KV16)
     model = get_model(cfg.model)
     hw, wl = cfg.hardware, cfg.workload
-    if wl.batch != 1:
-        raise NotImplementedError("only batch 1 is modelled (the paper's edge setting)")
+    B = wl.batch
+    if B < 1:
+        raise ValueError("batch must be >= 1")
     L = model.n_layers
     T_in, T_out = wl.input_tokens, wl.output_tokens
 
@@ -176,7 +222,7 @@ def run(cfg, etable=None):
 
     # Prefill: one layer, x n_layers.
     pre = [simulate_op(op, model, cfg, etable, hw.prefill_dataflow)
-           for op in prefill_layer_ops(model, cfg.quant, hw, T_in)]
+           for op in prefill_layer_ops(model, cfg.quant, hw, T_in, B)]
     prefill = PhaseTotal()
     for r in pre:
         prefill.add(r, L)
@@ -186,7 +232,7 @@ def run(cfg, etable=None):
     decode = PhaseTotal()
     first = last = []
     for s in range(T_out):
-        ops = decode_layer_ops(model, cfg.quant, hw, T_in + s + 1)
+        ops = decode_layer_ops(model, cfg.quant, hw, T_in + s + 1, B)
         if s == 0:
             first = [simulate_op(op, model, cfg, etable, hw.decode_dataflow) for op in ops]
             linear = [r for r in first if r.kind == "AW"]
@@ -205,10 +251,10 @@ def run(cfg, etable=None):
             last = step
     return SimResult(cfg, model, pre, first, last, prefill, decode,
                      etable.source, etable.is_placeholder, by_kind,
-                     vpu_total(model, cfg, etable, T_in, T_out))
+                     vpu_total(model, cfg, etable, T_in, T_out, B))
 
 
-def vpu_total(model, cfg, etable, T_in, T_out):
+def vpu_total(model, cfg, etable, T_in, T_out, batch=1):
     """Non-GEMM operators of the whole run on the VPU (hardware/sim/vpu.py)."""
     hw = cfg.hardware
     work = vpu.prefill_layer(model, T_in, hw.causal)
@@ -216,8 +262,8 @@ def vpu_total(model, cfg, etable, T_in, T_out):
         step = vpu.decode_layer(model, T_in + s + 1)
         work.elements += step.elements
         work.ops += step.ops
-    work.elements *= model.n_layers
-    work.ops *= model.n_layers
+    work.elements *= model.n_layers * batch
+    work.ops *= model.n_layers * batch
     t = PhaseTotal()
     t.latency_cycles = t.compute_cycles = vpu.cycles(work, hw)
     t.energy_pj["vpu"], t.energy_pj["sram"] = vpu.energy_pj(work, etable)

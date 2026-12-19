@@ -53,6 +53,22 @@ class HardwareConfig:
     psum_bits: int = 16               # accumulator / output width
     weights_scale_bits: int = 16      # FP16 alpha and zero point
     activations_in_dram: bool = True  # AW-GEMM inputs/outputs go to DRAM (False: they stay in the unified buffer)
+    # --- M5 batch-aware dataflow (extension, off by default) -----------------
+    # Dataflow per op = "ws" | "os" | "osv" | "auto". "auto" runs every legal
+    # dataflow for that op and keeps the fastest (ties: lowest energy), i.e. a
+    # per-kernel mode switch like MxGLUT's RLB. None = use prefill_dataflow /
+    # decode_dataflow for that kind of op. Decode attention is a per-request
+    # GEMV, so decode_aa_dataflow normally stays "osv" (with E2's mapping).
+    prefill_aw_dataflow: str = None
+    prefill_aa_dataflow: str = None
+    decode_aw_dataflow: str = None
+    decode_aa_dataflow: str = None
+    weight_buffer_kb: float = None    # M5: on-chip weight buffer. None = weights are read from DRAM once per
+                                      # op whatever the dataflow (the batch-1 model). A number: an AW op whose
+                                      # weights do not fit is re-fetched from DRAM once per pass over the
+                                      # tokens: WS 1 pass (weights stay in the PEs while all M tokens stream),
+                                      # OS ceil(M/rows) passes (one per row tile of tokens), OS-V M passes
+                                      # (the array holds one token's 4096 psums). ASSUMPTION (MxGLUT: 384 KB in all).
     kv_tile_reuse_on_chip: bool = False  # prefill: K/V tiles stay on chip across query tiles (False: re-read per query tile, FlashAttention-2 style)
 
     @property
@@ -97,7 +113,8 @@ class QuantConfig:
 class WorkloadConfig:
     input_tokens: int = 8192
     output_tokens: int = 512
-    batch: int = 1                  # paper: edge serving, batch 1 (Sec. V-C)
+    batch: int = 1                  # paper: edge serving, batch 1 (Sec. V-C). M5: >1 = that many
+                                    # requests, all with the same input/output lengths, run together
 
 
 @dataclass

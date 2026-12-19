@@ -209,6 +209,14 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
    `av` becomes the only compute-bound decode op. The paper says the other LGUs are gated
    in OS-V. An alternative mapping where each row runs a different head with its own LGU
    and FIFO is available as `osv_attention_mapping: per_row_heads` (not in the paper).
+   **Batch > 1 (M5, extension).** `workload.batch` runs B identical requests together:
+   linear layers see M = B tokens (prefill B×T) and read their weights once; attention is
+   per request (count × B). `prefill_aw_dataflow`, `prefill_aa_dataflow`,
+   `decode_aw_dataflow`, `decode_aa_dataflow` override the dataflow per kind of op;
+   `auto` tries ws / os / osv and keeps the fastest (then lowest energy). With
+   `weight_buffer_kb` set, an AW op whose weights do not fit on chip re-reads them from
+   DRAM once per pass over the tokens: WS 1, OS ceil(M/rows), OS-V M. Unset (default) =
+   the batch-1 model, unchanged.
 2. **"32×4"** is read as 32 rows (each with an LGU) × 4 PEs per row, so one WS tile
    covers 128 reduction steps × 128 outputs. Change `rows` / `cols` to test other readings.
 3. **Fold overlap and partial-sum read-out** (`fold_pipelining`, `psum_drain_per_cycle`):

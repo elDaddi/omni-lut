@@ -40,6 +40,7 @@ class GemmOp:
     dram_write: float = 0.0  # bytes, all instances together
     bqu_key_vectors: int = 0   # head vectors the BQU quantizes on the key path
     bqu_value_vectors: int = 0  # ... and on the value path
+    w_bytes: float = 0.0       # AW: DRAM bytes of the binary-coded weights of ONE instance (M5 re-fetch model)
 
     @property
     def macs(self):
@@ -105,7 +106,7 @@ def moe_expert_load(model, M):
     return used, ceil(pairs / used)
 
 
-def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
+def _linear_ops(model, quant, hw, phase, M, kv_bytes_written, batch=1):
     g = hw.group_size
     ops = []
     for name, K, N in model.linear_layers():
@@ -114,7 +115,8 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
             count, Mi = moe_expert_load(model, M)   # one instance per expert that runs
         op = GemmOp(name, "AW", phase, Mi, K, N,
                     steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g), count=count)
-        op.dram_read = count * weight_bytes(K, N, quant, hw.weights_scale_bits)
+        op.w_bytes = weight_bytes(K, N, quant, hw.weights_scale_bits)
+        op.dram_read = count * op.w_bytes
         if hw.activations_in_dram:
             op.dram_read += count * Mi * K * hw.act_bits / 8
         if name in ("k_proj", "v_proj") and quant.kv_fp16:
@@ -122,7 +124,7 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
         elif name in ("k_proj", "v_proj"):
             # Output goes through the BQU and is written to the KV cache quantized.
             op.dram_write = kv_bytes_written[name]
-            vecs = M * model.n_kv_heads
+            vecs = M * model.n_kv_heads          # M already counts every request of the batch
             if name == "k_proj":
                 op.bqu_key_vectors = vecs
             else:
@@ -133,16 +135,19 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
     return ops
 
 
-def prefill_layer_ops(model, quant, hw, T):
-    """GEMMs of one decoder layer while prefilling T prompt tokens."""
+def prefill_layer_ops(model, quant, hw, T, batch=1):
+    """GEMMs of one decoder layer while prefilling T prompt tokens for each of
+    `batch` requests (M5). The linear layers see all batch*T tokens at once and
+    read their weights once; attention runs per request (count x batch)."""
     g, hd = hw.group_size, model.head_dim
+    B = batch
     k_vec = key_bits_per_vector(hd, quant)
     v_vec = value_bits_per_vector(hd, quant, hw.weights_scale_bits)
     kv_written = {
-        "k_proj": T * model.n_kv_heads * k_vec / 8,
-        "v_proj": T * model.n_kv_heads * v_vec / 8,
+        "k_proj": B * T * model.n_kv_heads * k_vec / 8,
+        "v_proj": B * T * model.n_kv_heads * v_vec / 8,
     }
-    ops = _linear_ops(model, quant, hw, "prefill", T, kv_written)
+    ops = _linear_ops(model, quant, hw, "prefill", B * T, kv_written)
 
     # FlashAttention: query tiles i x key/value tiles j, tile = 256 (Sec. V-C).
     tile = hw.flash_tile
@@ -171,16 +176,16 @@ def prefill_layer_ops(model, quant, hw, T):
     for (mi, nj), c in sorted(pairs.items()):
         qk = GemmOp("qk", "AA", "prefill", mi, hd, nj,
                     steps=key_steps(hd, quant, g), n_groups=ceil(hd / g),
-                    count=c * model.n_heads)
+                    count=c * model.n_heads * B)
         av = GemmOp("av", "AA", "prefill", mi, nj, hd,
                     steps=ceil(nj / g) * quant.v_bits, n_groups=ceil(nj / g),
-                    count=c * model.n_heads)
+                    count=c * model.n_heads * B)
         if first_qk:  # attach the layer's attention traffic to the first op of each kind
-            qk.dram_read = k_read + (q_bytes if hw.activations_in_dram else 0)
+            qk.dram_read = B * (k_read + (q_bytes if hw.activations_in_dram else 0))
             first_qk = False
         if first_av:
-            av.dram_read = v_read
-            av.dram_write = q_bytes if hw.activations_in_dram else 0  # attention output O
+            av.dram_read = B * v_read
+            av.dram_write = B * q_bytes if hw.activations_in_dram else 0  # attention output O
             first_av = False
         ops += [qk, av]
     return ops
@@ -204,17 +209,20 @@ def e1_mean_plane_offset(quant, T_ctx):
     return tot / T_ctx
 
 
-def decode_layer_ops(model, quant, hw, T_ctx):
+def decode_layer_ops(model, quant, hw, T_ctx, batch=1):
     """GEMMs of one decoder layer for one decode step. T_ctx = tokens in the
-    KV cache after this step's token was appended."""
+    KV cache after this step's token was appended. With batch > 1 (M5) the
+    linear layers run M = batch tokens against one weight read; each request
+    has its own KV cache, so attention is `batch` x the per-request work."""
     g, hd = hw.group_size, model.head_dim
+    B = batch
     k_vec = key_bits_per_vector(hd, quant)
     v_vec = value_bits_per_vector(hd, quant, hw.weights_scale_bits)
     kv_written = {
-        "k_proj": model.n_kv_heads * k_vec / 8,
-        "v_proj": model.n_kv_heads * v_vec / 8,
+        "k_proj": B * model.n_kv_heads * k_vec / 8,
+        "v_proj": B * model.n_kv_heads * v_vec / 8,
     }
-    ops = _linear_ops(model, quant, hw, "decode", 1, kv_written)
+    ops = _linear_ops(model, quant, hw, "decode", B, kv_written)
     q_bytes = model.n_heads * hd * hw.act_bits / 8
     qk = GemmOp("qk", "AA", "decode", 1, hd, T_ctx,
                 steps=key_steps(hd, quant, g), n_groups=ceil(hd / g),
@@ -237,4 +245,9 @@ def decode_layer_ops(model, quant, hw, T_ctx):
     if hw.activations_in_dram:
         qk.dram_read += q_bytes
         av.dram_write = q_bytes
+    if B > 1:
+        for op in (qk, av):
+            op.count *= B
+            op.dram_read *= B
+            op.dram_write *= B
     return ops + [qk, av]

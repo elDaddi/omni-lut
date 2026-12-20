@@ -1,0 +1,25 @@
+# E6 prompt-adapted key scales, OPT-1.3B, WikiText-2 test (same domain as the
+# WikiText-2 train calibration). Paper-faithful KV3/KV4 BCQ keys with AS-Bit 25%,
+# BC-UQ values in groups of 64. Each E6 row keeps the offline BCQ shape and
+# rescales each key channel's alphas by spread(prompt) / spread(calibration),
+# measured over the first 256 tokens of every 2048-token chunk after the sink
+# position ("all" = whole chunk, an oracle that uses future tokens).
+# Baselines to beat (earlier runs): KV3 15.27, KV4 14.73.
+# Go/no-go: GO if a causal (256-token) row beats its baseline by >= 0.03 PPL at
+# KV3 here or on C4 (e6_c4_opt1.3b.yaml); otherwise NO-GO.
+# 8 rows, ~4-6 min each on the laptop GPU (calibration cache reused).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e6_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 256}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 256, e6_pool: head}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 256, e6_center: prompt}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 256, e6_stat: range}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 0}
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 4, v_bits: 4, e6_tokens: 256}

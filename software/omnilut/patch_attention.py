@@ -140,6 +140,16 @@ class KVQuantConfig:
     s3_rank: str = "score"
     s3_unit: str = "layer"        # "layer" | "head": s3_hi_layers counts heads then
     s3_names: list | None = None  # layer names, or {layer name: [head, ...]} for heads
+    # E6 prompt-adapted key scales (omnilut.quant.e6_adapt): keep the offline
+    # key shape, rescale each channel's alphas by the prompt's spread over its
+    # first e6_tokens tokens (0 = whole sequence, oracle) after e6_skip sink
+    # positions, relative to calibration. None = off.
+    e6_tokens: int | None = None
+    e6_skip: int = 1
+    e6_stat: str = "std"          # "std" | "range"
+    e6_center: str = "calib"      # "calib" (keep zp) | "prompt" (shift zp too)
+    e6_pool: str = "channel"      # "channel" | "head" (median scale per head)
+    e6_clamp: float | None = 2.0  # scales limited to [1/clamp, clamp]
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -192,6 +202,17 @@ class KVQuantConfig:
                     or self.k_scale_mant is not None or self.v_scale_mant is not None
                     or self.v_clip is not None or self.k_fit_weight != "none"):
                 raise ValueError("s3 does not combine with e1/e3/e9/e10/v_clip/k_fit_weight")
+        if self.e6_tokens is not None:
+            if not self.needs_calibration:
+                raise ValueError("e6 needs calibrated keys")
+            if (self.e1 or self.e3_tau is not None or self.e9_k_slots
+                    or self.k_scale_mant is not None or self.k_drop_zp
+                    or self.k_fit_weight != "none"):
+                raise ValueError("e6 does not combine with e1/e3/e9 keys/e10 keys/"
+                                 "k_drop_zp/k_fit_weight")
+            if (self.e6_stat not in ("std", "range") or self.e6_center not in ("calib", "prompt")
+                    or self.e6_pool not in ("channel", "head")):
+                raise ValueError("unknown e6_stat / e6_center / e6_pool")
         if (self.e9_v_slots or self.e9_k_slots or self.k_scale_mant is not None
                 or self.v_scale_mant is not None) and (self.e1 or self.e3_tau is not None):
             raise ValueError("e9/e10 do not combine with e1/e3 yet")
@@ -259,6 +280,12 @@ class KVQuantConfig:
             s += f"-s3{self.s3_rank}{self.s3_hi_layers}" + ("h" if self.s3_unit == "head" else "")
         if self.v_clip is not None:
             s += "-vclip" + (self.v_clip if self.v_clip == "mse" else f"{float(self.v_clip):g}")
+        if self.e6_tokens is not None:
+            s += f"-e6{self.e6_stat}{self.e6_tokens or 'all'}"
+            s += "c" if self.e6_center == "prompt" else ""
+            s += "h" if self.e6_pool == "head" else ""
+            s += "" if self.e6_skip == 1 else f"-sk{self.e6_skip}"
+            s += "" if self.e6_clamp == 2.0 else f"-cl{self.e6_clamp or 0:g}"
         if self.e3_tau is not None:
             s += f"-e3t{self.e3_tau:g}" + ("" if self.e3_mass_cap is None
                                            else f"c{self.e3_mass_cap:g}")
@@ -369,6 +396,7 @@ class KVHook:
         self.handles = []
         self.n_blocks = 0
         self._stack = None
+        self.e6_log = []                # E6: per (layer, prompt) scale statistics
 
     def _wrap(self, fn):
         n = self.cfg.fp_first_tokens
@@ -426,6 +454,15 @@ class KVHook:
             kq_layer = kq if kq is not None else self.key_quantizers[name]
             if kq is None and self.cfg.k_drop_zp:
                 kq_layer = _drop_zp(kq_layer)
+            if kq is None and self.cfg.e6_tokens is not None:
+                from omnilut.quant.e6_adapt import PromptAdaptedKey
+                if getattr(kq_layer, "e6_ref", None) is None:
+                    raise ValueError("e6 needs reference stats on the key quantizers "
+                                     "(runner.key_quantizers_for)")
+                c = self.cfg
+                kq_layer = PromptAdaptedKey(kq_layer, kq_layer.e6_ref, c.e6_tokens, c.e6_skip,
+                                            c.e6_stat, c.e6_center, c.e6_pool, c.e6_clamp,
+                                            c.head_dim, self.e6_log)
             if kq is None and self.cfg.e9_k_slots:
                 from omnilut.quant.outliers import with_key_outliers
                 kq_layer = with_key_outliers(kq_layer, self.cfg.e9_k_slots,

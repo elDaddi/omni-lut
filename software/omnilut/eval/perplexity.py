@@ -23,6 +23,17 @@ def load_wikitext2_test(data_file: str | None = None) -> str:
     return "\n\n".join(ds["text"])
 
 
+def load_c4_validation_ids(tokenizer, n_tokens: int) -> torch.Tensor:
+    """C4 validation as in the GPTQ protocol: the first 1100 documents of
+    shard 0, joined with spaces, tokenized, cut to n_tokens (1, n_tokens).
+    Used to evaluate off the WikiText-2 calibration domain (E6)."""
+    from datasets import load_dataset
+    ds = load_dataset("allenai/c4", data_files={"validation": "en/c4-validation.00000-of-00008.json.gz"},
+                      split="validation")
+    ids = tokenizer(" ".join(ds[:1100]["text"]), return_tensors="pt").input_ids
+    return ids[:, :n_tokens]
+
+
 def tokenize_corpus(tokenizer, text: str) -> torch.Tensor:
     return tokenizer(text, return_tensors="pt").input_ids  # (1, N)
 

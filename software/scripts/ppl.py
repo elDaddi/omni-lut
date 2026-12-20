@@ -26,7 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch  # noqa: E402
 
-from omnilut.eval.perplexity import load_wikitext2_test, perplexity, tokenize_corpus  # noqa: E402
+from omnilut.eval.perplexity import (load_c4_validation_ids, load_wikitext2_test,  # noqa: E402
+                                     perplexity, tokenize_corpus)
 from omnilut.patch_attention import KVHook, KVQuantConfig  # noqa: E402
 from omnilut.calib.collect import CalibConfig  # noqa: E402
 from omnilut.quant.weights import WeightQuantConfig  # noqa: E402
@@ -36,7 +37,7 @@ from omnilut.runner import (default_device_dtype, get_calib_stats, group_by_weig
 
 def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
         max_chunks=None, data_file=None, out=None, log_every=0,
-        calib_cfg=None, calib_cache=None, save_params_dir=None):
+        calib_cfg=None, calib_cache=None, save_params_dir=None, eval_data="wikitext2"):
     """pairs: list of (WeightQuantConfig, KVQuantConfig)."""
     device, dtype = default_device_dtype(device, dtype)
     print(f"model={model_name} device={device} dtype={dtype} seqlen={seqlen}", flush=True)
@@ -44,6 +45,10 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
     ids = None
     for wcfg, kv_cfgs in group_by_weights(pairs):
         model, tok, wsum = prepare_model(model_name, wcfg, dtype, device)
+        if ids is None and eval_data == "c4":
+            # E6: off the calibration domain; 256 chunks of seqlen at most
+            ids = load_c4_validation_ids(tok, (max_chunks or 256) * seqlen)
+            print("corpus: C4 validation", flush=True)
         if ids is None:
             ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
             print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
@@ -59,6 +64,7 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
             with KVHook(model, cfg, kqs) as h:
                 ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every)
             row = dict(model=model_name, config=wtag + cfg.label(), mode=cfg.mode,
+                       eval_data=eval_data,
                        k_bits=cfg.k_bits, v_bits=cfg.v_bits,
                        k_group_size=cfg.k_group_size, v_group_size=cfg.v_group_size,
                        ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
@@ -81,6 +87,11 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                     row.update(k_fit_weight=cfg.k_fit_weight, k_fit_mix=cfg.k_fit_mix)
                 if cfg.k_drop_zp:
                     row.update(k_drop_zp=True)
+                if cfg.e6_tokens is not None:
+                    from omnilut.quant.e6_adapt import summary
+                    row.update(e6=dict(tokens=cfg.e6_tokens, skip=cfg.e6_skip, stat=cfg.e6_stat,
+                                       center=cfg.e6_center, pool=cfg.e6_pool,
+                                       clamp=cfg.e6_clamp), **summary(h.e6_log))
                 if cfg.e3_tau is not None:
                     row.update(e3_tau=cfg.e3_tau, e3_mass_cap=cfg.e3_mass_cap,
                                **h.e3)
@@ -161,6 +172,8 @@ def main():
     p.add_argument("--max-chunks", type=int, default=None, help="debug: stop early")
     p.add_argument("--data-file", default=None, help="local wiki.test.raw instead of HF datasets")
     p.add_argument("--out", default=None, help="append JSON lines here")
+    p.add_argument("--eval-data", default=None, choices=["wikitext2", "c4"],
+                   help="evaluation text (default wikitext2; calibration stays WikiText-2 train)")
     p.add_argument("--log-every", type=int, default=0)
     a = p.parse_args()
 
@@ -169,6 +182,8 @@ def main():
         y, cfgs = cfgs_from_yaml(a.config)
         models = y.get("models", [a.model])
         seqlen, out = y.get("seqlen", a.seqlen), a.out or y.get("out")
+        if a.max_chunks is None:
+            a.max_chunks = y.get("max_chunks")
     else:
         wcfg = WeightQuantConfig(a.w_bits, a.w_quant, a.w_group_size or None)
         cfgs = [(wcfg, KVQuantConfig(a.kv, a.k_bits, a.v_bits, a.k_group_size, a.v_group_size,
@@ -189,9 +204,10 @@ def main():
             setattr(calib, k, v)
     if a.calib_data_file:
         calib.data_file = a.calib_data_file
+    eval_data = a.eval_data or y.get("eval_data", "wikitext2")
     for m in models:
         run(m, cfgs, seqlen, a.dtype, a.device, a.max_chunks, a.data_file, out,
-            a.log_every, calib, a.calib_cache or None, a.save_params)
+            a.log_every, calib, a.calib_cache or None, a.save_params, eval_data)
 
 
 if __name__ == "__main__":

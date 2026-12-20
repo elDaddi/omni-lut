@@ -78,3 +78,21 @@ def test_ppl_sweep_with_weights(tmp_path, fake_load):
     assert len(names) == 2 and any("W4-bcq-g32" in n for n in names)
     assert len(out.read_text().strip().splitlines()) == 5
     assert json.loads(out.read_text().splitlines()[2])["w_bits"] == 4
+
+
+def test_ppl_e6_row(tmp_path, fake_load):
+    """E6 rows carry the eval corpus and the prompt-scale summary."""
+    ppl = _load_script("ppl")
+    data = tmp_path / "wiki.raw"
+    data.write_text(TEXT, encoding="utf-8")
+    pairs = runner.parse_entries([
+        dict(k_bits=3, v_bits=3),
+        dict(k_bits=3, v_bits=3, e6_tokens=16),
+    ], defaults=dict(mode="omni", k_quant="bcq", as_bit_frac=0.25, v_group_size=16))
+    calib = CalibConfig(nsamples=2, seqlen=64, tokens_per_sample=32, data_file=str(data))
+    rows = ppl.run("tiny", pairs, seqlen=64, device="cpu", max_chunks=2, data_file=str(data),
+                   calib_cfg=calib, calib_cache=None)
+    assert rows[0]["eval_data"] == "wikitext2" and "e6" not in rows[0]
+    r = rows[1]
+    assert r["config"].endswith("-e6std16") and r["e6"]["tokens"] == 16
+    assert r["e6_s_median"] > 0 and 0 <= r["e6_frac_s_off_10pct"] <= 1

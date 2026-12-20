@@ -90,6 +90,10 @@ class QuantConfig:
     v_bits: int = 4                 # per-token BC-UQ values
     as_bit_layout: str = "packed"   # ASSUMPTION: high-bit channels permuted next to each other offline,
                                     # so they fill whole 4-channel groups ("scattered": spread evenly, worst case)
+    # E5 study: as_bit_layout "measured" uses as_bit_touched_frac = fraction of the
+    # 4-channel LUT groups that hold >= 1 high-bit channel (natural channel order,
+    # from the Track A rows' e5.groups_touched_natural). "packed" is what E5 gives.
+    as_bit_touched_frac: float = None
     kv_fp16: bool = False           # KV cache kept in FP16 (FPE / FIGLUT: W4A16KV16). Set automatically by `design`.
     # --- Extension studies (decode attention only; off by default) ---------------
     # E1 elastic bit-planes: planes per cached token by age (same fields as the

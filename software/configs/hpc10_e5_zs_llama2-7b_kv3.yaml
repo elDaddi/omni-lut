@@ -1,0 +1,16 @@
+# E5 check (Prajna batch 10), zero-shot, KV3: paper per-channel AS-Bit vs AS-Bit
+# per LUT group of 4 (no E5, same lookup cost). See hpc10_e5_ppl_llama2-7b.yaml.
+# Batch 5 reference avg (PIQA/Wino/Hella): KV4 BCQ 74.52 BCUQ 74.42, KV3 BCQ 73.72 BCUQ 73.58.
+models:
+  - meta-llama/Llama-2-7b-hf
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/extensions/hpc10_e5_zs_llama2-7b_kv3.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 128, key_rope: post,
+           e5_report: true, k_bits: 3, v_bits: 3}
+kv_configs:
+  - {k_quant: bcq}
+  - {k_quant: bcq, as_bit_unit: group}
+  - {k_quant: bcuq}
+  - {k_quant: bcuq, as_bit_unit: group}

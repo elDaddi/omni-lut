@@ -98,6 +98,12 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                                e1_avg_kv_bits=round((avg_k_bits + cfg.v_bits) / 2 + d_at, 4),
                                e1_avg_kv_bits_chunk_mean=round(
                                    (avg_k_bits + cfg.v_bits) / 2 + d_mean, 4))
+            if cfg.mode == "omni" and (cfg.e5_report or cfg.as_bit_unit != "channel"):
+                from omnilut.quant.e5_perm import layout_stats
+                row.update(as_bit_unit=cfg.as_bit_unit,
+                           e5=layout_stats(kqs, cfg.head_dim, cfg.key_rope == "post",
+                                           cfg.as_bit_group) if kqs else None)
+                print(f"E5 {row['config']}: {row['e5']}", flush=True)
             print(json.dumps(row), flush=True)
             rows.append(row)
             if out:

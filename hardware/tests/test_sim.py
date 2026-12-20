@@ -61,6 +61,8 @@ def test_key_steps_with_as_bit():
     assert key_steps(128, QuantConfig(k_bits=4, as_bit_frac=0.0)) == 32 * 4
     q_sc = QuantConfig(k_bits=4, as_bit_frac=0.25, as_bit_layout="scattered")
     assert key_steps(128, q_sc) == 32 * 5                     # every group has a high channel
+    q_m = QuantConfig(k_bits=4, as_bit_frac=0.25, as_bit_layout="measured", as_bit_touched_frac=0.5)
+    assert key_steps(128, q_m) == 16 * 5 + 16 * 4             # E5 study: measured natural order
 
 
 def test_decode_traffic():

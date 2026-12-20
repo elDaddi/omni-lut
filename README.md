@@ -174,6 +174,7 @@ references are KV4 = 14.73 and KV3 = 15.27 (OPT-6.7B: 10.92 and 11.30). Result r
 | E10 mantissa-limited scales | all scales that enter the LGU on an m-bit mantissa grid, so its scale multipliers become shift-adds | `k_scale_mant`, `v_scale_mant`, `w_scale_mant`; `lgu #(.ALPHA_MB(m))`, `fp_mul #(.BW(m))`; `hardware/scripts/*e10*` | K/V only, m = 3: free (within 0.02). With the W4 weights also on the grid (needed, the LGU is shared): +0.07. Hardware: scale multiplier −47 %, LGU −7.8 %, core −0.7 % area, ~−0.1 % energy; bit-exact RTL | no-go (cost > saving) |
 | E2 head-parallel OS-V | map several heads onto the PE rows for P·V in decode | `hardware/scripts/e2_head_parallel.py`; simulator `per_row_heads` | P·V utilization 3 % → 99 %; decode 1.04–1.15× faster at batch 1 (7B, 4K–32K), energy unchanged (decode is weight-bound at batch 1) | small gain at batch 1 |
 | E2 + M5 batched decode | serve B requests together; each kernel picks WS / OS / OS-V (M5, after MxGLUT's per-kernel mode switch), so batched decode linears run in the existing WS mode and read each weight once per step; E2 on top for P·V | `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`; simulator `workload.batch`, `*_dataflow: auto`, `weight_buffer_kb` | OPT-6.7B / LLaMA2-7B KV4 vs paper at batch 1: the paper's OS-V gains nothing from batching (weights re-read per token). M5 at B=16: decode 6.3× tokens/s, 8.3× less energy/token (1K context); 2.6× / 3.1× at 8K. E2 adds 1.10–1.23× throughput on top at B ≥ 4 (energy ±1 %). No new hardware: both modes are already in the RTL | go (as a system feature, not a paper contribution) |
+| E5 RoPE-aware channel permutation | reorder each head's key channels offline so AS-Bit's high-bit channels fill whole 4-channel LUT groups; on RoPE models by permuting frequencies in both halves and swapping pair members (RoPE then uses −sin), folded into W_q/W_k | `software/omnilut/quant/e5_perm.py`; `as_bit_unit`, `e5_report`; `software/configs/hpc10_e5_*.yaml`; `hardware/scripts/e5_asbit_layout.py`, simulator `as_bit_layout: measured` | simulator: natural order vs E5 changes total energy by ≤ 0.6 % (≤ 1.5 % with the synthesized energies, 32K context) and decode latency not at all (Q·Kᵀ is DRAM-bound). LLaMA2-7B accuracy of per-group AS-Bit (no E5, same lookups): Prajna batch 10, pending | pending |
 
 Static per-layer and per-head plane baselines for E1 (`s3_*` options,
 `software/configs/s3_*.yaml`) are included for comparison.
@@ -181,6 +182,6 @@ Static per-layer and per-head plane baselines for E1 (`s3_*` options,
 Run checks: `python -m pytest` (all extension tests included), and for the E10 RTL
 `python hardware/scripts/run_e10_rtl_tests.py`.
 
-Further ideas not studied here: fixed-point LUT entries with an integer RAC, RoPE-aware
-channel permutation for LUT groups and AS-Bit, prompt-adapted key scales, rotation-based
-outlier removal combined with BC-UQ, and latent-space KV compression combined with BC-UQ.
+Further ideas not studied here: fixed-point LUT entries with an integer RAC,
+prompt-adapted key scales, rotation-based outlier removal combined with BC-UQ, and
+latent-space KV compression combined with BC-UQ.

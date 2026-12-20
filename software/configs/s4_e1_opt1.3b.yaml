@@ -1,0 +1,55 @@
+# S4: dNLL-gated, simulator-scored search over E1 elastic bit-plane settings
+# (extensions deck "E5 auto-tune E1"). Not in the paper; nothing else changes.
+#   python software/scripts/s4_search.py software/configs/s4_e1_opt1.3b.yaml
+# Method in software/omnilut/s4.py. Same calibration and quantizer settings as
+# the E1 rows of e1_e7_opt1.3b.yaml (BCQ keys, AS-Bit 25%, BC-UQ values g64).
+#
+# Go/no-go: does the tuned E1 beat the hand-set E1 rows on WikiText-2 test
+# PPL at equal or lower bits (both "at 2048" and "chunk mean") and simulator
+# decode energy?
+#   hand-set b3 s1x8 r64x4  14.980 @ 3.16 / 3.28 bits     KV3 15.268 @ 3.125
+#   hand-set b3 s1x8 r256x4 14.917 @ 3.25 / 3.53 bits     KV4 14.726 @ 4.125
+# Settings are chosen on WikiText-2 *validation* chunks; only the picks run on
+# the test split. Laptop GPU estimate: ~2 min proxy tables, ~1 min grid,
+# ~5-8 min held-out, ~5 min per test run (up to 4 picks).
+model: facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/s4_e1_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 64}
+
+# Proxy (E7 attention-weighted output error) from FP windows of WikiText-2
+# train, other windows than the calibration ones (seed differs).
+proxy: {windows: 4, seed: 1234, sink_cols: 4, head_chunk: 4}
+
+# Search space. Plane counts are offsets from the native bits b, or "N" for N
+# planes. old -1 = ageing: tokens older than every window lose their last plane.
+grid:
+  bases: [3, 4]
+  as_bit_fracs: [0.25]
+  sink_tokens: [0, 1, 4]
+  sink_planes: [1, 2, "8"]
+  windows: [16, 32, 64, 128, 256, 512]
+  recent_planes: [1, 2]
+  two_tier: true
+  old: [0, -1]
+
+# Bit budgets = bits of the hand-set rows (at 2048 and chunk mean).
+budgets:
+  - {name: r64, ref: {sink_tokens: 1, sink_planes: 8, recent: [[64, 4]]}}
+  - {name: r256, ref: {sink_tokens: 1, sink_planes: 8, recent: [[256, 4]]}}
+shortlist: {top_k: 3, front: 6}
+heldout: {split: validation, chunks: 8}
+# eps picks: the lowest simulator decode energy whose held-out dNLL (vs FP16)
+# is at most that of plain KV3 / KV4.
+gate: {eps: [kv3, kv4]}
+# Simulator cost: OPT-1.3B decode with contexts up to 2048 (1536 in + 512 out),
+# W4 weights, B2-calibrated hardware, Ravi's energy table.
+sim:
+  model: opt-1.3b
+  energy: hardware/configs/energy_pratyush.yaml
+  workload: {input_tokens: 1536, output_tokens: 512}
+  hardware: {fold_pipelining: true, psum_drain_per_cycle: 4}
+  w_bits: 4
+test: {chunks: null}
+known_test_ppl: {KV3: 15.268, KV4: 14.726, "b3 s1x8 r64x4": 14.980, "b3 s1x8 r256x4": 14.917}

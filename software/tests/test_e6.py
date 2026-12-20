@@ -137,3 +137,13 @@ def test_position_matched_reference():
     c = KVQuantConfig(mode="omni", k_bits=3, v_bits=3, k_quant="bcq", e6_tokens=256,
                       e6_ref="pos")
     assert c.label().endswith("-e6std256p")
+
+
+def test_fixed_scale_control():
+    k = _keys()
+    q = calibrate_key_quantizer(k, 3, "bcq")
+    a = PromptAdaptedKey(q, calib_reference(k, None, 0), tokens=0, fixed=1.5)
+    x = q.zp + 1.5 * (k - q.zp)
+    assert torch.allclose(a(x[None])[0], q.zp + 1.5 * (q(k) - q.zp), atol=1e-4)
+    c = KVQuantConfig(mode="omni", k_bits=3, v_bits=3, k_quant="bcq", e6_tokens=0, e6_fixed=1.3)
+    assert c.label().endswith("-e6fix1.3")

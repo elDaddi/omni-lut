@@ -1,0 +1,21 @@
+# E6 third pass (C4 validation, 128 chunks): is the range256p gain prompt adaptation, or just a wider
+# offline key range? range256p scales came out ~1.33x on average (its
+# per-window calibration reference has ~32 rows per window vs 255 prompt
+# tokens, so it is biased upward). Control rows multiply every key channel's
+# alphas by one fixed factor (no prompt statistics). If a fixed factor matches
+# range256p, E6 is NO-GO (the gain is an offline range fix).
+# So far, KV3 baseline / range256p: WikiText-2 15.268 / 15.243; C4 17.055 / 16.971.
+# 4 rows per file, ~1.5 min each after the ~3 min key fit.
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e6_c4_opt1.3b.jsonl
+eval_data: c4
+max_chunks: 128
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, e6_tokens: 0, e6_fixed: 1.15}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 0, e6_fixed: 1.33}
+  - {k_bits: 3, v_bits: 3, e6_tokens: 0, e6_fixed: 1.5}
+  - {k_bits: 4, v_bits: 4, e6_tokens: 256, e6_stat: range, e6_ref: pos}

@@ -93,7 +93,8 @@ class PromptAdaptedKey:
 
     def __init__(self, q, ref: dict, tokens: int = 256, skip: int = 1, stat: str = "std",
                  center: str = "calib", pool: str = "channel", clamp: float | None = 2.0,
-                 head_dim: int | None = None, log: list | None = None):
+                 head_dim: int | None = None, log: list | None = None,
+                 fixed: float | None = None):
         if stat not in ("std", "range") or center not in ("calib", "prompt") \
                 or pool not in ("channel", "head"):
             raise ValueError("bad e6 option")
@@ -102,10 +103,15 @@ class PromptAdaptedKey:
         self.center, self.pool, self.clamp = center, pool, clamp
         self.head_dim = head_dim
         self.log = log
+        self.fixed = fixed      # control: the same scale for every channel and prompt
         self.zp = q.zp          # for code that reads .zp
 
     def scales(self, x: torch.Tensor):
         """x (T, C) one prompt -> (s (C,), dz (C,))."""
+        if self.fixed is not None:
+            C = x.shape[1]
+            return (torch.full((C,), float(self.fixed), device=x.device),
+                    torch.zeros(C, device=x.device))
         T = x.shape[0]
         lo = min(self.skip, max(T - 2, 0))
         hi = T if self.tokens <= 0 else min(T, lo + self.tokens)

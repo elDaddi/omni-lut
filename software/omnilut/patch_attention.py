@@ -153,6 +153,9 @@ class KVQuantConfig:
     # reference: "all" calibration rows, or "pos" = only calibration rows at
     # the prompt window's positions [e6_skip, e6_skip + e6_tokens)
     e6_ref: str = "all"
+    # control: one static scale for all channels and prompts (no adaptation;
+    # tests whether a gain is just a wider offline range)
+    e6_fixed: float | None = None
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -284,6 +287,8 @@ class KVQuantConfig:
         if self.v_clip is not None:
             s += "-vclip" + (self.v_clip if self.v_clip == "mse" else f"{float(self.v_clip):g}")
         if self.e6_tokens is not None:
+            if self.e6_fixed is not None:
+                return s + f"-e6fix{self.e6_fixed:g}"
             s += f"-e6{self.e6_stat}{self.e6_tokens or 'all'}"
             s += "c" if self.e6_center == "prompt" else ""
             s += "h" if self.e6_pool == "head" else ""
@@ -466,7 +471,7 @@ class KVHook:
                 c = self.cfg
                 kq_layer = PromptAdaptedKey(kq_layer, kq_layer.e6_ref, c.e6_tokens, c.e6_skip,
                                             c.e6_stat, c.e6_center, c.e6_pool, c.e6_clamp,
-                                            c.head_dim, self.e6_log)
+                                            c.head_dim, self.e6_log, c.e6_fixed)
             if kq is None and self.cfg.e9_k_slots:
                 from omnilut.quant.outliers import with_key_outliers
                 kq_layer = with_key_outliers(kq_layer, self.cfg.e9_k_slots,

@@ -91,7 +91,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                     from omnilut.quant.e6_adapt import summary
                     row.update(e6=dict(tokens=cfg.e6_tokens, skip=cfg.e6_skip, stat=cfg.e6_stat,
                                        center=cfg.e6_center, pool=cfg.e6_pool,
-                                       clamp=cfg.e6_clamp), **summary(h.e6_log))
+                                       clamp=cfg.e6_clamp, ref=cfg.e6_ref, fixed=cfg.e6_fixed),
+                               **summary(h.e6_log))
                 if cfg.e3_tau is not None:
                     row.update(e3_tau=cfg.e3_tau, e3_mass_cap=cfg.e3_mass_cap,
                                **h.e3)

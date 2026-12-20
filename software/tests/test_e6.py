@@ -97,3 +97,43 @@ def test_hook_end_to_end():
         p1, _ = perplexity(m, ids, seqlen=128)
     assert len(h.e6_log) == 2 * 2                 # 2 layers x 2 chunks
     assert p1 > 0 and abs(p1 - p0) / p0 < 0.5
+
+
+def test_calib_positions_match_sampler():
+    """Rebuilt calibration positions equal the rows the sampler kept."""
+    import torch.nn as nn
+    from omnilut.calib.collect import CalibConfig, collect_calibration
+    from omnilut.quant.e6_adapt import calib_positions
+
+    class Attn(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.k_proj, self.v_proj, self.q_proj = (nn.Linear(1, 1, bias=False) for _ in range(3))
+            for l in (self.k_proj, self.v_proj, self.q_proj):
+                nn.init.ones_(l.weight)
+
+    class M(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.attn = Attn()
+
+        def forward(self, ids, use_cache=False):
+            x = torch.arange(ids.shape[1], dtype=torch.float32)[None, :, None]
+            self.attn.q_proj(x), self.attn.k_proj(x), self.attn.v_proj(x)
+
+    cfg = CalibConfig(nsamples=3, seqlen=100, tokens_per_sample=20, seed=5, keep_first=1)
+    st = collect_calibration(M(), None, cfg, ids=torch.zeros(1, 500, dtype=torch.long))
+    pos = calib_positions(st.config)
+    assert torch.equal(pos.float(), st.keys["attn"][:, 0].float())
+
+
+def test_position_matched_reference():
+    k = torch.randn(400, 4)
+    pos = torch.arange(400) % 100
+    k[pos >= 50] *= 4                               # later positions spread more
+    r = calib_reference(k, 100, 0, skip=0, positions=pos, pos_range=(0, 50))
+    assert (r["std"] < 1.5).all()
+    assert (calib_reference(k, 100, 0, skip=0)["std"] > 2).all()
+    c = KVQuantConfig(mode="omni", k_bits=3, v_bits=3, k_quant="bcq", e6_tokens=256,
+                      e6_ref="pos")
+    assert c.label().endswith("-e6std256p")

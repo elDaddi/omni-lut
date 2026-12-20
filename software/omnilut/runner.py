@@ -172,11 +172,17 @@ def key_quantizers_for(cfg: KVQuantConfig, stats, fit_cache, device,
     kqs = {n: q.to(device) for n, q in kqs.items()}
     if cfg.e6_tokens is not None:
         # E6: calibration reference statistics (sink rows left out).
-        from omnilut.quant.e6_adapt import calib_reference
+        from omnilut.quant.e6_adapt import calib_positions, calib_reference
         c = stats.config or {}
+        pos, pr = None, None
+        if cfg.e6_ref == "pos" and cfg.e6_tokens:
+            pos = calib_positions(c)
+            if pos is None:
+                raise ValueError("e6_ref 'pos' needs keep_first calibration sampling")
+            pr = (cfg.e6_skip, cfg.e6_skip + cfg.e6_tokens)
         for n, q in kqs.items():
             ref = calib_reference(stats.keys[n], c.get("tokens_per_sample"),
-                                  c.get("keep_first", 0), cfg.e6_skip)
+                                  c.get("keep_first", 0), cfg.e6_skip, pos, pr)
             q.e6_ref = {k: v.to(device) for k, v in ref.items()}
     if cfg.e1:
         # E1: extension planes below the native fit, from the calibration keys.

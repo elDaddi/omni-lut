@@ -150,6 +150,9 @@ class KVQuantConfig:
     e6_center: str = "calib"      # "calib" (keep zp) | "prompt" (shift zp too)
     e6_pool: str = "channel"      # "channel" | "head" (median scale per head)
     e6_clamp: float | None = 2.0  # scales limited to [1/clamp, clamp]
+    # reference: "all" calibration rows, or "pos" = only calibration rows at
+    # the prompt window's positions [e6_skip, e6_skip + e6_tokens)
+    e6_ref: str = "all"
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -211,7 +214,7 @@ class KVQuantConfig:
                 raise ValueError("e6 does not combine with e1/e3/e9 keys/e10 keys/"
                                  "k_drop_zp/k_fit_weight")
             if (self.e6_stat not in ("std", "range") or self.e6_center not in ("calib", "prompt")
-                    or self.e6_pool not in ("channel", "head")):
+                    or self.e6_pool not in ("channel", "head") or self.e6_ref not in ("all", "pos")):
                 raise ValueError("unknown e6_stat / e6_center / e6_pool")
         if (self.e9_v_slots or self.e9_k_slots or self.k_scale_mant is not None
                 or self.v_scale_mant is not None) and (self.e1 or self.e3_tau is not None):
@@ -284,6 +287,7 @@ class KVQuantConfig:
             s += f"-e6{self.e6_stat}{self.e6_tokens or 'all'}"
             s += "c" if self.e6_center == "prompt" else ""
             s += "h" if self.e6_pool == "head" else ""
+            s += "p" if self.e6_ref == "pos" else ""
             s += "" if self.e6_skip == 1 else f"-sk{self.e6_skip}"
             s += "" if self.e6_clamp == 2.0 else f"-cl{self.e6_clamp or 0:g}"
         if self.e3_tau is not None:

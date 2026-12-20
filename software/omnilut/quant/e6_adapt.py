@@ -37,11 +37,44 @@ import torch
 from .binary_coding import decode, greedy_encode
 
 
+def calib_positions(cfg: dict) -> torch.Tensor | None:
+    """Token positions of the calibration key rows, rebuilt from the seeded
+    sampler of omnilut.calib.collect (keep_first path). None if unknown."""
+    from omnilut.calib.collect import keep_rows
+    n, T, tps, kf = (cfg.get("nsamples"), cfg.get("seqlen"), cfg.get("tokens_per_sample"),
+                     cfg.get("keep_first", 0))
+    if not (n and T and tps and kf) or tps >= T:
+        return None
+    g = torch.Generator().manual_seed(cfg.get("seed", 0) + 1)
+    return torch.cat([keep_rows(T, tps, kf, g) for _ in range(n)])
+
+
 def calib_reference(k_cal: torch.Tensor, rows_per_window: int | None, keep_first: int,
-                    skip: int = 1) -> dict:
-    """Per-channel reference statistics from calibration keys (N, C)."""
+                    skip: int = 1, positions: torch.Tensor | None = None,
+                    pos_range: tuple | None = None) -> dict:
+    """Per-channel reference statistics from calibration keys (N, C).
+
+    positions (N,) + pos_range (lo, hi): use only rows whose token position
+    is in [lo, hi), i.e. the same positions the prompt statistic sees. Key
+    spread depends on position (OPT's learned position embeddings), so this
+    removes the position bias from the ratio."""
     k = k_cal.float()
     N, C = k.shape
+    if positions is not None and pos_range is not None and positions.numel() == N:
+        lo, hi = pos_range
+        m = (positions >= lo) & (positions < hi)
+        if m.sum() >= 8:
+            sel = k[m]
+            if rows_per_window and N % rows_per_window == 0:
+                win = torch.arange(N) // rows_per_window
+                ws = [k[m & (win == w)] for w in range(N // rows_per_window)]
+                ws = [x for x in ws if x.shape[0] >= 2]
+                rng = torch.stack([x.amax(0) - x.amin(0) for x in ws]).mean(0)
+                mid = torch.stack([(x.amax(0) + x.amin(0)) / 2 for x in ws]).mean(0)
+            else:
+                rng, mid = sel.amax(0) - sel.amin(0), (sel.amax(0) + sel.amin(0)) / 2
+            return dict(std=sel.std(0).clamp(min=1e-6), mean=sel.mean(0),
+                        range=rng.clamp(min=1e-6), mid=mid)
     if rows_per_window and N % rows_per_window == 0:
         kw = k.view(N // rows_per_window, rows_per_window, C)
         drop = min(keep_first, skip)

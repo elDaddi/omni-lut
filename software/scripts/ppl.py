@@ -50,7 +50,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
             ids = load_c4_validation_ids(tok, (max_chunks or 256) * seqlen)
             print("corpus: C4 validation", flush=True)
         if ids is None:
-            ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
+            split = "validation" if eval_data == "wikitext2_val" else "test"
+            ids = tokenize_corpus(tok, load_wikitext2_test(data_file, split))
             print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
         calib = {}
         for cfg in kv_cfgs:
@@ -173,8 +174,10 @@ def main():
     p.add_argument("--max-chunks", type=int, default=None, help="debug: stop early")
     p.add_argument("--data-file", default=None, help="local wiki.test.raw instead of HF datasets")
     p.add_argument("--out", default=None, help="append JSON lines here")
-    p.add_argument("--eval-data", default=None, choices=["wikitext2", "c4"],
-                   help="evaluation text (default wikitext2; calibration stays WikiText-2 train)")
+    p.add_argument("--eval-data", default=None, choices=["wikitext2", "wikitext2_val", "c4"],
+                   help="evaluation text: wikitext2 (test, default), wikitext2_val "
+                        "(validation, for picking settings) or c4; calibration stays "
+                        "WikiText-2 train")
     p.add_argument("--log-every", type=int, default=0)
     a = p.parse_args()
 

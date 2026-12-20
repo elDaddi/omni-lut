@@ -13,13 +13,13 @@ import time
 import torch
 
 
-def load_wikitext2_test(data_file: str | None = None) -> str:
+def load_wikitext2_test(data_file: str | None = None, split: str = "test") -> str:
     if data_file:
         with open(data_file, encoding="utf-8") as f:
             return f.read()
     from datasets import load_dataset
     # Namespaced id: newer huggingface_hub rejects the bare "wikitext".
-    ds = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")
+    ds = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split=split)
     return "\n\n".join(ds["text"])
 
 

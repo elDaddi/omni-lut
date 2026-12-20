@@ -10,6 +10,8 @@
 module tb_core;
     parameter ROWS = 32, COLS = 4, NRAC = 32;
     parameter ALPHA_MB = 10;      // E10 (10 = off)
+    parameter INT_LUT = 0;        // E4 (0 = off): +dir case from hardware/scripts/export_e4_vectors.py
+    parameter EB = 16, AB = 32, PREINV = 0;
     localparam CN = COLS * NRAC;
     localparam MAXW = 1 << 20;
 
@@ -19,7 +21,8 @@ module tb_core;
     wire busy, done;
     reg  [15:0] rd_addr = 0;
     wire [32*CN-1:0] rd_data;
-    lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ALPHA_MB(ALPHA_MB)) dut (
+    lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ALPHA_MB(ALPHA_MB),
+              .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) dut (
         .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
         .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .busy(busy), .done(done),
         .rd_addr(rd_addr), .rd_data(rd_data),
@@ -53,6 +56,7 @@ module tb_core;
         $sformat(f, "%0s/alpha.hex", dir); $readmemh(f, dut.alpha_mem, 0, Kp*B-1);
         $sformat(f, "%0s/zp.hex", dir);    $readmemh(f, dut.zp_mem, 0, Kp-1);
         $sformat(f, "%0s/signs.hex", dir); $readmemh(f, dut.w_mem, 0, NS*N-1);
+        if (INT_LUT != 0) begin $sformat(f, "%0s/lsb.hex", dir); $readmemh(f, dut.lsb_mem, 0, M-1); end
         if (mode_ws) $sformat(f, "%0s/out_ws_r%0d.hex", dir, ROWS);
         else         $sformat(f, "%0s/out.hex", dir);
         $readmemh(f, out_m, 0, M*N-1);

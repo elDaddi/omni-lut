@@ -16,6 +16,8 @@ module tb_pe_row;
     parameter NRAC = 32;
     parameter NPE  = 4;
     parameter ALPHA_MB = 10;      // E10 (10 = off)
+    parameter INT_LUT = 0;        // E4 (0 = off): +dir case from hardware/scripts/export_e4_vectors.py
+    parameter EB = 16, AB = 32, PREINV = 0;
     localparam NC   = NRAC * NPE;
     localparam MAXW = 1 << 16;
 
@@ -25,10 +27,11 @@ module tb_pe_row;
     // ---------------- DUT: LGU + NPE PEs ----------------
     reg          in_valid = 0, in_first = 0;
     reg  [63:0]  in_a = 0, in_alpha = 0, in_zp = 0;
+    reg  [7:0]   in_lsb = 0;
     wire         l_valid, l_first;
-    wire [255:0] l_lut;
-    lgu #(.ALPHA_MB(ALPHA_MB)) u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
-               .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
+    wire [16*EB-1:0] l_lut;
+    lgu #(.ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .PREINV(PREINV)) u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+               .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp), .in_lsb(in_lsb),
                .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
 
     reg              mode_ws = 0, acc_clr = 0;
@@ -41,7 +44,7 @@ module tb_pe_row;
     genvar p;
     generate
         for (p = 0; p < NPE; p = p + 1) begin : g_pe
-            pe #(.NRAC(NRAC)) u_pe (
+            pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_pe (
                 .clk(clk), .rst(rst), .mode_ws(mode_ws),
                 .lut_load(l_valid), .lut_in(l_lut), .first_in(l_first),
                 .lut_out(), .first_out(), .lut_valid_out(),
@@ -60,6 +63,7 @@ module tb_pe_row;
     reg [3:0]  sg_m [0:MAXW-1];       // (step, n)
     reg [31:0] acc_m [0:4*MAXW-1];    // (step, m, n)
     reg [31:0] out_m [0:MAXW-1];      // (m, n)
+    reg [7:0]  lsb_m [0:MAXW-1];      // E4: per m
     integer st_g [0:MAXW-1], st_i [0:MAXW-1];
     integer M, Kp, N, B, NS, NG;
 
@@ -120,6 +124,7 @@ module tb_pe_row;
         $sformat(f, "%0s/signs.hex", dir); $readmemh(f, sg_m, 0, NS*N-1);
         $sformat(f, "%0s/acc.hex", dir);   $readmemh(f, acc_m, 0, NS*M*N-1);
         $sformat(f, "%0s/out.hex", dir);   $readmemh(f, out_m, 0, M*N-1);
+        if (INT_LUT != 0) begin $sformat(f, "%0s/lsb.hex", dir); $readmemh(f, lsb_m, 0, M-1); end
         errors = 0; checks = 0; cur_m = 0; cur_s = 0;
         repeat (2) @(posedge clk);
         rst <= 0;
@@ -135,6 +140,7 @@ module tb_pe_row;
                     in_valid <= 1;
                     cur_s    <= s;
                     in_first <= (st_i[s] == 0);
+                    in_lsb   <= (INT_LUT != 0) ? lsb_m[m] : 8'd0;
                     for (j = 0; j < 4; j = j + 1) begin
                         in_a[16*j +: 16]     <= a_m[m*Kp + 4*st_g[s] + j];
                         in_alpha[16*j +: 16] <= alpha_m[(4*st_g[s] + j)*B + st_i[s]];

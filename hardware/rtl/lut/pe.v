@@ -29,15 +29,19 @@
 // is the array's job (C2), not the PE's.
 `default_nettype none
 module pe #(
-    parameter NRAC = 32
+    parameter NRAC = 32,
+    parameter INT_LUT = 0,        // E4 integer LUT / RAC (0 = off), see rac.v
+    parameter EB = 16,            // LUT entry width (16 when INT_LUT = 0)
+    parameter AB = 32,            // E4 accumulator width
+    parameter PREINV = 0          // E4 pre-inverted half-LUT index (0 = off)
 ) (
     input  wire               clk,
     input  wire               rst,
     input  wire               mode_ws,
     input  wire               lut_load,
-    input  wire [255:0]       lut_in,
+    input  wire [16*EB-1:0]   lut_in,
     input  wire               first_in,
-    output reg  [255:0]       lut_out,
+    output reg  [16*EB-1:0]   lut_out,
     output reg                first_out,
     output reg                lut_valid_out,
     input  wire               w_load,
@@ -52,7 +56,7 @@ module pe #(
 );
     always @(posedge clk) begin
         if (rst) begin
-            lut_out   <= 256'd0;
+            lut_out   <= {16*EB{1'b0}};
             first_out <= 1'b0;
             lut_valid_out <= 1'b0;
             w_out     <= {4*NRAC{1'b0}};
@@ -72,7 +76,7 @@ module pe #(
     genvar n;
     generate
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
-            rac u_rac (
+            rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_rac (
                 .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass), .mode_ws(mode_ws),
                 .lut(lut_out), .first(first_out),
                 .pattern(pat[4*n +: 4]), .psum_in(psum_in[32*n +: 32]),

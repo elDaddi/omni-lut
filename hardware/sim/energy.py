@@ -26,8 +26,10 @@ REQUIRED = [
 #   fp_mac          one MAC of the baselines' FP16 PE (incl. its registers), replaces fp16_mul + fp16_add
 #   figlut_lut_build  one FIGLUT LUT (adders only), replaces figlut_lut_adds x fp16_add
 #   vpu_op          one FP16 element-op on the non-GEMM VPU, replaces fp16_mul + fp16_add
+#   out_convert     E4 (extension): one integer -> FP32 conversion per LUT-array output
+#                   (absent = 0, the paper's FP32 RACs need none)
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
-            "fp_mac", "figlut_lut_build", "vpu_op"]
+            "fp_mac", "figlut_lut_build", "vpu_op", "out_convert"]
 
 COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
@@ -84,6 +86,8 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     out["accumulator"] = (cost.accum_adds * accum
                           + cost.post_scale_muls * (e["fp16_mul"] + accum)           # FIGLUT post-lookup scaling
                           + cost.post_adds * accum)                                  # FIGLUT offset
+    if cost.lookups and e.get("out_convert"):                                         # E4 int -> FP32, per output
+        out["accumulator"] += cost.sram_out_bits / hw.psum_bits * e["out_convert"]
     out["lgu"] += cost.lut_builds_unscaled * e.get("figlut_lut_build", hw.figlut_lut_adds * e["fp16_add"])  # FIGLUT LUT generator
     out["fp_array"] = (cost.fp_macs * e.get("fp_mac", e["fp16_mul"] + e["fp16_add"])
                        + cost.dequant_ops * (e["fp16_mul"] + e["fp16_add"]))      # INT4 -> FP16 dequantizers

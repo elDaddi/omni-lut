@@ -7,23 +7,27 @@
 module tb_lgu;
     localparam MAXW = 1 << 16;
     parameter ALPHA_MB = 10;      // E10 (10 = off)
+    parameter INT_LUT = 0;        // E4 (0 = off): +dir case from hardware/scripts/export_e4_vectors.py
+    parameter EB = 16, AB = 32, PREINV = 0;
 
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
     reg         in_valid = 0, in_first = 0;
     reg  [63:0] in_a = 0, in_alpha = 0, in_zp = 0;
+    reg  [7:0]  in_lsb = 0;
     wire        out_valid, out_first;
-    wire [255:0] out_lut;
-    lgu #(.ALPHA_MB(ALPHA_MB)) dut (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
-             .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
+    wire [16*EB-1:0] out_lut;
+    lgu #(.ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .PREINV(PREINV)) dut (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+             .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp), .in_lsb(in_lsb),
              .out_valid(out_valid), .out_first(out_first), .out_lut(out_lut));
 
     // golden data
     reg [15:0] a_m [0:MAXW-1];      // M x Kp
     reg [15:0] alpha_m [0:MAXW-1];  // Kp x b
     reg [15:0] zp_m [0:MAXW-1];     // Kp
-    reg [15:0] lut_m [0:16*MAXW-1]; // (step, m) x 16
+    reg [EB-1:0] lut_m [0:16*MAXW-1]; // (step, m) x 16
+    reg [7:0]  lsb_m [0:MAXW-1];    // E4: per m
     integer st_g [0:MAXW-1], st_i [0:MAXW-1];
     integer M, Kp, N, B, NS, NG;
 
@@ -51,6 +55,7 @@ module tb_lgu;
         $sformat(f, "%0s/alpha.hex", dir); $readmemh(f, alpha_m, 0, Kp*B-1);
         $sformat(f, "%0s/zp.hex", dir);    $readmemh(f, zp_m, 0, Kp-1);
         $sformat(f, "%0s/lut16.hex", dir); $readmemh(f, lut_m, 0, NS*M*16-1);
+        if (INT_LUT != 0) begin $sformat(f, "%0s/lsb.hex", dir); $readmemh(f, lsb_m, 0, M-1); end
         errors = 0; checks = 0; n_out = 0; n_z = 0;
         repeat (2) @(posedge clk);
         rst <= 0;
@@ -60,6 +65,7 @@ module tb_lgu;
                 @(posedge clk);
                 in_valid <= 1;
                 in_first <= (st_i[s] == 0);
+                in_lsb   <= (INT_LUT != 0) ? lsb_m[m] : 8'd0;
                 for (j = 0; j < 4; j = j + 1) begin
                     in_a[16*j +: 16]     <= a_m[m*Kp + 4*st_g[s] + j];
                     in_alpha[16*j +: 16] <= alpha_m[(4*st_g[s] + j)*B + st_i[s]];
@@ -87,11 +93,11 @@ module tb_lgu;
     always @(posedge clk) if (!rst && out_valid) begin
         for (k = 0; k < 16; k = k + 1) begin
             checks = checks + 1;
-            if (out_lut[16*k +: 16] !== lut_m[16*n_out + k]) begin
+            if (out_lut[EB*k +: EB] !== lut_m[16*n_out + k]) begin
                 errors = errors + 1;
                 if (errors <= 10)
                     $display("MISMATCH lut step %0d row %0d entry %0d (first=%0d): got %h want %h",
-                             n_out / M, n_out % M, k, out_first, out_lut[16*k +: 16], lut_m[16*n_out + k]);
+                             n_out / M, n_out % M, k, out_first, out_lut[EB*k +: EB], lut_m[16*n_out + k]);
             end
         end
         if (out_first) n_z = n_z + 1;

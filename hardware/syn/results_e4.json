@@ -1,0 +1,689 @@
+{
+ "period_ps": 2000,
+ "activity": 0.1,
+ "blocks": {
+  "rac": {
+   "desc": "RAC, FP16 LUT + FP32 accumulate (baseline)",
+   "top": "rac",
+   "params": {},
+   "area_um2": 167.8887,
+   "cells": 2055,
+   "wns_ps": -2720.22,
+   "power_w_estimate": {
+    "internal": 6.7622e-05,
+    "switching": 7.4436e-05,
+    "leakage": 1.3602e-07,
+    "total": 0.00014219
+   },
+   "crit_ps": 4701.2
+  },
+  "pe": {
+   "desc": "PE, 32 FP RACs (baseline)",
+   "top": "pe",
+   "params": {
+    "NRAC": 32
+   },
+   "area_um2": 5665.51098,
+   "cells": 69065,
+   "wns_ps": -3194.52,
+   "power_w_estimate": {
+    "internal": 0.0025937,
+    "switching": 0.0027233,
+    "leakage": 4.5883e-06,
+    "total": 0.0053216
+   },
+   "crit_ps": 5156.1
+  },
+  "lgu": {
+   "desc": "LGU, FP16 table (baseline)",
+   "top": "lgu",
+   "params": {},
+   "area_um2": 2653.56,
+   "cells": 30722,
+   "wns_ps": -2601.02,
+   "power_w_estimate": {
+    "internal": 0.0012232,
+    "switching": 0.0014662,
+    "leakage": 2.2981e-06,
+    "total": 0.0026916
+   },
+   "crit_ps": 4571.0
+  },
+  "acc_bank": {
+   "desc": "accumulator bank, 32 FP32 adders (baseline)",
+   "top": "acc_adders",
+   "params": {
+    "NRAC": 32
+   },
+   "area_um2": 4017.0816,
+   "cells": 48256,
+   "wns_ps": -1639.19,
+   "power_w_estimate": {
+    "internal": 0.0016957,
+    "switching": 0.001461,
+    "leakage": 3.4384e-06,
+    "total": 0.0031601
+   },
+   "crit_ps": 3630.7
+  },
+  "fix_to_fp32": {
+   "desc": "E4: int32 -> FP32 output converter (one lane)",
+   "top": "fix_to_fp32",
+   "params": {},
+   "area_um2": 39.5118,
+   "cells": 462,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 9.5011e-06,
+    "switching": 1.167e-05,
+    "leakage": 3.5295e-08,
+    "total": 2.1206e-05
+   },
+   "crit_ps": 1862.1
+  },
+  "fp16_to_fix_eb16": {
+   "desc": "E4: FP16 -> 16-bit fixed converter",
+   "top": "fp16_to_fix",
+   "params": {
+    "EB": 16
+   },
+   "area_um2": 26.37522,
+   "cells": 325,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 4.1567e-06,
+    "switching": 7.2769e-06,
+    "leakage": 2.0829e-08,
+    "total": 1.1454e-05
+   },
+   "crit_ps": 1063.8
+  },
+  "rac_e4_eb16_ab32": {
+   "desc": "E4 RAC, 16-bit entries, 32-bit int acc",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 57.86802,
+   "cells": 603,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 3.019e-05,
+    "switching": 1.152e-05,
+    "leakage": 4.9352e-08,
+    "total": 4.176e-05
+   },
+   "crit_ps": 998.7
+  },
+  "pe_e4_eb16_ab32": {
+   "desc": "E4 PE, LUT reg 16x16 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 2048.2713,
+   "cells": 20905,
+   "wns_ps": -450.34,
+   "power_w_estimate": {
+    "internal": 0.0011968,
+    "switching": 0.00042455,
+    "leakage": 1.6939e-06,
+    "total": 0.001623
+   },
+   "crit_ps": 2409.1
+  },
+  "lgu_e4_eb16": {
+   "desc": "E4 LGU, 8 converters + 16-bit integer table/fold",
+   "top": "lgu",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 16,
+    "PREINV": 0
+   },
+   "area_um2": 1442.45772,
+   "cells": 15722,
+   "wns_ps": -178.93,
+   "power_w_estimate": {
+    "internal": 0.00071678,
+    "switching": 0.00057186,
+    "leakage": 1.2296e-06,
+    "total": 0.0012899
+   },
+   "crit_ps": 2170.4
+  },
+  "acc_bank_e4_ab32": {
+   "desc": "E4 accumulator bank, 32 x 32-bit int adders",
+   "top": "acc_adders_int",
+   "params": {
+    "NRAC": 32,
+    "AB": 32
+   },
+   "area_um2": 939.44772,
+   "cells": 9786,
+   "wns_ps": -4555.41,
+   "power_w_estimate": {
+    "internal": 0.00092781,
+    "switching": 0.00013199,
+    "leakage": 8.2717e-07,
+    "total": 0.0010606
+   },
+   "crit_ps": 6535.3
+  },
+  "rac_e4_eb16_ab28": {
+   "desc": "E4 RAC, 16-bit entries, 28-bit int acc",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 28,
+    "PREINV": 0
+   },
+   "area_um2": 55.81224,
+   "cells": 580,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 2.9868e-05,
+    "switching": 1.0787e-05,
+    "leakage": 4.796e-08,
+    "total": 4.0702e-05
+   },
+   "crit_ps": 906.3
+  },
+  "pe_e4_eb16_ab28": {
+   "desc": "E4 PE, LUT reg 16x16 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 28,
+    "PREINV": 0
+   },
+   "area_um2": 1993.21722,
+   "cells": 20521,
+   "wns_ps": -384.93,
+   "power_w_estimate": {
+    "internal": 0.0011698,
+    "switching": 0.00038922,
+    "leakage": 1.6285e-06,
+    "total": 0.0015606
+   },
+   "crit_ps": 2346.7
+  },
+  "acc_bank_e4_ab28": {
+   "desc": "E4 accumulator bank, 32 x 28-bit int adders",
+   "top": "acc_adders_int",
+   "params": {
+    "NRAC": 32,
+    "AB": 28
+   },
+   "area_um2": 814.30758,
+   "cells": 8383,
+   "wns_ps": -3742.53,
+   "power_w_estimate": {
+    "internal": 0.0007918,
+    "switching": 0.00011503,
+    "leakage": 7.1671e-07,
+    "total": 0.00090755
+   },
+   "crit_ps": 5712.7
+  },
+  "rac_e4_eb12_ab32": {
+   "desc": "E4 RAC, 12-bit entries, 32-bit int acc",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 12,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 53.40654,
+   "cells": 560,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 2.957e-05,
+    "switching": 1.0884e-05,
+    "leakage": 4.5727e-08,
+    "total": 4.0499e-05
+   },
+   "crit_ps": 1050.4
+  },
+  "pe_e4_eb12_ab32": {
+   "desc": "E4 PE, LUT reg 16x12 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 12,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 1891.50714,
+   "cells": 19657,
+   "wns_ps": -434.95,
+   "power_w_estimate": {
+    "internal": 0.0011342,
+    "switching": 0.00039199,
+    "leakage": 1.5628e-06,
+    "total": 0.0015278
+   },
+   "crit_ps": 2396.6
+  },
+  "lgu_e4_eb12": {
+   "desc": "E4 LGU, 8 converters + 12-bit integer table/fold",
+   "top": "lgu",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 12,
+    "PREINV": 0
+   },
+   "area_um2": 1336.6944,
+   "cells": 14568,
+   "wns_ps": -178.93,
+   "power_w_estimate": {
+    "internal": 0.00063212,
+    "switching": 0.00055055,
+    "leakage": 1.1464e-06,
+    "total": 0.0011838
+   },
+   "crit_ps": 2170.4
+  },
+  "rac_e4_eb20_ab32": {
+   "desc": "E4 RAC, 20-bit entries, 32-bit int acc",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 20,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 62.05248,
+   "cells": 644,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 3.1014e-05,
+    "switching": 1.2161e-05,
+    "leakage": 5.3197e-08,
+    "total": 4.3228e-05
+   },
+   "crit_ps": 1034.4
+  },
+  "pe_e4_eb20_ab32": {
+   "desc": "E4 PE, LUT reg 16x20 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 20,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 2204.5689,
+   "cells": 22505,
+   "wns_ps": -291.81,
+   "power_w_estimate": {
+    "internal": 0.0012293,
+    "switching": 0.0004292,
+    "leakage": 1.801e-06,
+    "total": 0.0016603
+   },
+   "crit_ps": 2250.9
+  },
+  "lgu_e4_eb20": {
+   "desc": "E4 LGU, 8 converters + 20-bit integer table/fold",
+   "top": "lgu",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 20,
+    "PREINV": 0
+   },
+   "area_um2": 1560.90564,
+   "cells": 16916,
+   "wns_ps": -361.02,
+   "power_w_estimate": {
+    "internal": 0.00080632,
+    "switching": 0.00059889,
+    "leakage": 1.338e-06,
+    "total": 0.0014065
+   },
+   "crit_ps": 2339.9
+  },
+  "rac_e4_eb24_ab32": {
+   "desc": "E4 RAC, 24-bit entries, 32-bit int acc",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 24,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 66.35358,
+   "cells": 688,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 3.1451e-05,
+    "switching": 1.2661e-05,
+    "leakage": 5.7069e-08,
+    "total": 4.417e-05
+   },
+   "crit_ps": 1100.6
+  },
+  "pe_e4_eb24_ab32": {
+   "desc": "E4 PE, LUT reg 16x24 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 24,
+    "AB": 32,
+    "PREINV": 0
+   },
+   "area_um2": 2371.59738,
+   "cells": 24297,
+   "wns_ps": -391.23,
+   "power_w_estimate": {
+    "internal": 0.0012813,
+    "switching": 0.00045091,
+    "leakage": 1.9213e-06,
+    "total": 0.0017341
+   },
+   "crit_ps": 2352.4
+  },
+  "lgu_e4_eb24": {
+   "desc": "E4 LGU, 8 converters + 24-bit integer table/fold",
+   "top": "lgu",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 24,
+    "PREINV": 0
+   },
+   "area_um2": 1690.43436,
+   "cells": 18112,
+   "wns_ps": -907.45,
+   "power_w_estimate": {
+    "internal": 0.00090432,
+    "switching": 0.00065306,
+    "leakage": 1.4539e-06,
+    "total": 0.0015588
+   },
+   "crit_ps": 2884.6
+  },
+  "rac_e4_eb16_ab32_pi": {
+   "desc": "E4 RAC, 16-bit entries, 32-bit int acc, pre-inverted index",
+   "top": "rac",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 32,
+    "PREINV": 1
+   },
+   "area_um2": 55.38942,
+   "cells": 570,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 2.9449e-05,
+    "switching": 1.0199e-05,
+    "leakage": 4.6402e-08,
+    "total": 3.9695e-05
+   },
+   "crit_ps": 1038.3
+  },
+  "pe_e4_eb16_ab32_pi": {
+   "desc": "E4 PE, LUT reg 16x16 bit, 32 int RACs",
+   "top": "pe",
+   "params": {
+    "NRAC": 32,
+    "INT_LUT": 1,
+    "EB": 16,
+    "AB": 32,
+    "PREINV": 1
+   },
+   "area_um2": 1970.82234,
+   "cells": 19945,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 0.0011586,
+    "switching": 0.00036364,
+    "leakage": 1.5888e-06,
+    "total": 0.0015239
+   },
+   "crit_ps": 1458.7
+  },
+  "lgu_e4_eb16_pi": {
+   "desc": "E4 LGU, 8 converters + 16-bit integer table/fold",
+   "top": "lgu",
+   "params": {
+    "INT_LUT": 1,
+    "EB": 16,
+    "PREINV": 1
+   },
+   "area_um2": 1442.53062,
+   "cells": 15731,
+   "wns_ps": -178.93,
+   "power_w_estimate": {
+    "internal": 0.00071667,
+    "switching": 0.00057123,
+    "leakage": 1.2289e-06,
+    "total": 0.0012891
+   },
+   "crit_ps": 2170.4
+  }
+ },
+ "e4": [
+  {
+   "eb": 16,
+   "ab": 32,
+   "preinv": 0,
+   "tag": "eb16_ab32",
+   "rac_area": 57.86802,
+   "rac_power_mw": 0.04176,
+   "rac_area_rel": -0.6553191489361703,
+   "rac_power_rel": -0.7063084605105844,
+   "pe_power_rel": -0.695016536380036,
+   "lgu_power_rel": -0.5207683162431268,
+   "acc_power_rel": -0.6643777095661529,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.2621787264,
+    "LGUs": 0.04615864704,
+    "accumulator adders": 0.00375779088,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 207.744,
+    "LGUs": 41.2768,
+    "accumulator adders": 4.2424,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.43368994404000005,
+   "core_power_mw": 444.54536799999994,
+   "core_area_rel": -0.5399515433669914,
+   "core_power_rel": -0.5409979967046091,
+   "rac_crit_ps": 998.7,
+   "lgu_crit_ps": 2170.4
+  },
+  {
+   "eb": 16,
+   "ab": 28,
+   "preinv": 0,
+   "tag": "eb16_ab28",
+   "rac_area": 55.81224,
+   "rac_power_mw": 0.040701999999999995,
+   "rac_area_rel": -0.6675640468953539,
+   "rac_power_rel": -0.7137492088051198,
+   "pe_power_rel": -0.7067423331328924,
+   "lgu_power_rel": -0.5207683162431268,
+   "acc_power_rel": -0.712809721211354,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.25513180416,
+    "LGUs": 0.04615864704,
+    "accumulator adders": 0.0032572303200000003,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 199.7568,
+    "LGUs": 41.2768,
+    "accumulator adders": 3.6302000000000003,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.42614246124,
+   "core_power_mw": 435.945968,
+   "core_area_rel": -0.5479577419457713,
+   "core_power_rel": -0.549877049578102,
+   "rac_crit_ps": 906.3,
+   "lgu_crit_ps": 2170.4
+  },
+  {
+   "eb": 12,
+   "ab": 32,
+   "preinv": 0,
+   "tag": "eb12_ab32",
+   "rac_area": 53.40654,
+   "rac_power_mw": 0.040499,
+   "rac_area_rel": -0.681893182805037,
+   "rac_power_rel": -0.7151768760109711,
+   "pe_power_rel": -0.712905892964522,
+   "lgu_power_rel": -0.560187249219795,
+   "acc_power_rel": -0.6643777095661529,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.24211291391999998,
+    "LGUs": 0.042774220800000005,
+    "accumulator adders": 0.00375779088,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 195.5584,
+    "LGUs": 37.8816,
+    "accumulator adders": 4.2424,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.41023970532,
+   "core_power_mw": 428.964568,
+   "core_area_rel": -0.5648270247542578,
+   "core_power_rel": -0.5570854850190634,
+   "rac_crit_ps": 1050.4,
+   "lgu_crit_ps": 2170.4
+  },
+  {
+   "eb": 20,
+   "ab": 32,
+   "preinv": 0,
+   "tag": "eb20_ab32",
+   "rac_area": 62.05248,
+   "rac_power_mw": 0.043228,
+   "rac_area_rel": -0.6303951367781155,
+   "rac_power_rel": -0.6959842464308319,
+   "pe_power_rel": -0.6880073662056525,
+   "lgu_power_rel": -0.4774483578540645,
+   "acc_power_rel": -0.6643777095661529,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.28218481920000005,
+    "LGUs": 0.049948980479999995,
+    "accumulator adders": 0.00375779088,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 212.51839999999999,
+    "LGUs": 45.008,
+    "accumulator adders": 4.2424,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.45748637028000005,
+   "core_power_mw": 453.05096799999995,
+   "core_area_rel": -0.5147088341099755,
+   "core_power_rel": -0.532215794211321,
+   "rac_crit_ps": 1034.4,
+   "lgu_crit_ps": 2339.9
+  },
+  {
+   "eb": 24,
+   "ab": 32,
+   "preinv": 0,
+   "tag": "eb24_ab32",
+   "rac_area": 66.35358,
+   "rac_power_mw": 0.04417,
+   "rac_area_rel": -0.604776378636561,
+   "rac_power_rel": -0.6893593079682114,
+   "pe_power_rel": -0.6741393565844859,
+   "lgu_power_rel": -0.42086491306286233,
+   "acc_power_rel": -0.6643777095661529,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.30356446464000003,
+    "LGUs": 0.05409389952,
+    "accumulator adders": 0.00375779088,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 221.9648,
+    "LGUs": 49.8816,
+    "accumulator adders": 4.2424,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.48301093476,
+   "core_power_mw": 467.37096799999995,
+   "core_area_rel": -0.4876329550018109,
+   "core_power_rel": -0.5174301071693856,
+   "rac_crit_ps": 1100.6,
+   "lgu_crit_ps": 2884.6
+  },
+  {
+   "eb": 16,
+   "ab": 32,
+   "preinv": 1,
+   "tag": "eb16_ab32_pi",
+   "rac_area": 55.38942,
+   "rac_power_mw": 0.039695,
+   "rac_area_rel": -0.6700825010855406,
+   "rac_power_rel": -0.7208312820873479,
+   "pe_power_rel": -0.7136387552615755,
+   "lgu_power_rel": -0.5210655372269282,
+   "acc_power_rel": -0.6643777095661529,
+   "conv_power_mw": 0.021206,
+   "parts_area_mm2": {
+    "PE array": 0.25226525952,
+    "LGUs": 0.04616097984,
+    "accumulator adders": 0.00375779088,
+    "output converters": 0.0050575104000000004
+   },
+   "parts_power_mw": {
+    "PE array": 195.05919999999998,
+    "LGUs": 41.251200000000004,
+    "accumulator adders": 4.2424,
+    "output converters": 2.714368
+   },
+   "core_area_mm2": 0.42377880996000006,
+   "core_power_mw": 431.83496799999995,
+   "core_area_rel": -0.5504650496164383,
+   "core_power_rel": -0.5541217394823895,
+   "rac_crit_ps": 1038.3,
+   "lgu_crit_ps": 2170.4
+  }
+ ],
+ "baseline": {
+  "parts_area_mm2": {
+   "PE array": 0.72518540544,
+   "LGUs": 0.08491392,
+   "accumulator adders": 0.0160683264
+  },
+  "parts_power_mw": {
+   "PE array": 681.1648,
+   "LGUs": 86.1312,
+   "accumulator adders": 12.6404
+  },
+  "core_area_mm2": 0.9427049211599999,
+  "core_power_mw": 968.5042000000001,
+  "bqu_fifo_area_mm2": 0.11653726932,
+  "bqu_fifo_power_mw": 188.56779999999998
+ }
+}

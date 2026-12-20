@@ -1,0 +1,56 @@
+# software/scripts/e4_accuracy.py --model facebook/opt-1.3b --bits 4 (Ravi's laptop, 2026-12-20)
+=== E4 accuracy, facebook/opt-1.3b, KV4 BCQ AS25, layers [0, 4, 8, 12, 16, 20], 1 x 2048 ===
+
+QK: quantization error 4.48e-02; FP16-LUT datapath error 3.94e-04, softmax TV 4.19e-04  (192 samples)
+  rule    EB   rel.err  x fp16   softmax TV  entry bits used  out bits needed  overflows
+  bound     8  1.96e-01  498.06     2.49e-01                7               10          0
+  bound    10  5.91e-02  149.85     6.72e-02                9               12          0
+  bound    12  1.50e-02   38.06     1.88e-02               11               14          0
+  bound    14  3.83e-03    9.72     4.45e-03               13               16          0
+  bound    16  9.79e-04    2.48     1.15e-03               15               18          0
+  bound    20  2.25e-04    0.57     2.45e-04               19               22          0
+  bound    24  2.20e-04    0.56     2.34e-04               23               26          0
+  oracle    8  1.03e-01  261.76     1.25e-01                8               11          0
+  oracle   10  2.78e-02   70.49     3.48e-02               10               13          0
+  oracle   12  6.96e-03   17.65     8.40e-03               12               15          0
+  oracle   14  1.77e-03    4.48     2.13e-03               13               17          0
+  oracle   16  5.03e-04    1.28     5.90e-04               15               19          0
+  oracle   20  2.21e-04    0.56     2.36e-04               19               23          0
+  oracle   24  2.20e-04    0.56     2.34e-04               23               27          0
+RESULT E4 QK: smallest EB with error <= FP16-LUT (bound rule): 20
+
+PV: quantization error 5.07e-02; FP16-LUT datapath error 3.20e-04  (192 samples)
+  rule    EB   rel.err  x fp16   entry bits used  out bits needed  overflows
+  bound     8  7.01e-01  2189.88                 6               12          0
+  bound    10  4.40e-01  1374.34                 8               14          0
+  bound    12  2.44e-01  761.53                10               16          0
+  bound    14  1.16e-01  361.97                12               18          0
+  bound    16  4.71e-02  147.18                14               20          0
+  bound    20  4.37e-03   13.66                18               24          0
+  bound    24  3.75e-04    1.17                22               28          0
+  oracle    8  1.76e-01  549.00                 8               13          0
+  oracle   10  6.31e-02  197.29                 9               15          0
+  oracle   12  1.94e-02   60.49                11               17          0
+  oracle   14  5.55e-03   17.33                13               19          0
+  oracle   16  1.49e-03    4.67                15               21          0
+  oracle   20  2.33e-04    0.73                19               25          0
+  oracle   24  2.00e-04    0.63                23               29          0
+RESULT E4 PV: smallest EB with error <= FP16-LUT (bound rule): none in sweep
+
+AW: quantization error 7.92e-02; FP16-LUT datapath error 4.46e-04  (18 samples)
+  rule    EB   rel.err  x fp16   entry bits used  out bits needed  overflows
+  bound     8  6.96e-01  1560.73                 7               11          0
+  bound    10  3.87e-01  868.01                 9               13          0
+  bound    12  1.25e-01  280.28                11               15          0
+  bound    14  2.37e-02   53.13                13               17          0
+  bound    16  5.44e-03   12.19                15               19          0
+  bound    20  5.21e-04    1.17                19               23          0
+  bound    24  3.34e-04    0.75                23               27          0
+  oracle    8  2.39e-01  536.74                 8               12          0
+  oracle   10  5.57e-02  124.80                 9               14          0
+  oracle   12  1.33e-02   29.77                11               16          0
+  oracle   14  3.45e-03    7.73                13               18          0
+  oracle   16  9.34e-04    2.09                15               20          0
+  oracle   20  3.37e-04    0.75                19               24          0
+  oracle   24  3.33e-04    0.75                23               28          0
+RESULT E4 AW: smallest EB with error <= FP16-LUT (bound rule): 24

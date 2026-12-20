@@ -45,7 +45,13 @@ module lut_core #(
     parameter KW_STEPS = 128,     // steps per Key column write (max NS of a Key GEMM)
     parameter VW = 128,           // columns per Value row write (head dim)
     parameter PW_B = 4,           // alphas per parameter write
-    parameter ALPHA_MB = 10       // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
+    parameter ALPHA_MB = 10,      // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
+    parameter INT_LUT = 0,        // E4 integer LUT entries + integer RACs (0 = off): rd_data words
+                                  // are then AB-bit integers (x 2^lsb_mem[m]), see lut_array.v
+    parameter EB = 16,
+    parameter AB = 32,
+    parameter PREINV = 0,         // E4 pre-inverted half-LUT index: w_mem holds fixed.preinv_pattern codes
+    parameter LSB_D = 1024        // E4: lsb_mem depth (activation rows)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -77,6 +83,7 @@ module lut_core #(
     reg [15:0] step_g    [0:STEP_D-1];
     reg [7:0]  step_i    [0:STEP_D-1];
     reg [3:0]  w_mem     [0:W_D-1];
+    reg [7:0]  lsb_mem   [0:LSB_D-1];   // E4: grid exponent of activation row m (fixed.choose_lsb)
 
     integer wq;
     always @(posedge clk) begin
@@ -155,6 +162,7 @@ module lut_core #(
     reg  [ROWS*COLS-1:0]       pe_en;
     reg  [ROWS-1:0]            lgu_valid, lgu_first, ws_pass;
     reg  [64*ROWS-1:0]         lgu_a, lgu_alpha, lgu_zp;
+    reg  [8*ROWS-1:0]          lgu_lsb;
     reg                        w_load, fifo_push, acc_clr, drain, acc_cnt_rst, acc_first;
     reg  [4*CN-1:0]            w_top;
     reg  [4*CN*ROWS-1:0]       fifo_din;
@@ -163,7 +171,7 @@ module lut_core #(
     integer r, c, j, q, s, g, i, tok, n;
     always @(posedge clk) begin
         pe_en <= 0; lgu_valid <= 0; lgu_first <= 0; ws_pass <= 0;
-        lgu_a <= 0; lgu_alpha <= 0; lgu_zp <= 0;
+        lgu_a <= 0; lgu_alpha <= 0; lgu_zp <= 0; lgu_lsb <= 0;
         w_load <= 0; fifo_push <= 0; acc_clr <= 0; drain <= 0; acc_cnt_rst <= 0; acc_first <= 0;
         w_top <= 0; fifo_din <= 0; acc_base <= 0;
         if (mode) begin
@@ -199,6 +207,7 @@ module lut_core #(
                 s   = f*ROWS + r;
                 if (tok >= 0 && tok < M) begin
                     lgu_valid[r] <= 1;
+                    if (INT_LUT != 0) lgu_lsb[8*r +: 8] <= lsb_mem[tok];
                     if (s < NS) begin
                         g = step_g[s]; i = step_i[s];
                         lgu_first[r] <= (i == 0);
@@ -219,6 +228,7 @@ module lut_core #(
             g = step_g[k]; i = step_i[k];
             lgu_valid[0] <= 1;
             lgu_first[0] <= (i == 0);
+            if (INT_LUT != 0) lgu_lsb[7:0] <= lsb_mem[m];
             for (j = 0; j < 4; j = j + 1) begin
                 lgu_a[16*j +: 16] <= act_mem[m*Kp + 4*g + j];
                 lgu_alpha[16*j +: 16] <= alpha_mem[(4*g + j)*B + i];
@@ -236,10 +246,10 @@ module lut_core #(
     end
 
     lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW),
-                .ALPHA_MB(ALPHA_MB)) u_array (
+                .ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_array (
         .clk(clk), .rst(rst), .mode_ws(mode), .pe_en(pe_en),
         .lgu_valid(lgu_valid), .lgu_first(lgu_first),
-        .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp),
+        .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp), .lgu_lsb(lgu_lsb),
         .w_load(w_load), .w_top(w_top), .ws_pass(ws_pass),
         .fifo_push(fifo_push), .fifo_din(fifo_din),
         .acc_clr(acc_clr), .drain(drain),

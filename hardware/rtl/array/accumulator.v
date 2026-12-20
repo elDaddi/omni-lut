@@ -7,8 +7,13 @@
 // The address is base + a per-bank counter that counts the bank's writes
 // since cnt_rst: counting up (WS: token index) or down from rows-1
 // (OS-V drain: the bottom PE row sees the array rows in reverse order).
+// INT_LUT (extension E4, off by default = 0): the words are AB-bit integers
+// (sign-extended to 32 bits) and the adders are AB-bit integer adders (wrap);
+// conversion to FP32 is fix_to_fp32 on the read side (one per output lane).
 `default_nettype none
 module accumulator #(
+    parameter INT_LUT = 0,
+    parameter AB    = 32,
     parameter C     = 4,
     parameter NRAC  = 32,
     parameter ROWS  = 32,
@@ -34,8 +39,13 @@ module accumulator #(
             wire [32*NRAC-1:0] old = first ? {32*NRAC{1'b0}} : bank[addr];
             wire [32*NRAC-1:0] sum;
             for (j = 0; j < NRAC; j = j + 1) begin : g_add
-                fp_add #(.EW(8), .MW(23)) u_add (.a(old[32*j +: 32]), .b(din[32*(NRAC*c + j) +: 32]),
-                                                .y(sum[32*j +: 32]));
+                if (INT_LUT == 0) begin : g_fp
+                    fp_add #(.EW(8), .MW(23)) u_add (.a(old[32*j +: 32]), .b(din[32*(NRAC*c + j) +: 32]),
+                                                    .y(sum[32*j +: 32]));
+                end else begin : g_int
+                    wire [AB-1:0] s = old[32*j +: AB] + din[32*(NRAC*c + j) +: AB];
+                    assign sum[32*j +: 32] = {{(33-AB){s[AB-1]}}, s[AB-2:0]};
+                end
             end
             always @(posedge clk) begin
                 if (cnt_rst) cnt <= 0;

@@ -13,14 +13,27 @@
 //   en+pass: acc <= psum_in               (no read: WS row without a step,
 //                                          or OS-V drain down the psum chain)
 //   clr:     acc <= +0
+//
+// INT_LUT (extension E4, off by default = 0): the LUT holds EB-bit integer
+// entries (lgu.v INT_LUT) and the accumulator is an AB-bit integer adder
+// (wraps), software/omnilut/lut/fixed.py. The read negation -e is ~e plus the
+// adder's carry-in, so there is no negator and no FP32 converter. acc /
+// psum stay 32-bit words: the AB-bit sum sign-extended (AB <= 32).
+// PREINV (E4 option, off by default = 0): patterns arrive with the half-LUT
+// index pre-inverted (fixed.preinv_pattern), so idx = k with no inverters.
 `default_nettype none
-module rac (
+module rac #(
+    parameter INT_LUT = 0,
+    parameter EB      = 16,
+    parameter AB      = 32,
+    parameter PREINV  = 0
+) (
     input  wire         clk,
     input  wire         clr,        // acc <= +0 (takes priority over en)
     input  wire         en,         // do one read-and-accumulate
     input  wire         pass,       // with en: acc <= psum_in
     input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
-    input  wire [255:0] lut,        // entry k at [16k+15:16k], see lgu.v
+    input  wire [16*EB-1:0] lut,        // entry k at [16k+15:16k], see lgu.v
     input  wire         first,
     input  wire [3:0]   pattern,
     input  wire [31:0]  psum_in,
@@ -28,13 +41,36 @@ module rac (
 );
     wire       s0  = pattern[3];
     wire [2:0] k   = pattern[2:0];
-    wire [3:0] idx = first ? pattern : {1'b0, s0 ? k : ~k};
-    wire [15:0] e   = lut[16*idx +: 16];
+    wire [2:0] kk  = (PREINV != 0) ? k : (s0 ? k : ~k);
+    wire [3:0] idx = first ? pattern : {1'b0, kk};
+    // E4: 16:1 entry mux as an explicit array, so an EB that is not a power
+    // of two is not synthesized as a shifter by EB*idx. The FP path keeps the
+    // original expression (same netlist as before E4).
+    wire [EB-1:0] ent [0:15];
+    genvar q;
+    generate
+        for (q = 0; q < 16; q = q + 1) begin : g_ent
+            assign ent[q] = lut[EB*q +: EB];
+        end
+    endgenerate
+    wire [EB-1:0] e = (INT_LUT == 0) ? lut[16*idx +: 16] : ent[idx];
     wire        neg = ~first & ~s0;
-    wire [15:0] v16 = {e[15] ^ neg, e[14:0]};
-    wire [31:0] v32, sum;
-    fp16_to_fp32 u_cvt (.a(v16), .y(v32));
-    fp_add #(.EW(8), .MW(23)) u_acc (.a(mode_ws ? psum_in : acc), .b(v32), .y(sum));
+    wire [31:0] base = mode_ws ? psum_in : acc;
+    wire [31:0] sum;
+    generate if (INT_LUT == 0) begin : g_fp
+        wire [15:0] v16 = {e[15] ^ neg, e[14:0]};
+        wire [31:0] v32;
+        fp16_to_fp32 u_cvt (.a(v16), .y(v32));
+        fp_add #(.EW(8), .MW(23)) u_acc (.a(base), .b(v32), .y(sum));
+    end else begin : g_int
+        wire [AB-1:0] ve = {{(AB-EB){e[EB-1]}}, e};
+        wire [AB-1:0] s  = base[AB-1:0] + (neg ? ~ve : ve) + {{(AB-1){1'b0}}, neg};
+        if (AB < 32) begin : g_ext
+            assign sum = {{(32-AB){s[AB-1]}}, s};
+        end else begin : g_full
+            assign sum = s;
+        end
+    end endgenerate
 
     always @(posedge clk) begin
         if (clr)     acc <= 32'd0;

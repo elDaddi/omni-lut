@@ -31,7 +31,11 @@ module lut_array #(
     parameter NRAC  = 32,
     parameter ACC_DEPTH = 256,
     parameter AW    = 16,
-    parameter ALPHA_MB = 10       // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
+    parameter ALPHA_MB = 10,      // E10 mantissa-limited scale multipliers (10 = off), see lgu.v
+    parameter INT_LUT = 0,        // E4 integer LUT entries + integer RACs (0 = off), see lgu.v / rac.v
+    parameter EB = 16,            // E4 LUT entry width (16 when INT_LUT = 0)
+    parameter AB = 32,            // E4 accumulator width
+    parameter PREINV = 0          // E4 pre-inverted half-LUT index (0 = off)
 ) (
     input  wire                      clk,
     input  wire                      rst,
@@ -43,6 +47,7 @@ module lut_array #(
     input  wire [64*ROWS-1:0]        lgu_a,
     input  wire [64*ROWS-1:0]        lgu_alpha,
     input  wire [64*ROWS-1:0]        lgu_zp,
+    input  wire [8*ROWS-1:0]         lgu_lsb,      // E4 grid exponent per row (ignored when off)
     // WS weight load (shift down the columns)
     input  wire                      w_load,
     input  wire [4*NRAC*COLS-1:0]    w_top,
@@ -68,14 +73,14 @@ module lut_array #(
     // ---------------- LGUs ----------------
     wire         l_valid [0:ROWS-1];
     wire         l_first [0:ROWS-1];
-    wire [255:0] l_lut   [0:ROWS-1];
+    wire [16*EB-1:0] l_lut [0:ROWS-1];
     genvar r, c;
     generate
         for (r = 0; r < ROWS; r = r + 1) begin : g_lgu
-            lgu #(.ALPHA_MB(ALPHA_MB)) u_lgu (.clk(clk), .rst(rst),
+            lgu #(.ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .PREINV(PREINV)) u_lgu (.clk(clk), .rst(rst),
                        .in_valid(lgu_valid[r]), .in_first(lgu_first[r]),
                        .in_a(lgu_a[64*r +: 64]), .in_alpha(lgu_alpha[64*r +: 64]),
-                       .in_zp(lgu_zp[64*r +: 64]),
+                       .in_zp(lgu_zp[64*r +: 64]), .in_lsb(lgu_lsb[8*r +: 8]),
                        .out_valid(l_valid[r]), .out_first(l_first[r]),
                        .out_lut(l_lut[r]));
         end
@@ -94,7 +99,7 @@ module lut_array #(
     endgenerate
 
     // ---------------- PE grid (PE index P = r*COLS + c) ----------------
-    wire [255:0]       p_lut   [0:ROWS*COLS-1];
+    wire [16*EB-1:0]   p_lut   [0:ROWS*COLS-1];
     wire               p_first [0:ROWS*COLS-1];
     wire               p_valid [0:ROWS*COLS-1];
     wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
@@ -107,11 +112,11 @@ module lut_array #(
                 localparam integer PU = (r == 0) ? P : P - COLS;     // neighbour above
                 // LUT source: WS = left neighbour (LGU r for c = 0); OS-V = LGU 0 broadcast
                 wire         src_valid = !mode_ws ? l_valid[0] : (c == 0 ? l_valid[r] : p_valid[PL]);
-                wire [255:0] src_lut   = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
+                wire [16*EB-1:0] src_lut = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
                 wire         src_first = !mode_ws ? l_first[0] : (c == 0 ? l_first[r] : p_first[PL]);
                 wire [4*NRAC-1:0]  w_src  = (r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
-                pe #(.NRAC(NRAC)) u_pe (
+                pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_pe (
                     .clk(clk), .rst(rst), .mode_ws(mode_ws),
                     .lut_load(src_valid & pe_en[P]), .lut_in(src_lut),
                     .first_in(src_first),
@@ -136,7 +141,7 @@ module lut_array #(
             assign bot_psum[32*NRAC*c +: 32*NRAC] = p_psum[(ROWS-1)*COLS + c];
         end
     endgenerate
-    accumulator #(.C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW)) u_acc (
+    accumulator #(.INT_LUT(INT_LUT), .AB(AB), .C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW)) u_acc (
         .clk(clk), .cnt_rst(acc_cnt_rst), .count_down(~mode_ws), .base(acc_base),
         .first(acc_first), .valid(mode_ws ? bot_v : {COLS{drain}}),
         .din(bot_psum), .rd_addr(rd_addr), .rd_data(rd_data));

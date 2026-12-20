@@ -1,0 +1,14 @@
+# Static key-range widening, step 2: the validation picks run once on test.
+# Validation (e6v_val_opt1.3b.yaml, WikiText-2 validation): KV3 best x1.15
+# (15.579 vs 15.793 at x1.0), KV4 best x1.05 (15.198 vs 15.236). The KV3 pick
+# was already measured on test and C4 (e6c rows: 15.059 / 16.878), so only
+# KV4 x1.05 runs here. Baselines KV4 14.726 (WikiText-2) / 16.654 (C4).
+models:
+  - facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e6v_test_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq,
+           e6_tokens: 0}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e6_fixed: 1.05}

@@ -62,12 +62,8 @@ def key_steps(head_dim, quant, g=4):
         high_groups = ceil(n_high / g)
     elif quant.as_bit_layout == "scattered":
         high_groups = min(n_high, n_groups)
-    elif quant.as_bit_layout == "measured":
-        if quant.as_bit_touched_frac is None:
-            raise ValueError("as_bit_layout measured needs as_bit_touched_frac")
-        high_groups = round(quant.as_bit_touched_frac * n_groups)   # mean over heads
     else:
-        raise ValueError(f"as_bit_layout must be packed, scattered or measured, got {quant.as_bit_layout}")
+        raise ValueError(f"as_bit_layout must be packed or scattered, got {quant.as_bit_layout}")
     return high_groups * quant.k_bits_high + (n_groups - high_groups) * quant.k_bits
 
 

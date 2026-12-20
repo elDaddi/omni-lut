@@ -78,15 +78,6 @@ class KVQuantConfig:
     as_bit_frac: float = 0.0      # A4 AS-Bit: fraction of key channels at high bits
     as_bit_high: int | None = None    # high bit width (default k_bits + 1)
     as_bit_score: str = "attention"   # "attention" (E[Q^2]-weighted) | "mse"
-    # E5 study (omnilut.quant.e5_perm; not in the paper). as_bit_unit "channel"
-    # = paper (any channels; E5's offline reorder packs them into frac of the
-    # LUT groups at no run-time cost); "group" = top frac of LUT groups of
-    # as_bit_group consecutive channels in the natural order (the no-E5
-    # baseline at the same lookup cost). e5_report adds the touched-group
-    # fractions (natural order and after E5) to the result rows.
-    as_bit_unit: str = "channel"
-    as_bit_group: int = 4
-    e5_report: bool = False
     # Keep the first n token positions of K and V in full precision (attention
     # sink). They are also left out of the dynamic min/max statistics.
     # Not in the paper; costs n FP16 K/V vectors per layer.
@@ -151,11 +142,6 @@ class KVQuantConfig:
     s3_names: list | None = None  # layer names, or {layer name: [head, ...]} for heads
 
     def __post_init__(self):
-        if self.as_bit_unit not in ("channel", "group"):
-            raise ValueError(f"unknown as_bit_unit {self.as_bit_unit!r}")
-        if self.as_bit_unit != "channel" and not (self.as_bit_frac and self.mode == "omni"
-                                                  and self.k_quant in CALIBRATED_K):
-            raise ValueError("as_bit_unit 'group' needs calibrated keys with AS-Bit")
         if self.mode == "uniform":
             self.k_quant = self.v_quant = "uniform"
         for r in (self.k_rotate, self.v_rotate):
@@ -245,8 +231,6 @@ class KVQuantConfig:
                 s += f"h{self.as_bit_high}"
             if self.as_bit_score != "attention":
                 s += f"{self.as_bit_score}"
-            if self.as_bit_unit == "group":
-                s += f"grp{self.as_bit_group}"
         s += f"-v{self.v_quant}"
         if self.v_quant == "bcuq_chan":
             s += f"b{self.v_group_size or 128}" + ("" if self.v_tail_fp else "-notail")

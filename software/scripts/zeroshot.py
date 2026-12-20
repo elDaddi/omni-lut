@@ -95,12 +95,6 @@ def run(model_name, pairs, tasks, batch_size=16, limit=None, dtype=None, device=
                        **{t: acc[t] for t in tasks},
                        avg=round(sum(acc[t]["headline"] for t in tasks) / len(tasks), 2),
                        seconds=round(time.time() - t0, 1))
-            if cfg.mode == "omni" and (cfg.e5_report or cfg.as_bit_unit != "channel"):
-                from omnilut.quant.e5_perm import layout_stats
-                row.update(as_bit_unit=cfg.as_bit_unit,
-                           e5=layout_stats(kqs, cfg.head_dim, cfg.key_rope == "post",
-                                           cfg.as_bit_group) if kqs else None)
-                print(f"E5 {row['config']}: {row['e5']}", flush=True)
             print("RESULT " + "  ".join(f"{t} {acc[t]['headline']:.2f}" for t in tasks)
                   + f"  | {row['config']}", flush=True)
             print(json.dumps(row), flush=True)

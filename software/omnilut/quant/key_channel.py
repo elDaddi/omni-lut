@@ -132,19 +132,12 @@ def channel_mse(k_cal: torch.Tensor, zp: torch.Tensor, alpha: torch.Tensor,
 
 
 def as_bit_allocate(q_energy: torch.Tensor, mse_low: torch.Tensor, mse_high: torch.Tensor,
-                    frac: float, unit: str = "channel", group: int = 4) -> torch.Tensor:
+                    frac: float) -> torch.Tensor:
     """AS-Bit (paper Sec. III-C, Eq. 3-5).
 
     dJ_d = E[Q^2]_d * (MSE_b[d] - MSE_bh[d]); the top `frac` of channels by
     dJ get the high bit width. Returns a bool mask (C,) of high-bit channels.
-    unit "group" (E5 study, not in the paper): the top `frac` of LUT groups of
-    `group` consecutive channels (natural order) by summed dJ instead.
     """
-    if unit == "group":
-        from .e5_perm import group_mask
-        return group_mask(q_energy.float() * (mse_low - mse_high), frac, group)
-    if unit != "channel":
-        raise ValueError(f"unknown as_bit_unit {unit!r}")
     C = q_energy.numel()
     n_high = int(round(frac * C))
     mask = torch.zeros(C, dtype=torch.bool)
@@ -163,8 +156,7 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
                             fit_cache: dict | None = None,
                             cache_key=None, bcq_init: str = "greedy",
                             bcq_offset: str = "mid", fit_w: torch.Tensor | None = None,
-                            fit_w_tag=None, alpha_mant: int | None = None,
-                            as_bit_unit: str = "channel", as_bit_group: int = 4) -> ChannelBCQuant:
+                            fit_w_tag=None, alpha_mant: int | None = None) -> ChannelBCQuant:
     """Build one layer's Key quantizer from calibration keys k_cal (N, C).
 
     With as_bit_frac > 0, channels chosen by AS-Bit use as_bit_high bits
@@ -207,7 +199,7 @@ def calibrate_key_quantizer(k_cal: torch.Tensor, bits: int, method: str,
             weight = torch.ones(C)
         else:
             raise ValueError(f"unknown as_bit_score {as_bit_score!r}")
-        high = as_bit_allocate(weight, mse_l, mse_h, as_bit_frac, as_bit_unit, as_bit_group)
+        high = as_bit_allocate(weight, mse_l, mse_h, as_bit_frac)
         alpha = torch.where(high[:, None], alpha_h, _pad(alpha, bh))
         zp = torch.where(high, zp_h, zp)
         bit_vec[high] = bh

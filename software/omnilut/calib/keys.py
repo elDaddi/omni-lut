@@ -39,8 +39,7 @@ def build_key_quantizers(stats: CalibStats, cfg: KVQuantConfig, verbose: bool = 
             as_bit_score=cfg.as_bit_score, fit_cache=fit_cache, cache_key=ckey,
             bcq_init=cfg.bcq_init, bcq_offset=cfg.bcq_offset,
             fit_w=fw, fit_w_tag=("attn", cfg.k_fit_mix) if aw else None,
-            alpha_mant=mant, as_bit_unit=getattr(cfg, "as_bit_unit", "channel"),
-            as_bit_group=getattr(cfg, "as_bit_group", 4))
+            alpha_mant=mant)
     if verbose:
         avg = sum(q.avg_bits() for q in out.values()) / max(len(out), 1)
         print(f"  key quantizers ({cfg.k_quant}, {len(out)} layers): "

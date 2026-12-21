@@ -9,6 +9,7 @@ results/
   figures/               PNG + CSV of every figure
   make_figures.py        draws the figures from the logs, the synthesis results and the simulator
   test_vectors/          RTL test vectors (generated, not committed)
+  extensions/            extension result rows, figures/ and make_ext_figures.py (extensions branch; see extensions/README.md)
 ```
 
 New perplexity and zero-shot runs append JSON lines to `results/*.jsonl` (not committed).

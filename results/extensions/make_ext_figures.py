@@ -64,8 +64,19 @@ def fig_e1():
         pl("layer", "static, per layer", color=G1, marker="s", ms=5, lw=1.2)
         pl("head", "static, per head", color=G2, marker="^", ms=6, lw=1.2)
         pl("asbit", "static, per channel (AS-Bit 50%)", color=G1, marker="D", ms=5, lw=0, mfc="white")
-        pl("e1", "E1 elastic bit-planes (hand-set)", color=ACC, marker="o", ms=6, lw=2)
-        pl("tuned", "E1 auto-tuned policy", color=ACC, marker="*", ms=11, lw=0)
+        pl("e1", "E1, hand-set policy", color=ACC, marker="o", ms=6, lw=1.6, ls="--", mfc="white", alpha=0.85)
+        pl("tuned", "E1, auto-tuned policy", color=ACC, marker="*", ms=13, lw=2.4)
+        if "tuned" in d:
+            # arrow from each hand-set point to the auto-tuned pick of the same bit budget
+            for (xh, yh), (xt, yt) in zip(d["e1"], d["tuned"]):
+                ax.annotate("", xy=(xt, yt + 0.006), xytext=(xh, yh - 0.006),
+                            arrowprops=dict(arrowstyle="->", color=ACC, lw=1.1))
+                mx, my = (xh + xt) / 2, (yh + yt) / 2
+                ax.text(mx + 0.003, my - 0.004, f"{yt - yh:+.2f}".replace("-", "\u2212"), fontsize=9,
+                        color=ACC, va="top", ha="left", fontweight="bold")
+        else:
+            ax.text(0.03, 0.12, "auto-tuned policy searched on OPT-1.3B only", transform=ax.transAxes,
+                    fontsize=8, color=G1)
         ax.set_title(name + ", WikiText-2", fontsize=10.5, color="#222")
         ax.set_xlabel("average K/V bits per element (2K cache)")
         ax.set_xlim(3.13, 3.40)

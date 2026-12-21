@@ -201,21 +201,24 @@ LUT path, with no FP16 side copy), the newest 16–512 tokens get one or two ext
 planes, and old tokens can drop a plane. It costs nothing in the datapath because
 the BQU's greedy encoder makes every prefix of a token's planes a valid
 lower-precision code: lowering a token's precision means reading fewer planes, with
-no re-encoding.
+no re-encoding. Which tokens get how many planes (the policy) is picked by a search
+rather than by hand (see "Auto-tuned policy" below).
 
 ![E1 elastic bit-planes vs static allocations](results/extensions/figures/fig_e1_elastic_planes.png)
 
-*Orange: E1 (circles: hand-set policy, stars: auto-tuned policy, below). Grey: static
-allocations that give the extra bits to fixed channels (AS-Bit 50 %), layers or heads. At equal
-average bits E1 is better on both model sizes.*
+*Orange: E1. Dashed circles: the hand-set policy; solid stars: the auto-tuned policy
+(arrows: the PPL gain at the same bit budget, see below; searched on OPT-1.3B only).
+Grey: static allocations that give the extra bits to fixed channels (AS-Bit 50 %),
+layers or heads. At equal average bits E1 is better on both model sizes.*
 
 | OPT-1.3B, bits per element | 3.125 (KV3) | 3.16 | 3.25 | 3.38 | 4.125 (KV4) |
 |---|---|---|---|---|---|
 | Uniform (paper) | 15.27 | | | | 14.73 |
 | Best static (layer / head / channel) | | 15.15 | 15.04 | 14.98 | |
-| **E1 elastic** | | **14.98** | **14.92** | **14.83** | |
+| E1, hand-set policy | | 14.98 | 14.92 | 14.83 | |
+| **E1, auto-tuned policy** | | **14.91** (3.15) | **14.87** (3.20) | | |
 
-On OPT-6.7B the same schedules give 11.04 / 11.02 / 10.95 (static: 11.28 / 11.21 /
+On OPT-6.7B the hand-set schedules give 11.04 / 11.02 / 10.95 (static: 11.28 / 11.21 /
 11.20; KV3 11.30, KV4 10.92).
 
 Code: `software/omnilut/elastic.py`, options `e1*`; configs `software/configs/e1_e7_opt1.3b.yaml`,

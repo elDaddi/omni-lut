@@ -72,12 +72,3 @@ def test_parse_labels():
               "bfp:block8:16:8", "mf:4:3"):
         assert parse_format(s).label()
 
-
-def test_gsum_rule_safe_and_near_oracle():
-    a, W = _pv(seed=5)
-    for eb in (16, 20):
-        og, sg = lut_gemm_format(a, W, LutFormat("row", eb, "gsum"))
-        oo, so = lut_gemm_format(a, W, LutFormat("row", eb, "oracle"))
-        ob, _ = lut_gemm_format(a, W, LutFormat("row", eb, "bound"))
-        assert sg.entry_overflow == 0
-        assert _rel(og, a, W) <= _rel(ob, a, W) + 1e-12

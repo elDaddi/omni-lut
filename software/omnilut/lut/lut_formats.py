@@ -12,9 +12,6 @@ LutFormat("row", eb) here gives the same numbers as lut_gemm_fixed):
   -------   -------------------------------  --------------------------------------
   fp16      FP16 table, FP32 RAC (paper)     -
   row       EB-bit ints, one grid per row    rule: "bound" (E3: max|a| x B_W, offline B_W)
-                                             "gsum" (max over groups of sum_j |a_j| max_i alpha_ji
-                                              + |sum_j a_j zp_j|: one multiply-add per row of
-                                              the quantized matrix, e.g. per token in softmax)
                                              "tight" (max over groups of max|a_g| x B_g,
                                               B_g stored per group) | "oracle" (largest
                                               entry of the row, needs a pass over the tables)
@@ -161,14 +158,6 @@ def _row_lsb(fmt_rule, width, ap, Wp, c, t, M, G, b, groups=None):
     elif fmt_rule == "tight":
         Bg, amax = _group_bounds(ap, Wp, G, b)
         bnd = (amax[:, groups, None] * Bg[None, groups]).amax((1, 2))
-    elif fmt_rule == "gsum":
-        # per group: sum_j |a_j| (max_i alpha_{j,i}) + |sum_j a_j zp_j| from per-row (token /
-        # channel) metadata, i.e. the oracle with the planes' alphas replaced by their max
-        A = Wp.alpha.double().abs().amax(1)                                      # (Kp,)
-        av = ap.double().abs()
-        g1 = (av * A[None]).reshape(M, G, GROUP).sum(-1)
-        g1 = g1 + (ap.double() * Wp.zp.double()[None]).reshape(M, G, GROUP).sum(-1).abs()
-        bnd = g1[:, groups].amax(1)
     elif fmt_rule == "oracle":
         bnd = _table_bound(c, t, M, G, b)[:, groups].amax((1, 2))
     else:

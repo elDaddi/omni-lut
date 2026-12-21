@@ -1,16 +1,26 @@
 # E3 follow-up: which number format for the LUT entries? (21 Dec 2026)
 
-**Verdict: keep E3 as it is (integer entries on one grid per row, EB 24 / AB 32).** None of the other
-formats beats it on hardware at equal accuracy. The only upgrade is 20-bit entries with a tighter row
-exponent. The "oracle" rule (largest entry of the row) passes everywhere and gives -5.3 % core area,
--3.1 % core power and -0.5 to -1.2 % system energy vs EB 24. That gain is small, and the oracle needs a
-max pass, so it is optional. A cheap stand-in for it ("gsum", one multiply-add per token) is in the code
-but not yet run on real tensors.
+**Verdict: switch E3 to 20-bit entries with the "gsum" row exponent (EB 20 / AB 32).** On real
+OPT-1.3B tensors gsum gives exactly the oracle's accuracy, at or below the FP16-LUT error on every GEMM
+kind (QK 0.56×, PV 0.73×, AW 0.75×; log `e3_gsum_opt1.3b.log`). It is also more accurate than EB 24 with
+the bound rule (PV 1.17×). In hardware it is -5.3 % core area, -3.1 % core power and -0.5 to -1.2 %
+system energy vs EB 24. 16-bit entries are still not enough with any rule (PV 4.7×).
 
-Why the room is small: in the E3 core the LUT register and the entry mux are the only parts that scale
-with the entry width. EB 24 -> EB 16 is only -10 % core area and -5 % core power. The 32-bit
-accumulator adder and register stay the same in every format. Whatever saves entry bits has to cost
-less than that.
+The gsum rule: for each group of 4 rows of the quantized matrix,
+Σ_j |a_j|·max_i α_j,i + |Σ_j a_j zp_j|, then the max over groups. It is one FP16 multiply-add per row
+(per token for P·V, using the per-token scales already stored; per channel for Q·Kᵀ; per input
+channel for AW) and a max tree. All of it runs on the activation row before its tables are built, for
+example in the softmax pass for P·V. The bound is always ≥ every table entry, so nothing can overflow.
+The cost is not synthesized: it is an FP16 MAC and comparator per lane in the vector/softmax path, small
+next to the GEMM. The datapath is the existing E3 RTL with EB = 20.
+
+Every other format loses to it:
+- Block floating point (one exponent per table) needs a shifter in every RAC, which costs more than it saves.
+- Sink split and per-group bounds are not accurate enough at 20 bits.
+- Mini-floats and power-of-two entries are far worse on accuracy and also cost more hardware.
+
+Why the room is small anyway: in the E3 core the LUT register and the entry mux are the only parts that
+scale with the entry width; the 32-bit accumulator stays the same in every format.
 
 ## Accuracy, real OPT-1.3B tensors (KV4 BCQ AS25, W4; 6 layers, 192 QK / 192 PV / 18 AW samples)
 Error relative to the exact sum of the same quantized operands, as a multiple of the paper's FP16-LUT
@@ -21,7 +31,9 @@ datapath error (QK 3.9e-4, PV 3.2e-4, AW 4.5e-4; quantization error itself is 4.
 |---|---:|---:|---:|---:|
 | FP16 entries + FP32 RAC (paper) | 16 | 1.00 | 1.00 | 1.00 |
 | **E3 row grid, bound rule, EB 24** | 24 | 0.56 | 1.17 | 0.75 |
+| **row grid, gsum rule, EB 20** (separate run) | 20 | 0.56 | 0.73 | 0.75 |
 | row grid, oracle rule, EB 20 | 20 | 0.56 | 0.73 | 0.75 |
+| row grid, gsum rule, EB 16 (separate run) | 16 | 1.28 | 4.67 | 2.09 |
 | row grid, bound rule, EB 20 | 20 | 0.57 | 13.7 | 1.17 |
 | row grid, tight rule (per-group bound), EB 20 | 20 | 0.57 | 7.3 | 0.98 |
 | sink split (sink group own grid) + tight, EB 20 | 20 | 0.57 | 3.4 | 0.98 |
@@ -46,7 +58,7 @@ bits, so it can never beat a row grid of EB + S bits; it only narrows the stored
 |---|---:|---:|---:|---:|---:|---|
 | paper FP16 + FP32 | 167.9 | 0.943 | +95 % | 969 | +107 % | +17 / +28 / +43 % |
 | **E3 row EB 24** | 66.4 | 0.483 | 0 | 467 | 0 | 0 |
-| row EB 20 (oracle / tight / split rules) | 62.1 | 0.458 | -5.3 % | 453 | -3.1 % | -0.5 / -0.8 / -1.2 % |
+| **row EB 20 (gsum; also oracle / tight / split)** | 62.1 | 0.458 | -5.3 % | 453 | -3.1 % | -0.5 / -0.8 / -1.2 % |
 | row EB 16 | 57.9 | 0.434 | -10.2 % | 445 | -4.9 % | -0.8 / -1.3 / -1.9 % |
 | block FP per table EB 16 S 8 | 71.0 | 0.487 | +0.9 % | 498 | +6.5 % | +1.1 / +1.7 / +2.6 % |
 | block FP per table EB 16 S 4 | 66.8 | 0.471 | -2.4 % | 479 | +2.4 % | +0.4 / +0.6 / +0.9 % |
@@ -61,18 +73,18 @@ The row-grid rules change only how the controller picks the exponent, not the da
 - split: a second pass and one FP32 add per output.
 - oracle: the largest table entry of the row, which needs the tables (or a second LGU pass) before the
   grid is known.
-- gsum (new, not yet measured on real data): per group, Σ_j |a_j|·max_i α_j,i + |Σ_j a_j zp_j|. This is
+- gsum: per group, Σ_j |a_j|·max_i α_j,i + |Σ_j a_j zp_j|. This is
   one multiply-add per token for P·V, done in the softmax pass from the per-token scales already stored.
-  It is always ≥ the oracle and close to it.
+  It is always ≥ the oracle, and on real tensors it picked the same grid.
 
 The block FP RTL (`BFP_S` on lgu/rac/pe) is bit-exact against the golden model (one PE row, OS-V + WS;
 EB 16/S 8 and EB 12/S 4). It loses because the shifter sits in every RAC, and that costs more than the
 narrower LUT register saves.
 
 ## Ranking (accuracy at or near FP16, then hardware)
-1. **E3 row grid EB 24, bound rule**: the current design. Simplest, no extra pass, accuracy ≈ FP16.
-2. Row grid EB 20, oracle (or gsum, if it holds on real data): -5 % area, -3 % power, ~-1 % energy;
-   needs an exponent pass.
+1. **Row grid EB 20, gsum rule**: ≤ FP16 error everywhere, -5 % area, -3 % power, ~-1 % energy vs EB 24;
+   one multiply-add per row for the exponent.
+2. Row grid EB 24, bound rule (E3 as committed on 20 Dec): no exponent pass, P·V 1.17× FP16.
 3. Block FP per table, EB 16, S 8–12: FP16-level accuracy but +1 to +7 % hardware vs EB 24.
 4. Sink split / tight rule at EB 20: cheap but PV error 3–7× FP16 (still 15× below the quantization
    error, so a PPL run could clear it, but the gain is only the EB 20 row above).

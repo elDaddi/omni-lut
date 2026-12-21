@@ -1,0 +1,41 @@
+calibration: loading ..\omni-lut\results\calib_cache\facebook__opt-1.3b_n16_L2048_t256_s0_kf1.pt
+  key quantizers (bcq, 24 layers): avg key bits 4.250, 195.7s
+layer 0 done (19s)
+layer 4 done (34s)
+layer 8 done (50s)
+layer 12 done (66s)
+layer 16 done (82s)
+layer 20 done (97s)
+
+=== E3 LUT entry formats, facebook/opt-1.3b, KV4 BCQ AS25, layers [0, 4, 8, 12, 16, 20], 1 x 2048 ===
+
+QK: quantization error 4.48e-02; FP16-LUT error 3.94e-04 (192 samples)
+  format                   bits  rel.err   x fp16  softmax TV  entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.94e-04     1.00    4.19e-04      0    0    0
+  row-bound-eb24             24  2.20e-04     0.56    2.34e-04     23   26    0
+  row-oracle-eb20            20  2.21e-04     0.56    2.36e-04     19   23    0
+  row-gsum-eb20              20  2.21e-04     0.56    2.36e-04     19   23    0
+  row-gsum-eb16              16  5.03e-04     1.28    5.90e-04     15   19    0
+
+PV: quantization error 5.07e-02; FP16-LUT error 3.20e-04 (192 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.20e-04     1.00                  0    0    0
+  row-bound-eb24             24  3.75e-04     1.17                 22   28    0
+  row-oracle-eb20            20  2.33e-04     0.73                 19   25    0
+  row-gsum-eb20              20  2.33e-04     0.73                 19   25    0
+  row-gsum-eb16              16  1.49e-03     4.67                 15   21    0
+
+AW: quantization error 7.92e-02; FP16-LUT error 4.46e-04 (18 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  4.46e-04     1.00                  0    0    0
+  row-bound-eb24             24  3.34e-04     0.75                 23   27    0
+  row-oracle-eb20            20  3.37e-04     0.75                 19   24    0
+  row-gsum-eb20              20  3.37e-04     0.75                 19   24    0
+  row-gsum-eb16              16  9.34e-04     2.09                 15   20    0
+
+RESULT fp16-lut/fp32-rac        QK     1.00x  PV     1.00x  AW     1.00x   <= fp16 everywhere
+RESULT row-bound-eb24           QK     0.56x  PV     1.17x  AW     0.75x
+RESULT row-oracle-eb20          QK     0.56x  PV     0.73x  AW     0.75x   <= fp16 everywhere
+RESULT row-gsum-eb20            QK     0.56x  PV     0.73x  AW     0.75x   <= fp16 everywhere
+RESULT row-gsum-eb16            QK     1.28x  PV     4.67x  AW     2.09x
+(309s)

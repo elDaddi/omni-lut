@@ -18,6 +18,8 @@ module tb_pe_row;
     parameter ALPHA_MB = 10;      // E10 (10 = off)
     parameter INT_LUT = 0;        // E4 (0 = off): +dir case from hardware/scripts/export_e4_vectors.py
     parameter EB = 16, AB = 32, PREINV = 0;
+    parameter BFP_S = 0;          // E3 follow-up per-table exponent (0 = off): export_bfp_vectors.py
+    localparam SHW = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1;
     localparam NC   = NRAC * NPE;
     localparam MAXW = 1 << 16;
 
@@ -30,9 +32,10 @@ module tb_pe_row;
     reg  [7:0]   in_lsb = 0;
     wire         l_valid, l_first;
     wire [16*EB-1:0] l_lut;
-    lgu #(.ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .PREINV(PREINV)) u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
+    wire [SHW-1:0]   l_sh;
+    lgu #(.ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .PREINV(PREINV), .BFP_S(BFP_S)) u_lgu (.clk(clk), .rst(rst), .in_valid(in_valid), .in_first(in_first),
                .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp), .in_lsb(in_lsb),
-               .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
+               .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut), .out_shamt(l_sh));
 
     reg              mode_ws = 0, acc_clr = 0;
     reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of the step in d4 / d3
@@ -44,9 +47,9 @@ module tb_pe_row;
     genvar p;
     generate
         for (p = 0; p < NPE; p = p + 1) begin : g_pe
-            pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_pe (
+            pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV), .BFP_S(BFP_S)) u_pe (
                 .clk(clk), .rst(rst), .mode_ws(mode_ws),
-                .lut_load(l_valid), .lut_in(l_lut), .first_in(l_first),
+                .lut_load(l_valid), .lut_in(l_lut), .first_in(l_first), .shamt_in(l_sh), .shamt_out(),
                 .lut_out(), .first_out(), .lut_valid_out(),
                 .w_load(d3), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
                 .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),

@@ -21,12 +21,17 @@
 // psum stay 32-bit words: the AB-bit sum sign-extended (AB <= 32).
 // PREINV (E4 option, off by default = 0): patterns arrive with the half-LUT
 // index pre-inverted (fixed.preinv_pattern), so idx = k with no inverters.
+// BFP_S (E3 follow-up option, off by default = 0; needs INT_LUT = 1): the
+// table carries a shift amount shamt (0..BFP_S, lgu.v) and the read entry is
+// shifted left by it before the integer add (block floating point entries).
 `default_nettype none
 module rac #(
     parameter INT_LUT = 0,
     parameter EB      = 16,
     parameter AB      = 32,
-    parameter PREINV  = 0
+    parameter PREINV  = 0,
+    parameter BFP_S   = 0,
+    parameter SHW     = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1
 ) (
     input  wire         clk,
     input  wire         clr,        // acc <= +0 (takes priority over en)
@@ -36,6 +41,7 @@ module rac #(
     input  wire [16*EB-1:0] lut,        // entry k at [16k+15:16k], see lgu.v
     input  wire         first,
     input  wire [3:0]   pattern,
+    input  wire [SHW-1:0] shamt,
     input  wire [31:0]  psum_in,
     output reg  [31:0]  acc
 );
@@ -63,7 +69,8 @@ module rac #(
         fp16_to_fp32 u_cvt (.a(v16), .y(v32));
         fp_add #(.EW(8), .MW(23)) u_acc (.a(base), .b(v32), .y(sum));
     end else begin : g_int
-        wire [AB-1:0] ve = {{(AB-EB){e[EB-1]}}, e};
+        wire [AB-1:0] ve0 = {{(AB-EB){e[EB-1]}}, e};
+        wire [AB-1:0] ve  = (BFP_S > 0) ? (ve0 << shamt) : ve0;
         wire [AB-1:0] s  = base[AB-1:0] + (neg ? ~ve : ve) + {{(AB-1){1'b0}}, neg};
         if (AB < 32) begin : g_ext
             assign sum = {{(32-AB){s[AB-1]}}, s};

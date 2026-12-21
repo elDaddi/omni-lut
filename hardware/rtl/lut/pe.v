@@ -33,7 +33,9 @@ module pe #(
     parameter INT_LUT = 0,        // E4 integer LUT / RAC (0 = off), see rac.v
     parameter EB = 16,            // LUT entry width (16 when INT_LUT = 0)
     parameter AB = 32,            // E4 accumulator width
-    parameter PREINV = 0          // E4 pre-inverted half-LUT index (0 = off)
+    parameter PREINV = 0,         // E4 pre-inverted half-LUT index (0 = off)
+    parameter BFP_S = 0,          // E3 follow-up: per-table shift 0..BFP_S (0 = off), see rac.v
+    parameter SHW = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1
 ) (
     input  wire               clk,
     input  wire               rst,
@@ -41,6 +43,8 @@ module pe #(
     input  wire               lut_load,
     input  wire [16*EB-1:0]   lut_in,
     input  wire               first_in,
+    input  wire [SHW-1:0]     shamt_in,
+    output wire [SHW-1:0]     shamt_out,
     output reg  [16*EB-1:0]   lut_out,
     output reg                first_out,
     output reg                lut_valid_out,
@@ -71,15 +75,23 @@ module pe #(
         end
     end
 
+    generate if (BFP_S > 0) begin : g_sh
+        reg [SHW-1:0] sh_q;
+        always @(posedge clk) if (lut_load) sh_q <= shamt_in;
+        assign shamt_out = sh_q;
+    end else begin : g_nosh
+        assign shamt_out = {SHW{1'b0}};
+    end endgenerate
+
     wire [4*NRAC-1:0] pat = mode_ws ? w_out : w_stream;
 
     genvar n;
     generate
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
-            rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_rac (
+            rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV), .BFP_S(BFP_S)) u_rac (
                 .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass), .mode_ws(mode_ws),
                 .lut(lut_out), .first(first_out),
-                .pattern(pat[4*n +: 4]), .psum_in(psum_in[32*n +: 32]),
+                .pattern(pat[4*n +: 4]), .shamt(shamt_out), .psum_in(psum_in[32*n +: 32]),
                 .acc(psum_out[32*n +: 32]));
         end
     endgenerate

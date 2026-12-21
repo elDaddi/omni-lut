@@ -102,8 +102,8 @@ def weight_bitplanes(w_in_out: torch.Tensor, bits=4, cols=128, col0=0):
     return BitPlaneMatrix.from_pm1(s, fit["alpha"], fit["zp"]), x
 
 
-def main():
-    p = argparse.ArgumentParser()
+def build_parser(description=None):
+    p = argparse.ArgumentParser(description=description)
     p.add_argument("--model", default="facebook/opt-1.3b")
     p.add_argument("--bits", type=int, default=4, help="KV bits")
     p.add_argument("--k-quant", default="bcq", choices=["bcq", "bcuq"])
@@ -125,8 +125,12 @@ def main():
     p.add_argument("--dtype", default=None, choices=["fp16", "bf16", "fp32"])
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="results/extensions/e4_accuracy.jsonl")
-    a = p.parse_args()
+    return p
 
+
+def collect(a, meas):
+    """Run the FP model with hooks; meas(kind, x, W, ref_unq, acc, probs_of=None) is called
+    on every sampled GEMM. Returns (acc, layers)."""
     from omnilut.calib.collect import CalibConfig
     from omnilut.calib.keys import build_key_quantizers
     from omnilut.eval.perplexity import load_wikitext2_test
@@ -166,16 +170,16 @@ def main():
                 for t in sorted(torch.randint(T // 4, T, (a.queries,)).tolist()):
                     Wk = BitPlaneMatrix.from_keys(k[:t + 1, sl], kq)
                     qi = q[t:t + 1, sl]
-                    measure("QK", qi, Wk, qi.double() @ k[:t + 1, sl].double().T, acc, a.eb, a.rules,
-                            probs_of=lambda s: torch.softmax(s, -1))
+                    meas("QK", qi, Wk, qi.double() @ k[:t + 1, sl].double().T, acc,
+                         probs_of=lambda s: torch.softmax(s, -1))
                     pr = torch.softmax(qi.double() @ Wk.dequant(), -1).float()
                     Wv = BitPlaneMatrix.from_values_bcuq(v[:t + 1, sl], a.bits)
-                    measure("PV", pr, Wv, pr.double() @ v[:t + 1, sl].double(), acc, a.eb, a.rules)
+                    meas("PV", pr, Wv, pr.double() @ v[:t + 1, sl].double(), acc)
             if not a.no_aw:
                 rows = torch.randint(0, T, (a.aw_tokens,))
                 x_attn = h[0, rows].float().cpu()
                 Wq, wf = weight_bitplanes(m.q_proj.weight.detach().float().cpu().T.contiguous())
-                measure("AW", x_attn, Wq, x_attn.double() @ wf.double(), acc, a.eb, a.rules)
+                meas("AW", x_attn, Wq, x_attn.double() @ wf.double(), acc)
             print(f"layer {li} done ({time.time() - t0:.0f}s)", flush=True)
             return output
 
@@ -191,7 +195,7 @@ def main():
                     rows = torch.randint(0, x.shape[0], (a.aw_tokens,))
                     xr = x[rows].float().cpu()
                     W, wf = weight_bitplanes(m.weight.detach().float().cpu().T.contiguous())
-                    measure("AW", xr, W, xr.double() @ wf.double(), acc, a.eb, a.rules)
+                    meas("AW", xr, W, xr.double() @ wf.double(), acc)
                     return output
                 handles.append(lm.register_forward_hook(fhook))
 
@@ -203,6 +207,13 @@ def main():
     finally:
         for hd in handles:
             hd.remove()
+    return acc, layers
+
+
+def main():
+    a = build_parser().parse_args()
+    acc, layers = collect(a, lambda kind, x, W, ref_unq, acc, probs_of=None:
+                          measure(kind, x, W, ref_unq, acc, a.eb, a.rules, probs_of))
     report(acc, a, layers)
 
 

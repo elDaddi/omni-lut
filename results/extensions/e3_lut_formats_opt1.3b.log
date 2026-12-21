@@ -1,0 +1,117 @@
+calibration: loading ..\omni-lut\results\calib_cache\facebook__opt-1.3b_n16_L2048_t256_s0_kf1.pt
+  key quantizers (bcq, 24 layers): avg key bits 4.250, 196.6s
+layer 0 done (23s)
+layer 4 done (45s)
+layer 8 done (65s)
+layer 12 done (86s)
+layer 16 done (105s)
+layer 20 done (125s)
+
+=== E3 LUT entry formats, facebook/opt-1.3b, KV4 BCQ AS25, layers [0, 4, 8, 12, 16, 20], 1 x 2048 ===
+
+QK: quantization error 4.48e-02; FP16-LUT error 3.94e-04 (192 samples)
+  format                   bits  rel.err   x fp16  softmax TV  entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.94e-04     1.00    4.19e-04      0    0    0
+  row-bound-eb16             16  9.79e-04     2.48    1.15e-03     15   18    0
+  row-bound-eb20             20  2.25e-04     0.57    2.45e-04     19   22    0
+  row-bound-eb24             24  2.20e-04     0.56    2.34e-04     23   26    0
+  row-tight-eb16             16  9.40e-04     2.39    1.04e-03     15   18    0
+  row-tight-eb20             20  2.24e-04     0.57    2.43e-04     19   22    0
+  row-oracle-eb16            16  5.03e-04     1.28    5.90e-04     15   19    0
+  row-oracle-eb20            20  2.21e-04     0.56    2.36e-04     19   23    0
+  split1-bound-eb16          16  9.79e-04     2.48    1.15e-03     15   18    0
+  split1-bound-eb20          20  2.25e-04     0.57    2.45e-04     19   22    0
+  split1-tight-eb16          16  9.40e-04     2.39    1.04e-03     15   18    0
+  split1-tight-eb20          20  2.24e-04     0.57    2.43e-04     19   22    0
+  bfp-table-eb12-s8          12  3.93e-03     9.97    3.37e-03     11   22    0          8
+  bfp-table-eb16-s4          16  3.45e-04     0.88    3.14e-04     15   22    0          4
+  bfp-table-eb16-s8          16  3.44e-04     0.87    3.08e-04     15   26    0          8
+  bfp-table-eb16-s12         16  3.44e-04     0.87    3.08e-04     15   30    0         12
+  bfp-group-eb16-s8          16  5.00e-04     1.27    6.54e-04     15   26    0          8
+  bfp-block8-eb16-s8         16  7.97e-04     2.02    9.76e-04     15   26    0          8
+  mf-e4m3                     8  2.38e-02    60.31    2.84e-02      8   23    0
+  mf-e5m2                     8  4.79e-02   121.51    5.63e-02      8   38    0
+  mf-e4m7                    12  1.57e-03     3.97    2.00e-03     12   27    0
+  mf-e5m6                    12  2.97e-03     7.54    3.55e-03     12   42    0
+  mf-e5m10                   16  3.94e-04     1.00    4.19e-04     16   46    0
+  mf-e5m0                     6  1.76e-01   446.47    2.21e-01      6   36    0
+
+PV: quantization error 5.07e-02; FP16-LUT error 3.20e-04 (192 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.20e-04     1.00                  0    0    0
+  row-bound-eb16             16  4.71e-02   147.18                 14   20    0
+  row-bound-eb20             20  4.37e-03    13.66                 18   24    0
+  row-bound-eb24             24  3.75e-04     1.17                 22   28    0
+  row-tight-eb16             16  2.77e-02    86.44                 15   20    0
+  row-tight-eb20             20  2.34e-03     7.30                 19   24    0
+  row-oracle-eb16            16  1.49e-03     4.67                 15   21    0
+  row-oracle-eb20            20  2.33e-04     0.73                 19   25    0
+  split1-bound-eb16          16  2.50e-02    78.13                 15   20    0
+  split1-bound-eb20          20  2.17e-03     6.80                 19   24    0
+  split1-tight-eb16          16  1.47e-02    45.87                 15   20    0
+  split1-tight-eb20          20  1.10e-03     3.43                 19   24    0
+  bfp-table-eb12-s8          12  7.62e-03    23.80                 11   24    0          8
+  bfp-table-eb16-s4          16  4.42e-03    13.81                 15   24    0          4
+  bfp-table-eb16-s8          16  5.04e-04     1.58                 15   28    0          8
+  bfp-table-eb16-s12         16  3.76e-04     1.18                 15   32    0         12
+  bfp-group-eb16-s8          16  6.98e-04     2.18                 15   28    0          8
+  bfp-block8-eb16-s8         16  1.34e-03     4.18                 15   28    0          8
+  mf-e4m3                     8  2.05e-02    64.17                  8   25    0
+  mf-e5m2                     8  4.00e-02   124.97                  8   40    0
+  mf-e4m7                    12  1.38e-03     4.31                 12   29    0
+  mf-e5m6                    12  2.53e-03     7.91                 12   44    0
+  mf-e5m10                   16  3.20e-04     1.00                 16   48    0
+  mf-e5m0                     6  1.50e-01   469.97                  6   38    0
+
+AW: quantization error 7.92e-02; FP16-LUT error 4.46e-04 (18 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  4.46e-04     1.00                  0    0    0
+  row-bound-eb16             16  5.44e-03    12.19                 15   19    0
+  row-bound-eb20             20  5.21e-04     1.17                 19   23    0
+  row-bound-eb24             24  3.34e-04     0.75                 23   27    0
+  row-tight-eb16             16  3.79e-03     8.50                 15   19    0
+  row-tight-eb20             20  4.39e-04     0.98                 19   23    0
+  row-oracle-eb16            16  9.34e-04     2.09                 15   20    0
+  row-oracle-eb20            20  3.37e-04     0.75                 19   24    0
+  split1-bound-eb16          16  5.44e-03    12.19                 15   19    0
+  split1-bound-eb20          20  5.21e-04     1.17                 19   23    0
+  split1-tight-eb16          16  3.79e-03     8.50                 15   19    0
+  split1-tight-eb20          20  4.39e-04     0.98                 19   23    0
+  bfp-table-eb12-s8          12  5.37e-03    12.04                 11   23    0          8
+  bfp-table-eb16-s4          16  5.84e-04     1.31                 15   23    0          4
+  bfp-table-eb16-s8          16  4.53e-04     1.01                 15   27    0          8
+  bfp-table-eb16-s12         16  4.53e-04     1.01                 15   31    0         12
+  bfp-group-eb16-s8          16  6.02e-04     1.35                 15   27    0          8
+  bfp-block8-eb16-s8         16  9.89e-04     2.22                 15   27    0          8
+  mf-e4m3                     8  3.02e-02    67.59                  8   24    0
+  mf-e5m2                     8  6.14e-02   137.60                  8   39    0
+  mf-e4m7                    12  1.91e-03     4.28                 12   28    0
+  mf-e5m6                    12  3.81e-03     8.54                 12   43    0
+  mf-e5m10                   16  4.46e-04     1.00                 16   47    0
+  mf-e5m0                     6  2.29e-01   512.59                  6   37    0
+
+RESULT fp16-lut/fp32-rac        QK     1.00x  PV     1.00x  AW     1.00x   <= fp16 everywhere
+RESULT row-bound-eb16           QK     2.48x  PV   147.18x  AW    12.19x
+RESULT row-bound-eb20           QK     0.57x  PV    13.66x  AW     1.17x
+RESULT row-bound-eb24           QK     0.56x  PV     1.17x  AW     0.75x
+RESULT row-tight-eb16           QK     2.39x  PV    86.44x  AW     8.50x
+RESULT row-tight-eb20           QK     0.57x  PV     7.30x  AW     0.98x
+RESULT row-oracle-eb16          QK     1.28x  PV     4.67x  AW     2.09x
+RESULT row-oracle-eb20          QK     0.56x  PV     0.73x  AW     0.75x   <= fp16 everywhere
+RESULT split1-bound-eb16        QK     2.48x  PV    78.13x  AW    12.19x
+RESULT split1-bound-eb20        QK     0.57x  PV     6.80x  AW     1.17x
+RESULT split1-tight-eb16        QK     2.39x  PV    45.87x  AW     8.50x
+RESULT split1-tight-eb20        QK     0.57x  PV     3.43x  AW     0.98x
+RESULT bfp-table-eb12-s8        QK     9.97x  PV    23.80x  AW    12.04x
+RESULT bfp-table-eb16-s4        QK     0.88x  PV    13.81x  AW     1.31x
+RESULT bfp-table-eb16-s8        QK     0.87x  PV     1.58x  AW     1.01x
+RESULT bfp-table-eb16-s12       QK     0.87x  PV     1.18x  AW     1.01x
+RESULT bfp-group-eb16-s8        QK     1.27x  PV     2.18x  AW     1.35x
+RESULT bfp-block8-eb16-s8       QK     2.02x  PV     4.18x  AW     2.22x
+RESULT mf-e4m3                  QK    60.31x  PV    64.17x  AW    67.59x
+RESULT mf-e5m2                  QK   121.51x  PV   124.97x  AW   137.60x
+RESULT mf-e4m7                  QK     3.97x  PV     4.31x  AW     4.28x
+RESULT mf-e5m6                  QK     7.54x  PV     7.91x  AW     8.54x
+RESULT mf-e5m10                 QK     1.00x  PV     1.00x  AW     1.00x   <= fp16 everywhere
+RESULT mf-e5m0                  QK   446.47x  PV   469.97x  AW   512.59x
+(342s)

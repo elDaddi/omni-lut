@@ -43,7 +43,7 @@ FORMATS = [
     "fp16",
     "row:bound:16", "row:bound:20", "row:bound:24",
     "row:tight:16", "row:tight:20",
-    "row:oracle:16", "row:oracle:20",
+    "row:oracle:16", "row:oracle:20", "row:gsum:16", "row:gsum:20",
     "split:bound:16", "split:bound:20", "split:tight:16", "split:tight:20",
     "bfp:table:12:8", "bfp:table:16:4", "bfp:table:16:8", "bfp:table:16:12",
     "bfp:group:16:8", "bfp:block8:16:8",

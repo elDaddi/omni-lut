@@ -72,3 +72,21 @@ def test_parse_labels():
               "bfp:block8:16:8", "mf:4:3"):
         assert parse_format(s).label()
 
+
+
+def test_pclass_one_class_equals_row():
+    a, W = _pv()
+    for rule in ("bound", "tight", "oracle"):
+        o1, _ = lut_gemm_format(a, W, LutFormat("row", 16, rule))
+        o2, _ = lut_gemm_format(a, W, parse_format(f"pclass:{rule}:16:1:8"))
+        assert torch.equal(o1, o2)
+
+
+def test_pclass_and_expb_safe_and_better():
+    a, W = _pv(T=512)
+    e_row = _rel(lut_gemm_format(a, W, LutFormat("row", 16, "bound"))[0], a, W)
+    for f in ("pclass:bound:16:2:8", "pclass:bound:16:4:4", "pclass:expb:16:3:6", "row:expb:16"):
+        o, st = lut_gemm_format(a, W, parse_format(f))
+        assert st.entry_overflow == 0 and st.out_bits <= 32
+        assert _rel(o, a, W) <= e_row * 1.001
+    assert _rel(lut_gemm_format(a, W, parse_format("pclass:bound:16:4:4"))[0], a, W) < 0.5 * e_row

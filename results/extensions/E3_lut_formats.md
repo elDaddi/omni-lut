@@ -93,3 +93,33 @@ narrower LUT register saves.
 6. Mini-float (FP8, FP12) and power-of-two entries: 4–500× FP16 error and more hardware (per-entry
    shifter in every RAC). Out.
 7. Dual width (narrow AW entries): out, as before (EB 12 saves only 2.5 %, and AW needs EB ≥ 20 here).
+
+## LUT entry statistics and the formats they suggest (added 21 Dec 2026)
+
+Script `software/scripts/e3_lut_stats.py` (real OPT-1.3B, same samples as above; log
+`e3_lut_stats_opt1.3b.log`, figure `figures/fig_e3_lut_stats.png`). Percentiles p1/p10/p50/p90/p99, log2:
+
+| | QK | P·V | AW |
+|---|---|---|---|
+| entry / row max | −11.6 / −8.1 / −5.1 / −2.4 / −0.6 | −21.4 / −17.9 / −10.4 / −4.4 / −2.1 | −12.1 / −8.9 / −5.6 / −3.1 / −1.6 |
+| table max / row max | −8.4 / −6.1 / −3.9 / −1.4 / +0.1 | −20.9 / −16.9 / −9.4 / −3.4 / −1.1 | −9.6 / −7.1 / −4.6 / −2.4 / −1.1 |
+| range inside a table | +0.4 / +1.9 / +3.9 / +6.6 / +10.1 | +0.1 / +0.4 / +3.1 / +6.1 / +9.1 | |
+| bound-rule slack (bits) | +0.1 / +0.6 / +1.1 / +1.6 / +2.1 | +1.1 / +1.6 / +4.1 / +6.9 / +8.1 | +0.9 / +1.4 / +2.6 / +3.6 / +4.6 |
+
+- P·V tables span about 20 binades within a row, but the sink sets the row max in only 9% of P·V rows,
+  so a grid of its own for the sink (split) cannot fix it. 47% of P·V tables are below 2^-12 of the row
+  max and carry 0.16% of the output.
+- The bound rule wastes a median 4.1 bits on P·V (oracle grid would be that much finer).
+- AW: 57.5% of tables are all zero (OPT fc2 input after ReLU).
+
+Two formats follow from this, both in `lut_formats.py`:
+
+1. **pclass** (magnitude-class grids): groups sorted into C classes by max|a_g| / max|a| (D binades per
+   class), each class on its own row grid, classes added once per output in FP32. Needs C accumulators
+   per RAC: `hardware/syn/results_pclass.md` gives +9% area / +16% power (EB16, 2 classes) up to +48% / +56%
+   (4 classes) vs EB24. **Rejected on hardware**, whatever its accuracy.
+2. **expb** (exponent-add row bound): bound = max_j 2^(E(a_j) + max(E(α_j), E(zp_j)) + 3) from FP16
+   exponent fields, min with the bound rule. Targets the P·V slack directly. Unit `syn/wrappers/lsb_expb.v`:
+   63 µm², 0.04 mW; one per LGU = +0.4% area, +0.3% power. EB16 + expb: −9.8% area, −4.6% power vs EB24;
+   EB20 + expb: −4.9% / −2.8%. Synthetic (× FP16 error, QK/PV/AW): EB16 5.07 / 3.31 / 6.47 (bound 5.07 / 25.2 / 6.47),
+   EB20 0.73 / 0.45 / 0.82 (EB24 bound 0.67 / 0.45 / 0.69). Real OPT-1.3B run pending.

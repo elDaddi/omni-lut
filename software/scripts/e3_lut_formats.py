@@ -7,7 +7,8 @@ BC-UQ values, AW = layer inputs x W4 BCQ weights), but each GEMM is run with eve
 LUT entry format of software/omnilut/lut/lut_formats.py:
 
   fp16                 paper: FP16 entries, FP32 RAC
-  row:<rule>:<EB>      E3: EB-bit ints, one grid per activation row (rule bound | tight | oracle)
+  row:<rule>:<EB>      E3: EB-bit ints, one grid per activation row (rule bound | tight | oracle | expb)
+  pclass:<rule>:<EB>:<C>:<D>  row grids per magnitude class of groups (C classes of D binades)
   split:<rule>:<EB>    row grids for two classes of groups: the sink token's group / the rest
                        (P·V only; on QK and AW it is the same as row)
   bfp:<share>:<EB>:<S> block floating point: one exponent per table | group | block<n> of groups,
@@ -44,6 +45,9 @@ FORMATS = [
     "row:bound:16", "row:bound:20", "row:bound:24",
     "row:tight:16", "row:tight:20",
     "row:oracle:16", "row:oracle:20",
+    "row:expb:16", "row:expb:20",
+    "pclass:bound:16:2:8", "pclass:bound:16:4:4", "pclass:tight:16:4:4",
+    "pclass:bound:20:2:6", "pclass:bound:20:3:4",
     "split:bound:16", "split:bound:20", "split:tight:16", "split:tight:20",
     "bfp:table:12:8", "bfp:table:16:4", "bfp:table:16:8", "bfp:table:16:12",
     "bfp:group:16:8", "bfp:block8:16:8",

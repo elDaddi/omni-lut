@@ -15,6 +15,7 @@ LutFormat("row", eb) here gives the same numbers as lut_gemm_fixed):
                                              "tight" (max over groups of max|a_g| x B_g,
                                               B_g stored per group) | "oracle" (largest
                                               entry of the row, needs a pass over the tables)
+                                             | "expb" (exponent-add bound, min with bound)
   bfp       EB-bit ints, one grid per        the LGU itself, from the largest FP16 exponent of
             table / group / block of groups  its 4 products (+ zero-point products on plane 0);
             ("block floating point")         the RAC shifts the entry left by
@@ -24,6 +25,11 @@ LutFormat("row", eb) here gives the same numbers as lut_gemm_fixed):
             classes of groups                group) get their own grid; the classes run as two
                                              passes and their FP32 results are added once per
                                              output. Other GEMMs: same as row.
+  pclass    EB-bit ints, row grids for C      groups are sorted into C classes by their largest
+            magnitude classes of groups      activation (D binades per class: for P·V the
+                                             probabilities, known after softmax); each class is
+                                             one pass with its own row grid (any rule), passes
+                                             added once per output in FP32. RAC unchanged.
   mf        mini-float entries (1, E, M):    per-row bias from the row bound: the largest
             FP8 e4m3 / e5m2, FP12 e4m7, ...  binade holds the bound, 2^E binades below it,
             M = 0 is a power-of-two (log)    subnormals under that. Accumulation exact (the
@@ -58,6 +64,8 @@ class LutFormat:
     share: str = "table"         # bfp: table | group | block<n> (n groups share one exponent)
     shift: int = 8               # bfp: S, the RAC's shift range 0..S
     split: int = 1               # split: groups in the first class (1 = tokens 0..3)
+    classes: int = 2             # pclass: number of magnitude classes (passes)
+    class_bits: int = 8          # pclass: D, binades of max|a_g| / max|a| per class
     e_bits: int = 4              # mf
     m_bits: int = 3              # mf
 
@@ -72,6 +80,8 @@ class LutFormat:
             return f"split{self.split}-{self.rule}-eb{self.eb}"
         if self.kind == "mf":
             return f"mf-e{self.e_bits}m{self.m_bits}"
+        if self.kind == "pclass":
+            return f"pclass{self.classes}x{self.class_bits}-{self.rule}-eb{self.eb}"
         raise ValueError(self.kind)
 
     @property
@@ -94,6 +104,8 @@ def parse_format(s: str) -> LutFormat:
         return LutFormat("split", eb=int(p[2]), rule=p[1], split=int(p[3]) if len(p) > 3 else 1)
     if k == "mf":
         return LutFormat("mf", e_bits=int(p[1]), m_bits=int(p[2]))
+    if k == "pclass":          # pclass:<rule>:<EB>:<classes>:<D>
+        return LutFormat("pclass", eb=int(p[2]), rule=p[1], classes=int(p[3]), class_bits=int(p[4]))
     raise ValueError(s)
 
 
@@ -149,21 +161,61 @@ def fp16_exp_field(x: torch.Tensor) -> torch.Tensor:
 
 
 def _row_lsb(fmt_rule, width, ap, Wp, c, t, M, G, b, groups=None):
-    """Row grid exponent (M,) for `width`-bit entries over the given groups (bool mask (G,))."""
+    """Row grid exponent (M,) for `width`-bit entries over the given groups: bool mask
+    (G,) for all rows or (M, G) per row. Rules: bound | tight | oracle | expb."""
     if groups is None:
         groups = torch.ones(G, dtype=torch.bool)
+    if groups.dim() == 1:
+        groups = groups[None].expand(M, G)
+    gm = groups.double()
     if fmt_rule == "bound":
         Bg, amax = _group_bounds(ap, Wp, G, b)
-        bnd = amax[:, groups].amax(1) * Bg[groups].amax()
+        bnd = (amax * gm).amax(1) * (Bg.amax(1)[None] * gm).amax(1)
     elif fmt_rule == "tight":
         Bg, amax = _group_bounds(ap, Wp, G, b)
-        bnd = (amax[:, groups, None] * Bg[None, groups]).amax((1, 2))
+        bnd = (amax[:, :, None] * Bg[None] * gm[:, :, None]).amax((1, 2))
     elif fmt_rule == "oracle":
-        bnd = _table_bound(c, t, M, G, b)[:, groups].amax((1, 2))
+        bnd = (_table_bound(c, t, M, G, b) * gm[:, :, None]).amax((1, 2))
+    elif fmt_rule == "expb":
+        # exponent-add bound (no multipliers): |a_j x_j| < 2^(E(a_j) + E(x_j)) with
+        # E(x) = FP16 exponent field - 14 (0 counted as 1), x = max_i |alpha_j,i| or zp_j;
+        # a table entry has at most 8 such terms (plane 0), so it is < 2^(max + 3).
+        # Taken together with the bound rule (min of the two exponents).
+        ea = fp16_exp_field(ap.double()) - 14                                  # (M, Kp)
+        eA = fp16_exp_field(Wp.alpha.double().abs().amax(1)) - 14              # (Kp,)
+        ez = fp16_exp_field(Wp.zp.double()) - 14
+        nz = ap != 0
+        e = torch.where(nz, ea + torch.maximum(eA, ez)[None], torch.full_like(ea, -10**6))
+        e = e.reshape(M, G, GROUP).amax(-1)
+        e = torch.where(groups, e, torch.full_like(e, -10**6)).amax(1) + 3       # (M,)
+        lb = _row_lsb("bound", width, ap, Wp, c, t, M, G, b, groups)
+        return torch.minimum(torch.where(e > -10**5, e - (width - 2), lb), lb)
     else:
         raise ValueError(fmt_rule)
     bnd = torch.where(bnd > 0, bnd, torch.ones_like(bnd))
     return ceil_log2(bnd) - (width - 2)
+
+
+def _classes_out(fmt, classes, ap, Wp, c, t, s, M, G, b, gidx, st):
+    """Run each class of groups ((M, G) bool masks) as its own pass on its own row grid,
+    round each pass to FP32 and add them in FP32 (one add per output per extra pass)."""
+    res = torch.zeros(M, s.shape[1], dtype=torch.float32)
+    ob = 0
+    for cls in classes:
+        if not bool(cls.any()):
+            continue
+        lsb = _row_lsb(fmt.rule, fmt.eb, ap, Wp, c, t, M, G, b, cls)
+        rows = cls[:, gidx].double()                                        # (M, Kp)
+        cc, tt = c * rows[:, :, None], t * rows
+        out, qc, qt = _int_out(cc, tt, s, lsb[:, None, None], lsb[:, None])
+        st2 = FormatStats()
+        _entry_stats(qc, qt, M, G, b, fmt.eb, st2)
+        st.entry_bits = max(st.entry_bits, st2.entry_bits)
+        st.entry_overflow += st2.entry_overflow
+        ob = max(ob, _bits(float(torch.ldexp(out.abs().amax(1), -lsb).max())))
+        res = res + out.float()
+    st.out_bits = ob
+    return res, st
 
 
 def _int_out(c, t, s, lsb_c, lsb_t):
@@ -200,24 +252,19 @@ def lut_gemm_format(a: torch.Tensor, W: BitPlaneMatrix, fmt: LutFormat, pack_as_
         return out.float(), st
 
     if fmt.kind == "split":
-        first = torch.arange(G) < fmt.split
-        res = torch.zeros(M, s.shape[1], dtype=torch.float32)
-        ob = 0
-        for cls in (first, ~first):
-            if not bool(cls.any()):
-                continue
-            lsb = _row_lsb(fmt.rule, fmt.eb, ap, Wp, c, t, M, G, b, cls)
-            rows = cls[gidx]
-            cc, tt = c * rows[None, :, None], t * rows[None, :]
-            out, qc, qt = _int_out(cc, tt, s, lsb[:, None, None], lsb[:, None])
-            st2 = FormatStats()
-            _entry_stats(qc, qt, M, G, b, fmt.eb, st2)
-            st.entry_bits = max(st.entry_bits, st2.entry_bits)
-            st.entry_overflow += st2.entry_overflow
-            ob = max(ob, _bits(float(torch.ldexp(out.abs().amax(1), -lsb).max())))
-            res = res + out.float()                              # each class rounded to FP32, FP32 add
-        st.out_bits = ob
-        return res, st
+        first = (torch.arange(G) < fmt.split)[None].expand(M, G)
+        return _classes_out(fmt, [first, ~first], ap, Wp, c, t, s, M, G, b, gidx, st)
+
+    if fmt.kind == "pclass":
+        # classes by activation magnitude: group g of row m is in class
+        # k = min(C - 1, floor(log2(max|a_m| / max|a_m,g|) / D)); all-zero groups are skipped
+        am = ap.double().abs().reshape(M, G, GROUP).amax(-1)
+        rm = am.amax(1, keepdim=True)
+        r = torch.log2(rm.clamp(min=1e-300) / am.clamp(min=1e-300))
+        k = torch.clamp(torch.floor(r / fmt.class_bits), max=fmt.classes - 1).long()
+        nz = am > 0
+        classes = [(k == q) & nz for q in range(fmt.classes)]
+        return _classes_out(fmt, classes, ap, Wp, c, t, s, M, G, b, gidx, st)
 
     if fmt.kind == "bfp":
         floor = _row_lsb(fmt.rule, fmt.eb + fmt.shift, ap, Wp, c, t, M, G, b)     # (M,)

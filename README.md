@@ -19,8 +19,8 @@ points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduc
 paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 39 of 39 bit-exact
 checks against the golden model.
 
-**Extensions** (this branch): three of our own ideas improve on the paper (elastic
-bit-planes, value-row skipping, auto-tuning), and two design choices halve the core
+**Extensions** (this branch): two of our own ideas improve on the paper (elastic
+bit-planes with an auto-tuned policy, and value-row skipping), and two design choices halve the core
 area and speed up batched decode. See [Extensions](#extensions-this-branch).
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)
@@ -180,17 +180,16 @@ numbers come from the ASAP7 synthesis flow and the cycle and energy simulator in
 
 | | Extension | Headline result vs the paper's baseline |
 |---|---|---|
-| **E1** | Elastic bit-planes | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B) and **11.04** (OPT-6.7B), closing **55 % / 70 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. |
+| **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B) and **11.04** (OPT-6.7B), closing **55 % / 70 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read**, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). No extra loss on top of E1. |
-| **E3** | Auto-tune of E1 | Picks E1's schedule automatically: **14.91 vs 14.98** hand-set at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. |
 | E1 + E2 | Energy (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.80×** of KV4 at 2K / 8K / 32K context, at PPL 11.04 (KV4 10.92). Decode KV-cache bytes 0.58× of KV4. |
-| E4 | Integer LUT datapath (design choice) | 32×4 core area **0.943 → 0.483 mm² (−49 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −15 % at batch 1. Error no larger than the paper's FP16-LUT datapath. |
-| E5 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.3× / 13.1× less energy per token** (OPT-6.7B, 1K context). No new hardware. |
+| E3 | Integer LUT datapath (design choice) | 32×4 core area **0.943 → 0.483 mm² (−49 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −15 % at batch 1. Error no larger than the paper's FP16-LUT datapath. |
+| E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.3× / 13.1× less energy per token** (OPT-6.7B, 1K context). No new hardware. |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
 
-E1–E3 claim no speedup at batch 1: decode there is DRAM-bound and dominated by
+E1 and E2 claim no speedup at batch 1: decode there is DRAM-bound and dominated by
 weight traffic. Their gains are accuracy per bit and KV-cache traffic. The
-throughput and area gains come from E4 and E5.
+throughput and area gains come from E3 and E4.
 
 ### Contributions
 
@@ -206,8 +205,8 @@ no re-encoding.
 
 ![E1 elastic bit-planes vs static allocations](results/extensions/figures/fig_e1_elastic_planes.png)
 
-*Orange: E1 (circles hand-set, stars auto-tuned by E3). Grey: static allocations
-that give the extra bits to fixed channels (AS-Bit 50 %), layers or heads. At equal
+*Orange: E1 (circles: hand-set policy, stars: auto-tuned policy, below). Grey: static
+allocations that give the extra bits to fixed channels (AS-Bit 50 %), layers or heads. At equal
 average bits E1 is better on both model sizes.*
 
 | OPT-1.3B, bits per element | 3.125 (KV3) | 3.16 | 3.25 | 3.38 | 4.125 (KV4) |
@@ -221,6 +220,24 @@ On OPT-6.7B the same schedules give 11.04 / 11.02 / 10.95 (static: 11.28 / 11.21
 
 Code: `software/omnilut/elastic.py`, options `e1*`; configs `software/configs/e1_e7_opt1.3b.yaml`,
 `e1e3_opt1.3b.yaml`, static baselines `s3_static_opt1.3b.yaml`, `s3_heads_opt1.3b.yaml`.
+
+##### Auto-tuned policy
+
+E1's policy has knobs (sink planes, recent-window sizes and planes, ageing). Instead of
+setting them by hand, E1 picks them with a search over about 780 schedules: an
+attention-weighted error proxy ranks them (milliseconds each;
+Spearman 0.87 against held-out ΔNLL), the simulator gives each one's KV traffic and
+energy, and the best per bit budget are checked on WikiText-2 **validation**. Only the
+picks run on the test split.
+
+| Budget | Hand-set policy | **Auto-tuned policy** | Pick |
+|---|---|---|---|
+| ≤ 3.16 bits | 14.98 @ 3.16 | **14.91 @ 3.15** | 4-bit code aged to 3 planes, 4 sink tokens at 5 planes, 16 newest at 6 |
+| ≤ 3.25 bits | 14.92 @ 3.25 | **14.87 @ 3.20** | as above, sink 8 planes, next 48 tokens at 5 |
+| KV3 quality | — | **15.20 @ 2.75** | cheapest schedule with held-out ΔNLL ≤ KV3's |
+
+Code: `software/omnilut/s4.py`, `software/scripts/s4_search.py`,
+`software/configs/s4_e1_opt1.3b.yaml` (working name "S4"); log `results/extensions/s4_e1_opt1.3b.log`.
 
 #### E2: Bound-guided value-row skipping
 
@@ -255,37 +272,20 @@ KV cache becomes a larger share of DRAM traffic.*
 
 Code: `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml`.
 
-#### E3: Auto-tuned elastic schedule
-
-E1 has knobs (sink planes, recent-window sizes and planes, ageing). E3 searches about
-780 schedules: an attention-weighted error proxy ranks them (milliseconds each;
-Spearman 0.87 against held-out ΔNLL), the simulator gives each one's KV traffic and
-energy, and the best per bit budget are checked on WikiText-2 **validation**. Only the
-picks run on the test split.
-
-| Budget | Hand-set E1 | **E3 pick** | Pick |
-|---|---|---|---|
-| ≤ 3.16 bits | 14.98 @ 3.16 | **14.91 @ 3.15** | 4-bit code aged to 3 planes, 4 sink tokens at 5 planes, 16 newest at 6 |
-| ≤ 3.25 bits | 14.92 @ 3.25 | **14.87 @ 3.20** | as above, sink 8 planes, next 48 tokens at 5 |
-| KV3 quality | — | **15.20 @ 2.75** | cheapest schedule with held-out ΔNLL ≤ KV3's |
-
-Code: `software/omnilut/s4.py`, `software/scripts/s4_search.py`,
-`software/configs/s4_e1_opt1.3b.yaml` (working name "S4"); log `results/extensions/s4_e1_opt1.3b.log`.
-
 ### Design choices (not claimed as novel)
 
-These follow known techniques (LUT Tensor Core and T-MAC for E4; MxGLUT's per-kernel
-dataflow switch for E5). They are reported because they set the cost of the datapath
-that E1–E3 run on.
+These follow known techniques (LUT Tensor Core and T-MAC for E3; MxGLUT's per-kernel
+dataflow switch for E4). They are reported because they set the cost of the datapath
+that E1 and E2 run on.
 
-#### E4: Integer LUT entries and integer RAC
+#### E3: Integer LUT entries and integer RAC
 
 The LGU turns its scaled activations into 24-bit integers on a per-row grid, so every
 RAC becomes a plain integer adder (32-bit accumulator) and each output needs one
 integer-to-FP32 conversion. Integer sums do not depend on order, so WS and OS-V give
 identical bits. RTL is bit-exact against the golden model (110 of 110 checks).
 
-![E4 integer LUT vs FP16 LUT](results/extensions/figures/fig_e4_integer_lut.png)
+![E3 integer LUT vs FP16 LUT](results/extensions/figures/fig_e3_integer_lut.png)
 
 *ASAP7 synthesis (same flow as the reproduction) and simulator. On real OPT-1.3B
 tensors the 24-bit datapath's error is 0.56–1.17× that of the FP16-LUT datapath.
@@ -294,7 +294,7 @@ tensors the 24-bit datapath's error is 0.56–1.17× that of the FP16-LUT datapa
 Code: `software/omnilut/lut/fixed.py`, `hardware/rtl/fix/`, RTL parameter `INT_LUT`;
 `hardware/scripts/*e4*`, `software/scripts/e4_accuracy.py`.
 
-#### E5: Batched decode in weight-stationary mode
+#### E4: Batched decode in weight-stationary mode
 
 The paper decodes in OS-V mode, which re-reads every weight for each request, so
 batching gains nothing. Letting each kernel pick WS, OS or OS-V means batched decode
@@ -302,7 +302,7 @@ linears run in the existing WS mode and read each weight once per step. Both mod
 already in the RTL. Running several heads in parallel in P·V adds 1.10–1.23× on top
 at batch ≥ 4.
 
-![E5 batched decode](results/extensions/figures/fig_e5_batched_decode.png)
+![E4 batched decode](results/extensions/figures/fig_e4_batched_decode.png)
 
 *Decode tokens/s relative to the paper's dataflow at batch 1. Hatched bars: the KV
 cache no longer fits in DRAM at that batch and context. At 8K context: 2.6× / 3.1× at
@@ -333,7 +333,7 @@ Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
 | FP16 outlier slots per token | 1 slot KV3 15.12–15.17; 2 slots 15.03 at ~3.8 bits | worse than E1 at fewer bits |
 | Mantissa-limited scales (shift-add LGU multipliers) | K/V free, with W4 weights +0.07 PPL; core −0.7 % area, ~−0.1 % energy | saving smaller than the accuracy cost |
 | Prompt-adapted key scales | best adaptive KV3 15.24 vs a fixed ×1.15 scale 15.06 | a fixed scale does better (kept as the calibration tweak above) |
-| Head-parallel P·V alone, batch 1 | decode 1.04–1.15× faster, energy unchanged | batch 1 decode is weight-bound; kept only inside E5 |
+| Head-parallel P·V alone, batch 1 | decode 1.04–1.15× faster, energy unchanged | batch 1 decode is weight-bound; kept only inside E4 |
 
 Their code stays on this branch behind off-by-default options (`k_fit_weight`,
 `k_fit_mix`, `v_clip`, `e9_*`, `*_scale_mant`, `e6_*`) so the results can be checked.
@@ -345,10 +345,10 @@ The code and logs keep the working names from the study:
 | Here | In code, configs and logs |
 |---|---|
 | E1 elastic bit-planes | `e1*`, `elastic.py` (static baselines `s3_*`) |
+| E1 auto-tuned policy | `s4`, `s4_search.py` |
 | E2 value-row skipping | `e3_*`, `early_exit.py`, `e3_*` logs |
-| E3 auto-tune of E1 | `s4`, `s4_search.py` |
-| E4 integer LUT | `e4`, `INT_LUT` |
-| E5 batched decode | `M5` / `e2_m5` (head-parallel P·V: `E2`, `per_row_heads`) |
+| E3 integer LUT | `e4`, `INT_LUT` |
+| E4 batched decode | `M5` / `e2_m5` (head-parallel P·V: `E2`, `per_row_heads`) |
 | wider key range | `e6_fixed` (prompt-adapted scales: `e6_*`) |
 | failed ideas | `E7` (weighted fit, value clip, zero-point drop), `E9` (outlier slots), `E10` (mantissa-limited scales) |
 
@@ -356,6 +356,6 @@ Every figure is drawn by `python results/extensions/make_ext_figures.py`; the re
 rows and logs behind each number are listed in
 [results/extensions/README.md](results/extensions/README.md).
 
-Run checks: `python -m pytest` (all extension tests included), and for the E4 and
+Run checks: `python -m pytest` (all extension tests included), and for the E3 (integer LUT) and
 mantissa-scale RTL `python hardware/scripts/run_e4_rtl_tests.py` and
 `python hardware/scripts/run_e10_rtl_tests.py`.

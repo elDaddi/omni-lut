@@ -35,7 +35,7 @@ def save(fig, name):
     print("wrote", os.path.relpath(path, os.path.dirname(os.path.dirname(HERE))))
 
 
-# ------------------------------------------------------------ E1 + E3: elastic bit-planes
+# ------------------------------------------------------------ E1: elastic bit-planes (hand-set and auto-tuned policy)
 def fig_e1():
     """Perplexity vs average K/V bits: elastic planes (hand-set and auto-tuned) vs static policies."""
     data = {
@@ -65,7 +65,7 @@ def fig_e1():
         pl("head", "static, per head", color=G2, marker="^", ms=6, lw=1.2)
         pl("asbit", "static, per channel (AS-Bit 50%)", color=G1, marker="D", ms=5, lw=0, mfc="white")
         pl("e1", "E1 elastic bit-planes (hand-set)", color=ACC, marker="o", ms=6, lw=2)
-        pl("tuned", "E3 auto-tuned E1", color=ACC, marker="*", ms=11, lw=0)
+        pl("tuned", "E1 auto-tuned policy", color=ACC, marker="*", ms=11, lw=0)
         ax.set_title(name + ", WikiText-2", fontsize=10.5, color="#222")
         ax.set_xlabel("average K/V bits per element (2K cache)")
         ax.set_xlim(3.13, 3.40)
@@ -153,7 +153,7 @@ def fig_energy():
     save(fig, "fig_e1e2_energy.png")
 
 
-# ------------------------------------------------------------ E4: integer LUT datapath
+# ------------------------------------------------------------ E3: integer LUT datapath
 def fig_e4():
     """ASAP7 synthesis and simulator, integer LUT (EB 24 / AB 32) relative to the FP16-LUT datapath."""
     items = [("RAC area\n167.9 → 66.4 µm²", 66.4 / 167.9),
@@ -165,7 +165,7 @@ def fig_e4():
     x = np.arange(len(items))
     w = 0.36
     ax.bar(x - w / 2, [1] * len(items), w, color=G3, label="FP16 LUT entries + FP32 RAC (paper)")
-    ax.bar(x + w / 2, [v for _, v in items], w, color=ACC, label="E4 integer entries + integer RAC")
+    ax.bar(x + w / 2, [v for _, v in items], w, color=ACC, label="E3 integer entries + integer RAC")
     for xi, (_, v) in zip(x, items):
         ax.text(xi + w / 2, v + 0.02, f"{v:.2f}×", ha="center", fontsize=9)
     ax.set_xticks(x, [k for k, _ in items], fontsize=8.5)
@@ -174,13 +174,13 @@ def fig_e4():
     ax.legend(frameon=False, fontsize=8.5, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.15))
     ax.grid(axis="y", color="#eee")
     fig.tight_layout()
-    save(fig, "fig_e4_integer_lut.png")
+    save(fig, "fig_e3_integer_lut.png")
 
 
-# ------------------------------------------------------------ E5: batched decode
+# ------------------------------------------------------------ E4: batched decode
 def fig_e5():
     rows = list(csv.DictReader(open(os.path.join(HERE, "fig_e2_m5_opt-6.7b.csv"))))
-    lab = {"paper-batched": "paper dataflow (OS-V decode)", "M5": "E5 per-kernel WS/OS/OS-V switch",
+    lab = {"paper-batched": "paper dataflow (OS-V decode)", "M5": "E4 per-kernel WS/OS/OS-V switch",
            "E2+M5": "+ head-parallel P·V"}
     col = {"paper-batched": G3, "M5": G1, "E2+M5": ACC}
     fig, axs = plt.subplots(1, 2, figsize=(10, 3.3))
@@ -201,7 +201,7 @@ def fig_e5():
     h, lab_ = axs[0].get_legend_handles_labels()
     fig.legend(h, lab_, loc="upper center", ncol=3, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, 1.02))
     fig.tight_layout(rect=(0, 0, 1, 0.92))
-    save(fig, "fig_e5_batched_decode.png")
+    save(fig, "fig_e4_batched_decode.png")
 
 
 if __name__ == "__main__":

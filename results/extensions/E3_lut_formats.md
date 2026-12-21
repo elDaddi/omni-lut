@@ -122,4 +122,19 @@ Two formats follow from this, both in `lut_formats.py`:
    exponent fields, min with the bound rule. Targets the P·V slack directly. Unit `syn/wrappers/lsb_expb.v`:
    63 µm², 0.04 mW; one per LGU = +0.4% area, +0.3% power. EB16 + expb: −9.8% area, −4.6% power vs EB24;
    EB20 + expb: −4.9% / −2.8%. Synthetic (× FP16 error, QK/PV/AW): EB16 5.07 / 3.31 / 6.47 (bound 5.07 / 25.2 / 6.47),
-   EB20 0.73 / 0.45 / 0.82 (EB24 bound 0.67 / 0.45 / 0.69). Real OPT-1.3B run pending.
+   EB20 0.73 / 0.45 / 0.82 (EB24 bound 0.67 / 0.45 / 0.69).
+
+**Real OPT-1.3B** (`e3_expb_opt1.3b.log`, × FP16 error QK / PV / AW):
+
+| Format | QK | PV | AW |
+|---|---:|---:|---:|
+| row bound EB24 (current E3) | 0.56 | 1.17 | 0.75 |
+| row bound EB20 | 0.57 | 13.66 | 1.17 |
+| row oracle EB20 | 0.56 | 0.73 | 0.75 |
+| row expb EB16 | 2.48 | 30.0 | 10.0 |
+| row expb EB20 | 0.57 | 2.07 | 1.05 |
+| pclass 4×4 bound EB16 | 2.48 | 9.14 | 4.24 |
+| pclass 4×4 expb EB16 | 2.48 | 4.06 | 3.89 |
+
+expb recovers most of the P·V gap (EB20: 13.7× → 2.1×) but stays above FP16 on P·V and AW, so it does not
+replace EB24; pclass is better still but costs far more than it saves. **Verdict unchanged: keep E3 at EB24.**

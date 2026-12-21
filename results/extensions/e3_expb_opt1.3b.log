@@ -1,0 +1,59 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/389 [00:00<?, ?it/s]Loading weights: 100%|##########| 389/389 [00:00<00:00, 20662.64it/s]
+calibration: loading ..\omni-lut\results\calib_cache\facebook__opt-1.3b_n16_L2048_t256_s0_kf1.pt
+  key quantizers (bcq, 24 layers): avg key bits 4.250, 235.7s
+layer 0 done (31s)
+layer 4 done (59s)
+layer 8 done (84s)
+layer 12 done (109s)
+layer 16 done (134s)
+layer 20 done (157s)
+
+=== E3 LUT entry formats, facebook/opt-1.3b, KV4 BCQ AS25, layers [0, 4, 8, 12, 16, 20], 1 x 2048 ===
+
+QK: quantization error 4.48e-02; FP16-LUT error 3.94e-04 (192 samples)
+  format                   bits  rel.err   x fp16  softmax TV  entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.94e-04     1.00    4.19e-04      0    0    0
+  row-bound-eb16             16  9.79e-04     2.48    1.15e-03     15   18    0
+  row-bound-eb20             20  2.25e-04     0.57    2.45e-04     19   22    0
+  row-bound-eb24             24  2.20e-04     0.56    2.34e-04     23   26    0
+  row-oracle-eb20            20  2.21e-04     0.56    2.36e-04     19   23    0
+  row-expb-eb16              16  9.79e-04     2.48    1.15e-03     15   18    0
+  row-expb-eb20              20  2.25e-04     0.57    2.45e-04     19   22    0
+  pclass4x4-bound-eb16       16  9.77e-04     2.48    1.15e-03     15   18    0
+  pclass4x4-expb-eb16        16  9.77e-04     2.48    1.15e-03     15   18    0
+
+PV: quantization error 5.07e-02; FP16-LUT error 3.20e-04 (192 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  3.20e-04     1.00                  0    0    0
+  row-bound-eb16             16  4.71e-02   147.18                 14   20    0
+  row-bound-eb20             20  4.37e-03    13.66                 18   24    0
+  row-bound-eb24             24  3.75e-04     1.17                 22   28    0
+  row-oracle-eb20            20  2.33e-04     0.73                 19   25    0
+  row-expb-eb16              16  9.61e-03    30.02                 14   20    0
+  row-expb-eb20              20  6.62e-04     2.07                 18   24    0
+  pclass4x4-bound-eb16       16  2.92e-03     9.14                 15   21    0
+  pclass4x4-expb-eb16        16  1.30e-03     4.06                 15   21    0
+
+AW: quantization error 7.92e-02; FP16-LUT error 4.46e-04 (18 samples)
+  format                   bits  rel.err   x fp16              entry  out  ovf  max shift
+  fp16-lut/fp32-rac          16  4.46e-04     1.00                  0    0    0
+  row-bound-eb16             16  5.44e-03    12.19                 15   19    0
+  row-bound-eb20             20  5.21e-04     1.17                 19   23    0
+  row-bound-eb24             24  3.34e-04     0.75                 23   27    0
+  row-oracle-eb20            20  3.37e-04     0.75                 19   24    0
+  row-expb-eb16              16  4.46e-03    10.00                 15   19    0
+  row-expb-eb20              20  4.67e-04     1.05                 19   23    0
+  pclass4x4-bound-eb16       16  1.89e-03     4.24                 15   19    0
+  pclass4x4-expb-eb16        16  1.73e-03     3.89                 15   19    0
+
+RESULT fp16-lut/fp32-rac        QK     1.00x  PV     1.00x  AW     1.00x   <= fp16 everywhere
+RESULT row-bound-eb16           QK     2.48x  PV   147.18x  AW    12.19x
+RESULT row-bound-eb20           QK     0.57x  PV    13.66x  AW     1.17x
+RESULT row-bound-eb24           QK     0.56x  PV     1.17x  AW     0.75x
+RESULT row-oracle-eb20          QK     0.56x  PV     0.73x  AW     0.75x   <= fp16 everywhere
+RESULT row-expb-eb16            QK     2.48x  PV    30.02x  AW    10.00x
+RESULT row-expb-eb20            QK     0.57x  PV     2.07x  AW     1.05x
+RESULT pclass4x4-bound-eb16     QK     2.48x  PV     9.14x  AW     4.24x
+RESULT pclass4x4-expb-eb16      QK     2.48x  PV     4.06x  AW     3.89x
+(414s)

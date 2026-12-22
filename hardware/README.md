@@ -98,18 +98,32 @@ sizing), and power is an OpenSTA estimate at default switching activity.
 
 ### Simulator (OPT-6.7B, 8192 input / 512 output tokens unless noted)
 
-| Quantity | Assumed energies | Synthesis energies | Paper |
-|---|---|---|---|
-| Peak throughput, W4 / KV3 | 4.1 / 5.46 TOPS | same | 4.1 / 5.46 TOPS |
-| Fig. 10 prefill WS / OS (4096 in) | 1.43 | same | 1.30 |
-| Fig. 10 decode OS-V / OS (4096 in) | 1.52 | same | 1.49 |
-| Fig. 10 decode OS-V / WS (4096 in) | 1.54 | same | 1.68 |
-| Latency (30.9 s prefill + 47.2 s decode) | 78.1 s | same | ~84 s (from Table VI) |
-| Compute energy FPE / Omni-KV4 | 2.47 | 1.33 | 2.55 |
-| Compute energy FIGLUT / Omni-KV4 | 1.21 | 1.00 | 1.46 |
-| Total energy, Omni-KV4 vs FPE | −46 % | −39 % | −50 % |
-| Total energy, Omni-KV4 vs FIGLUT | −45 % | −36 % | −38 % |
-| Fig. 12 TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.12× | 1.01–1.87× | 1.25–1.91× |
+Throughput and latency (they do not depend on the energy table):
+
+| Quantity | Ours | Paper | Where in the paper |
+|---|---:|---:|---|
+| Peak throughput, W4 / KV3 | 4.1 / 5.46 TOPS | 4.1 / 5.46 TOPS | Table I (p. 329) |
+| Effective throughput, KV4 / KV3 | 1.70 / 1.81 TOPS | 1.78 / 1.93 TOPS | Table VI (p. 332) |
+| Effective throughput, FPE / FIGLUT | 0.74 / 1.05 TOPS | 0.76 / 0.96 TOPS | Table VI (p. 332) |
+| Latency, KV4, matrix operations (30.9 s prefill + 47.2 s decode) | 78.1 s | 84 s | Table VI: 64 J / 0.76 W |
+| End-to-end latency, KV4, 1024 / 4096 / 16384 in | 38.3 / 56.4 / 157.1 s | 38.3 / 58.1 / 180.2 s | Fig. 14(a) (p. 333): FPE seconds × bar |
+| End-to-end latency, KV4 / FPE, 1024 / 4096 / 16384 in | 0.34 / 0.40 / 0.55 | 0.33 / 0.39 / 0.53 | Fig. 14(a) (p. 333) |
+| End-to-end latency, FIGLUT / FPE, 1024 / 4096 / 16384 in | 0.55 / 0.64 / 0.82 | 0.66 / 0.73 / 0.88 | Fig. 14(a) (p. 333) |
+| Prefill WS / OS, 4096 in (calibrated) | 1.43 | 1.30 | Sec. IV-D, Fig. 10 (p. 328) |
+| Decode OS-V / OS, 4096 in (calibrated) | 1.52 | 1.49 | Sec. IV-D, Fig. 10 (p. 328) |
+| Decode OS-V / WS, 4096 in (calibrated) | 1.54 | 1.68 | Sec. IV-D, Fig. 10 (p. 328) |
+
+The differences are explained in [results/latency/latency_check.md](../results/latency/latency_check.md), section 6.
+
+Energy:
+
+| Quantity | Ours, assumed energies | Ours, synthesis energies | Paper | Where in the paper |
+|---|---:|---:|---:|---|
+| Compute energy FPE / Omni-KV4 | 2.47 | 1.33 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
+| Compute energy FIGLUT / Omni-KV4 | 1.21 | 1.00 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
+| Total energy, Omni-KV4 vs FPE | −46 % | −39 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| Total energy, Omni-KV4 vs FIGLUT | −45 % | −36 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.12× | 1.01–1.87× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
 The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis

@@ -1,33 +1,45 @@
 # Latency validation of the extensions: simulator against RTL
 
-This report validates the latency and speedup figures of the extensions. The base design (78.1 s,
-10.9 tokens/s) is validated in [results/latency/latency_check.md](../../latency/latency_check.md),
-which also explains the method: each run simulates the full 32×4×32 Verilog array (RTL) and passes
-if every output is bit-exact and the cycle count equals the prediction exactly.
+This report shows how the latency and speedup figures of the extensions were validated. The base
+design (78.1 s, 10.9 tokens/s) is covered by [results/latency/latency_check.md](../../latency/latency_check.md).
+That report also defines the terms used here (RTL, step, fold, WS, OS-V) and explains the cycle formulas.
 
-**Result.** The batched-decode speedups (E4) are confirmed with RTL cycle counts, using overlapped
-weight-stationary (WS) folds, the RTL option `WS_OVERLAP`. This option is required for E4: with
-folds one by one, the speedup at batch 16 and 1K context is 3.0× instead of 6.3×.
+**Result.** The batched-decode speedups (E4) stay the same when the simulator uses the cycle counts of the
+Verilog design, with overlapped folds (RTL option `WS_OVERLAP`). E4 requires this option: with folds one
+by one, the speedup at batch 16 and 1K context is 3.0× instead of 6.3×.
 
-## 1. Batched-decode operations
+The method is the same as for the base design: run single operations on the Verilog array and count the
+clock cycles, confirm that the count equals the RTL formula, then use the formula for the whole model.
 
-**4 of 4 runs pass.** In E4 the linear layers of B requests run together in WS mode, so one
-operation has B tokens. The last column compares the simulator with the RTL (overlapped folds).
+## 1. The batched-decode runs
 
-| Operation | Tokens × steps × outputs | Dataflow | RTL cycles, folds one by one | RTL cycles, overlapped folds | Simulator cycles | Simulator vs RTL |
-|---|---|---|---:|---:|---:|---:|
-| Batch-16 decode linear layer, cut to 256 inputs, 1024 outputs | 16 × 256 × 1,024 | WS | 5,891 | 2,105 | 2,114 | +0.4 % |
-| Batch-64 decode linear layer, cut to 256 inputs, 512 outputs | 64 × 256 × 512 | WS | 4,483 | 2,121 | 2,114 | -0.3 % |
+E4 decodes several requests together. The linear layers then process one token per request, so batch 16
+means 16 tokens per operation, and they run in WS mode. The cycle formulas are:
 
-With folds one by one, every fold takes 2·32 + 12 more cycles for loading, filling and draining. A
-batch of 16 keeps the array busy for only 16 cycles per fold, so this overhead dominates; the
-overlap removes it.
+    RTL, folds one by one:   cycles = folds × (tokens + 76) + 3
+    RTL, overlapped folds:   cycles = (folds − 1) × max(tokens, 32) + tokens + 73
+    simulator (reported):    cycles = folds × max(tokens, 32) + 66
 
-## 2. E4 speedups with RTL cycle counts
+with folds = (steps / 32, rounded up) × (outputs / 128, rounded up).
+
+There are 2 jobs, each run with both fold options, which makes **4 runs**. They are in addition to the 18 runs
+of the base report. **All 4 pass**: every output bit is correct, and the clock cycles counted in Verilator
+equal the RTL formula exactly.
+
+| Job | Operation | Tokens | Steps | Outputs | Folds | Verilog, one by one | Verilog, overlapped | Simulator |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | Linear layer, batch 16 (cut to 256 inputs, 1024 outputs) | 16 | 256 | 1024 | 64 | 5,891 | 2,105 | 2,114 |
+| 2 | Linear layer, batch 64 (cut to 256 inputs, 512 outputs) | 64 | 256 | 512 | 32 | 4,483 | 2,121 | 2,114 |
+
+Worked example, job 1: 64 × (16 + 76) + 3 = 5,891 cycles one by one, and 63 × 32 + 16 + 73 = 2,105 cycles
+overlapped. With 16 tokens a fold does only 16 cycles of useful streaming, so the 76 extra cycles per fold
+dominate. The overlap removes them.
+
+## 2. E4 speedups with the RTL formulas
 
 Decode tokens/s relative to the paper's dataflow at batch 1. OPT-6.7B, W4 KV4, 500 MHz, 51.2 GB/s.
 
-| Batch and context | Reported | RTL cycles, overlapped folds | RTL cycles, folds one by one |
+| Batch and context | Reported (simulator formulas) | RTL formulas, overlapped folds | RTL formulas, folds one by one |
 |---|---:|---:|---:|
 | Batch 4, 1K | 2.3× | 2.3× | 1.0× |
 | **Batch 16, 1K** | **6.3×** | **6.3×** | **3.0×** |
@@ -36,8 +48,8 @@ Decode tokens/s relative to the paper's dataflow at batch 1. OPT-6.7B, W4 KV4, 5
 | Batch 16, 1K, with head-parallel P·V | 6.9× | 6.9× | 3.1× |
 | Batch 16, 8K, with head-parallel P·V | 3.1× | 3.1× | 2.2× |
 
-Head-parallel P·V is not implemented in the RTL. Its two rows apply the verified OS-V cycle count to
-32 heads running side by side.
+Head-parallel P·V (32 heads side by side, one per array row) is not implemented in the RTL. Its two rows
+apply the verified OS-V formula to the 32 heads.
 
 ## 3. Scope of the validation
 
@@ -48,16 +60,17 @@ Head-parallel P·V is not implemented in the RTL. Its two rows apply the verifie
 | E3 integer LUT, latency unchanged | Verified: same controller and same cycle counts, on the small RTL array |
 | Head-parallel P·V | Simulator |
 | E1 and E2 | Simulator. No speedup is claimed at batch 1 |
-| PIM study, 1.07–3.86× | Simulator, with internal bandwidth from published designs. Unchanged when the RTL cycle counts are used |
+| PIM study, 1.07–3.86× | Simulator, with internal bandwidth from published designs. Unchanged when the RTL formulas are used |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core |
 
 **E1 and E2 control overhead (estimate).** Their control logic is not included in the reported
-latency. At 8K context, Q·Kᵀ uses 17k array cycles per layer and waits 186k cycles for DRAM. The
+latency. At the last decode step (8703 cached tokens), Q·Kᵀ uses 17k array cycles per layer and takes
+186k cycles of DRAM time. The
 extra passes and the threshold computation add about 60k cycles, which fit inside the DRAM wait, so
 the expected effect on latency is zero. The upper bound, with no overlap at all, is a 4 % longer
 decode step.
 
-**Clock and DRAM bandwidth.** Effect on the E4 speedup at batch 16 (RTL cycles, overlapped folds):
+**Clock and DRAM bandwidth.** Effect on the E4 speedup at batch 16 (RTL formulas, overlapped folds):
 
 | Clock | DRAM bandwidth used | 1K context | 8K context |
 |---:|---:|---:|---:|

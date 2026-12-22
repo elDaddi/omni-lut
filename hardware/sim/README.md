@@ -118,12 +118,17 @@ would give exactly 1.30 for prefill, but 4 has a direct physical interpretation.
 
 ## RTL timing mode
 
-`timing: rtl` (config `hardware/configs/omni_opt6.7b_rtl.yaml`) uses the cycle counts of our
-Verilog design (RTL) for WS and OS-V in place of the calibrated formulas. The counts are in
-`rtl_timing.py` and equal the simulated RTL to the cycle (`hardware/scripts/run_latency_check.py`).
+The simulator has two sets of cycle formulas for WS and OS-V:
+
+* `timing: model` (default): the calibrated formulas in `array.py`. They give all reported figures.
+* `timing: rtl` (config `hardware/configs/omni_opt6.7b_rtl.yaml`): the formulas of our Verilog design
+  (RTL) in `rtl_timing.py`. They equal the clock cycles counted when the Verilog runs in Verilator,
+  exactly, in every run of `hardware/scripts/run_latency_check.py`.
+
 With overlapped WS folds (`rtl_ws_overlap: true`, RTL parameter `WS_OVERLAP`) every OPT-6.7B
 total agrees with the calibrated model within 0.2 %; without them prefill is 5 % slower. DRAM
-time is modelled in both modes. Method and results: `results/latency/latency_check.md`.
+time is modelled in both modes. Both sets are written out with worked examples in
+`results/latency/latency_check.md`.
 Batched decode (E4) needs the overlap for its full speedup:
 `results/extensions/latency/latency_check_extensions.md`.
 

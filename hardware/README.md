@@ -116,9 +116,16 @@ pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synt
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).
 
-**Latency validation.** The array cycles behind the 78.1 s are verified against the RTL: 18 runs
-on the full 32×4×32 Verilog array, with operations of OPT-6.7B, give bit-exact outputs and
-exactly the predicted cycle counts. Using those cycle counts for the whole model gives the same
-78.1 s with overlapped WS folds (RTL option `WS_OVERLAP`) and 79.7 s without. DRAM time
-(51.2 GB/s) and the 500 MHz clock are modelling assumptions. Method and results:
+**Latency validation.** The simulator computes the 78.1 s from cycle formulas, and those cycles are
+verified against the Verilog design (RTL) in three steps:
+
+1. Single operations run on the full 32×4×32 Verilog array in Verilator, which counts the clock cycles
+   from start to done. There are 12 jobs: 6 in prefill mode, each with and without overlapped folds, and
+   6 in decode mode, which makes 18 runs.
+2. In all 18 runs every output bit is correct and the count equals the RTL cycle formula exactly. For
+   example, decode Q·Kᵀ with 8192 keys: 2 × (136 + 38) + 3 = 351 cycles, and Verilator counts 351.
+3. With these RTL formulas in place of its own, the simulator gives the same 78.1 s with overlapped WS
+   folds (RTL option `WS_OVERLAP`) and 79.7 s without.
+
+DRAM time (51.2 GB/s) and the 500 MHz clock are modelling assumptions. Formulas, all runs and results:
 [results/latency/latency_check.md](../results/latency/latency_check.md).

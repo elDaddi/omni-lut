@@ -7,9 +7,10 @@ results/
   *_prajna.log           raw output of the OPT-6.7B and LLaMA2-7B runs (one L40S GPU)
   fig4_asbit_opt.jsonl   data for fig7 (AS-Bit sweep)
   figures/               PNG + CSV of every figure
+  latency/               simulator cycles checked against the RTL
+  extensions/            extension result rows, figures/ and make_ext_figures.py (extensions branch; see extensions/README.md)
   make_figures.py        draws the figures from the logs, the synthesis results and the simulator
   test_vectors/          RTL test vectors (generated, not committed)
-  extensions/            extension result rows, figures/ and make_ext_figures.py (extensions branch; see extensions/README.md)
 ```
 
 New perplexity and zero-shot runs append JSON lines to `results/*.jsonl` (not committed).

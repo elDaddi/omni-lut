@@ -33,6 +33,7 @@ python hardware/scripts/plot_e2_m5.py              # fig_e2_m5_*.png (batched de
 | E1 auto-tuned policy | `s4_e1_opt1.3b.log` |
 | E3 integer LUT | `e4_accuracy_opt1.3b.log`, `e4_sim.json`, `e4_sim_eb24.json` |
 | E4 batched decode | `e2_m5_pratyush.json/.log`, `e2_m5_synth.json/.log`, `fig_e2_m5_*.csv` |
+| latency check against the RTL (E4, PIM, E1/E2 estimate) | `latency/latency_check_extensions.md`, `latency/rtl_vs_sim_batched.json` |
 | wider key range | `e6v_val_opt1.3b.jsonl`, `e6v_test_opt1.3b.jsonl`, `e6v_test_c4_opt1.3b.jsonl` |
 | failed ideas | `e6_opt1.3b.jsonl`, `e6_c4_opt1.3b.jsonl` (prompt-adapted scales), `e7p3_vclip_opt1.3b.jsonl`, `e9_e10_opt1.3b.jsonl`, `e10_hw_opt1.3b.jsonl` |
 

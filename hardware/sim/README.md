@@ -123,7 +123,8 @@ OS-V cycle formulas by those of our RTL (`rtl_timing.py`, matched cycle for cycl
 `hardware/scripts/run_latency_check.py`). With overlapped WS folds (`rtl_ws_overlap: true`,
 RTL parameter `WS_OVERLAP`) every OPT-6.7B total agrees with the calibrated model within
 0.2 %; without them prefill is 5 % slower and batch-16 decode loses half of its speedup.
-DRAM time is a model in both modes. Details: `results/latency/latency_check.md`.
+DRAM time is a model in both modes. Details: `results/latency/latency_check.md`, for the
+extensions `results/extensions/latency/latency_check_extensions.md`.
 
 ## Baselines: FPE and FIGLUT
 

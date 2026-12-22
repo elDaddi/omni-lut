@@ -1,0 +1,54 @@
+[
+ {
+  "case": "bat16_linear_cut",
+  "what": "batch-16 decode linear in WS, K cut to 256, N to 1024",
+  "mode": "ws",
+  "M": 16,
+  "steps": 256,
+  "N": 1024,
+  "bit_exact": true,
+  "rtl": 5891,
+  "formula": 5891,
+  "sim_calibrated": 2114,
+  "sim_default": 5248
+ },
+ {
+  "case": "bat16_linear_cut",
+  "what": "batch-16 decode linear in WS, K cut to 256, N to 1024",
+  "mode": "ovl",
+  "M": 16,
+  "steps": 256,
+  "N": 1024,
+  "bit_exact": true,
+  "rtl": 2105,
+  "formula": 2105,
+  "sim_calibrated": 2114,
+  "sim_default": 5248
+ },
+ {
+  "case": "bat64_linear_cut",
+  "what": "batch-64 decode linear in WS, K cut to 256, N to 512",
+  "mode": "ws",
+  "M": 64,
+  "steps": 256,
+  "N": 512,
+  "bit_exact": true,
+  "rtl": 4483,
+  "formula": 4483,
+  "sim_calibrated": 2114,
+  "sim_default": 4160
+ },
+ {
+  "case": "bat64_linear_cut",
+  "what": "batch-64 decode linear in WS, K cut to 256, N to 512",
+  "mode": "ovl",
+  "M": 64,
+  "steps": 256,
+  "N": 512,
+  "bit_exact": true,
+  "rtl": 2121,
+  "formula": 2121,
+  "sim_calibrated": 2114,
+  "sim_default": 4160
+ }
+]

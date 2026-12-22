@@ -67,9 +67,17 @@ first LUT. A fold then starts every max(M, 32) cycles, which is what the simulat
 (estimated from the synthesized FIFO's area per bit, not synthesized).
 
 **Latency validation.** `python hardware/scripts/run_latency_check.py` runs the full 32×4×32
-core in Verilator on operations of OPT-6.7B size. Each run passes if every output is bit-exact
-with the golden model and the cycle count equals the prediction in `hardware/sim/rtl_timing.py`.
-All runs pass. Method and results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
+core in Verilator on operations of OPT-6.7B and counts the clock cycles from start to done. Each run
+passes if every output is bit-exact with the golden model and the count equals these formulas
+(`hardware/sim/rtl_timing.py`):
+
+| Mode | Cycles | Where |
+|---|---|---|
+| OS-V (decode) | tokens × passes × (steps + 38) + 3 | passes = outputs / 4096, rounded up |
+| WS (prefill), folds one by one | folds × (tokens + 76) + 3 | folds = (steps / 32) × (outputs / 128), each rounded up |
+| WS (prefill), overlapped folds | (folds − 1) × max(tokens, 32) + tokens + 73 | same |
+
+All runs pass. Explanation, all runs and results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
 
 ## The BQU
 

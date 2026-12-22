@@ -16,8 +16,10 @@ two tracks:
 **Results at a glance.** OPT-1.3B perplexities match the paper's Tables II and III to
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
-paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 51 of 51 bit-exact
-checks against the golden model.
+paper's peak throughput, and the latency of Omni-LUT KV4 relative to the FPE baseline to
+within 0.02 (Fig. 14). OPT-6.7B with 8192 input tokens takes 78.1 s, against about 84 s
+in the paper ([all values, with their place in the paper](hardware/README.md#results)).
+The RTL passes 51 of 51 bit-exact checks against the golden model.
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)
 

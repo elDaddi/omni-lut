@@ -7,7 +7,13 @@ input and 512 output tokens takes **78.1 s**, and decodes at **10.9 tokens/s**.
 The total is still **78.1 s**. This uses overlapped folds (explained in section 3), an option of the
 Verilog design. With the option off, which is its default, the total is 79.7 s.
 
-The argument has three steps:
+Two separate questions are answered in this report:
+
+* **Do the simulator's cycles match our hardware design?** Yes, sections 2 to 5.
+* **Do the results match the paper?** Section 6 puts them side by side, with the place of each value in the
+  paper. At 8192 tokens the total is 7 % below the paper's and the effective throughput 5 % below.
+
+The argument for the first question has three steps:
 
 1. **Count.** Run single operations on the Verilog design and count the clock cycles (section 2).
 2. **Predict.** Write the cycle count as a formula of the operation's size, and confirm that it equals
@@ -173,9 +179,69 @@ The whole model, OPT-6.7B, W4 KV4, 512 output tokens, 500 MHz:
 | Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.54 | 1.55 | 3.72 |
 
 OS is a comparison mode of the paper and is not in our RTL, so its cycles come from the simulator in every
-column. The paper's Table VI implies a total of about 84 s.
+column.
 
-## 6. What is verified and what is assumed
+## 6. Comparison with the paper
+
+The RTL check compares the simulator with our own Verilog design. It says nothing about the paper, whose
+design files and cycle counts are not published. The comparison with the paper uses its printed results.
+Page numbers are those printed in the paper. All rows are OPT-6.7B with 512 output tokens, and "ours" is
+the simulator (set B). The RTL formulas (set A) with overlapped folds change these values by less than 1 %.
+
+**Values printed in the paper:**
+
+| Quantity | Paper | Ours | Difference | Where in the paper |
+|---|---:|---:|---:|---|
+| Peak throughput, KV4 | 4.1 TOPS | 4.1 TOPS | 0 % | Table I (p. 329), Table VI (p. 332) |
+| Peak throughput in attention, KV3 | 5.46 TOPS | 5.46 TOPS | 0 % | Table I (p. 329), Table VI (p. 332) |
+| Effective throughput, 8192 tokens: Omni-LUT KV4 | 1.78 TOPS | 1.70 TOPS | −5 % | Table VI (p. 332) |
+| Effective throughput, 8192 tokens: Omni-LUT KV3 | 1.93 TOPS | 1.81 TOPS | −6 % | Table VI (p. 332) |
+| Effective throughput, 8192 tokens: FPE | 0.76 TOPS | 0.74 TOPS | −2 % | Table VI (p. 332) |
+| Effective throughput, 8192 tokens: FIGLUT | 0.96 TOPS | 1.05 TOPS | +9 % | Table VI (p. 332) |
+| Prefill throughput, WS / OS, 4096 tokens | 1.30× | 1.43× | +10 % | Sec. IV-D and Fig. 10 (p. 328) |
+| Decode throughput, OS-V / OS, 4096 tokens | 1.49× | 1.52× | +2 % | Sec. IV-D and Fig. 10 (p. 328) |
+| Decode throughput, OS-V / WS, 4096 tokens | 1.68× | 1.54× | −8 % | Sec. IV-D and Fig. 10 (p. 328) |
+
+The three Fig. 10 ratios are **not independent evidence**: two simulator settings, overlapped folds and the
+read-out of 4 outputs per cycle, were chosen to match this figure. Without them the ratios are 1.00×, 1.57×
+and 3.24×. No setting was fitted to the other rows or to the latency table below.
+
+**Latency in seconds.** Fig. 14(a) prints the seconds of the FPE baseline (116, 149 and 340 s) and the latency
+of the other designs relative to FPE. Their seconds are the product of the two. For 8192 tokens the paper
+prints no latency; it follows from Table VI as energy / average power, for Omni-LUT KV4 64 J / 0.76 W = 84 s.
+
+| Input tokens | Design | Paper, relative to FPE | Ours, relative to FPE | Paper, seconds | Ours, seconds | Difference | Where in the paper |
+|---:|---|---:|---:|---:|---:|---:|---|
+| 1024 | Omni-LUT KV4 | 0.33 | 0.34 | 38.3 | 38.3 | 0 % | Fig. 14(a), Sec. VI-C (p. 333) |
+| 4096 | Omni-LUT KV4 | 0.39 | 0.40 | 58.1 | 56.4 | −3 % | Fig. 14(a) |
+| **8192** | **Omni-LUT KV4** | – | – | **84.2** | **78.1** | **−7 %** | from Table VI, Sec. VI-B (p. 332) |
+| 16384 | Omni-LUT KV4 | 0.53 | 0.55 | 180.2 | 157.1 | −13 % | Fig. 14(a) |
+| 1024 | FPE | 1.00 | 1.00 | 116 | 113.4 | −2 % | Fig. 14(a) |
+| 4096 | FPE | 1.00 | 1.00 | 149 | 142.1 | −5 % | Fig. 14(a) |
+| 16384 | FPE | 1.00 | 1.00 | 340 | 284.9 | −16 % | Fig. 14(a) |
+| 1024 | FIGLUT | 0.66 | 0.55 | 76.6 | 61.9 | −19 % | Fig. 14(a) |
+| 4096 | FIGLUT | 0.73 | 0.64 | 108.8 | 90.5 | −17 % | Fig. 14(a) |
+| 16384 | FIGLUT | 0.88 | 0.82 | 299.2 | 233.4 | −22 % | Fig. 14(a) |
+
+The Fig. 14 rows include softmax and LayerNorm, on a vector unit whose width (64 lanes) is our assumption. The
+8192-token row covers matrix operations only, as Table VI does.
+
+**What the comparison shows:**
+
+* **Omni-LUT KV4 against FPE:** the relative latency agrees within 0.02 at every length.
+* **Omni-LUT in seconds:** equal at 1024 tokens, and 13 % faster than the paper at 16384 tokens. FPE shows the
+  same trend, which points to the common workload rather than the LUT array.
+* **FIGLUT:** our model of this baseline is 17 to 22 % faster than the paper's. The advantage of Omni-LUT over
+  FIGLUT is therefore smaller here: 1.62× effective throughput against 1.85× in the paper (Sec. VI-B, p. 333).
+
+**Operation count.** Part of the difference comes from how prefill attention is counted. In Table VI, throughput ×
+energy / power gives 149 to 150 trillion operations for each of the four designs above. Our simulator skips the
+attention tiles above the diagonal, which a decoder-only model does not need, and has 132.6 trillion. With
+those tiles included (`causal: false`) it has 149.6 trillion, and Omni-LUT KV4 takes 82.9 s at 1.80 TOPS,
+within 2 % of Table VI. The same setting gives 198 s at 16384 tokens, 10 % above Fig. 14, so it does not explain
+every value. The paper does not state its operation count. The reported figures keep the causal setting.
+
+## 7. What is verified and what is assumed
 
 | Item | Basis |
 |---|---|
@@ -199,14 +265,18 @@ Effect of the two main assumptions, clock and DRAM bandwidth (set A, overlapped 
 The 90 % case represents refresh and row activation: all-bank refresh alone blocks a 16 Gb LPDDR5
 die for 280 ns every 3.9 µs, which is 7 % (JESD209-5C Table 240, as transcribed in Ramulator 2.1).
 
-## 7. How to reproduce
+## 8. How to reproduce
 
     python hardware/scripts/run_latency_check.py                                      # section 4, the Verilog runs
     python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml             # section 5, set B (reported)
     python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b_rtl.yaml         # section 5, set A
     python hardware/scripts/sim_fig10.py --config hardware/configs/omni_opt6.7b_rtl.yaml
+    python hardware/scripts/sim_fig10.py                                              # section 6, Fig. 10
+    python hardware/scripts/sim_compare.py --all                                      # section 6, Table VI
+    python results/make_figures.py                                                    # section 6, Fig. 14
 
 The first command needs Verilator 5 and PyTorch. It stops with an error if any run fails, and its
 last line counts the `runs bit-exact with the predicted cycle count`. The raw results are in
-[rtl_vs_sim.json](rtl_vs_sim.json). For folds one by one set `rtl_ws_overlap: false` in the RTL config;
-for section 6 change `freq_mhz` and `dram_gbps`.
+[rtl_vs_sim.json](rtl_vs_sim.json), and the Fig. 14 data in
+[fig9_end_to_end.csv](../figures/fig9_end_to_end.csv). For folds one by one set `rtl_ws_overlap: false` in the RTL config;
+for section 7 change `freq_mhz` and `dram_gbps`.

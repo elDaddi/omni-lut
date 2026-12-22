@@ -12,6 +12,8 @@ module tb_core;
     parameter ALPHA_MB = 10;      // E10 (10 = off)
     parameter INT_LUT = 0;        // E4 (0 = off): +dir case from hardware/scripts/export_e4_vectors.py
     parameter EB = 16, AB = 32, PREINV = 0;
+    parameter WS_OVERLAP = 0;     // overlapped WS folds, see lut_core.v
+    parameter ACT_D = 4096, ALPHA_D = 2048, K_D = 512, STEP_D = 512, W_D = 1 << 19, ACC_DEPTH = 256;
     localparam CN = COLS * NRAC;
     localparam MAXW = 1 << 20;
 
@@ -22,13 +24,20 @@ module tb_core;
     reg  [15:0] rd_addr = 0;
     wire [32*CN-1:0] rd_data;
     lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ALPHA_MB(ALPHA_MB),
-              .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) dut (
+              .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
+              .WS_OVERLAP(WS_OVERLAP), .ACT_D(ACT_D), .ALPHA_D(ALPHA_D), .K_D(K_D), .STEP_D(STEP_D),
+              .W_D(W_D), .ACC_DEPTH(ACC_DEPTH)) dut (
         .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
         .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .busy(busy), .done(done),
         .rd_addr(rd_addr), .rd_data(rd_data),
         .kw_en(1'b0), .kw_col(16'd0), .kw_pats({4*128{1'b0}}),
         .vw_en(1'b0), .vw_step(16'd0), .vw_pats({4*128{1'b0}}),
         .pw_en(1'b0), .pw_row(16'd0), .pw_zp(16'd0), .pw_alpha(64'd0));
+
+    // Latency = clock edges from the one that samples start to the one that
+    // samples done (a register, so every simulator counts the same).
+    reg  [31:0] cyc = 0;
+    always @(posedge clk) if (start) cyc <= 0; else if (busy && !done) cyc <= cyc + 1;
 
     reg [31:0] out_m [0:MAXW-1];
     reg [8*512-1:0] dir, f, mode_s;
@@ -67,11 +76,8 @@ module tb_core;
         start <= 1;
         @(posedge clk);
         start <= 0;
-        cycles = 1;
-        while (!done) begin
-            @(posedge clk);
-            cycles = cycles + 1;
-        end
+        while (!done) @(posedge clk);
+        cycles = cyc + 1;
 
         errors = 0;
         CTV = (N + ROWS*CN - 1) / (ROWS*CN);
@@ -95,9 +101,9 @@ module tb_core;
             end
         if (errors == 0)
             $display("PASS core %0s %0s: M=%0d N=%0d steps=%0d, %0d outputs, %0d cycles",
-                     mode_ws ? "WS" : "OS-V", dir, M, N, NS, M*N, cycles);
+                     mode_ws ? "WS" : "OS-V", dir, M, N, NS, 32'd1*M*N, cycles);
         else
-            $display("FAIL core %0s %0s: %0d of %0d outputs wrong", mode_ws ? "WS" : "OS-V", dir, errors, M*N);
+            $display("FAIL core %0s %0s: %0d of %0d outputs wrong", mode_ws ? "WS" : "OS-V", dir, errors, 32'd1*M*N);
         $finish;
     end
 endmodule

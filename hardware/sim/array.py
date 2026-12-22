@@ -45,6 +45,8 @@ counts (lookups, LUT builds, ...) are what the energy model prices.
 from dataclasses import dataclass, fields
 from math import ceil
 
+from . import rtl_timing
+
 
 @dataclass
 class ArrayCost:
@@ -105,6 +107,12 @@ def _fold_time(n_folds, steady, fill, drain, hw):
     return n_folds * (steady + fill + drain)
 
 
+def _rtl(hw):
+    if hw.timing not in ("model", "rtl"):
+        raise ValueError(f"timing must be model or rtl, got {hw.timing}")
+    return hw.timing == "rtl"
+
+
 def ws(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     red_folds = ceil(op.steps / R)
@@ -116,6 +124,8 @@ def ws(op, hw):
         cycles = _fold_time(red_folds * col_tiles, max(op.M, R), R + R + C - 2, 0, hw)
     else:
         cycles = _fold_time(red_folds * col_tiles, op.M, R + R + C - 2, 0, hw)
+    if _rtl(hw):
+        cycles = rtl_timing.ws_cycles(op.M, op.steps, op.N, R, C, rac, hw.rtl_ws_overlap)
     cost = ArrayCost(cycles=cycles)
     # A LUT is built for every (token, step) once per column tile, and moves through the row's PEs.
     cost.lut_builds = op.M * op.steps * col_tiles
@@ -155,6 +165,8 @@ def osv(op, hw):
     fill = hw.lgu_pipeline_stages + 1
     drain = ceil(min(op.N, tile) / hw.psum_drain_per_cycle)
     cycles = _fold_time(op.M * col_tiles, op.steps, fill, drain, hw)
+    if _rtl(hw):
+        cycles = rtl_timing.osv_cycles(op.M, op.steps, op.N, R, C, rac)
     cost = ArrayCost(cycles=cycles)
     cost.lut_builds = op.M * op.steps * col_tiles      # only row 0's LGU works, the rest are gated
     active_pes = min(R * C, ceil(op.N / rac))

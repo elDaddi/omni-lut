@@ -63,6 +63,10 @@ def main():
             for mode in ("osv", "ws"):
                 jobs.append((f"core 4x2x8 {mode:3s} {tag} " + os.path.basename(c), v,
                              "+dir=" + rel(c), "+mode=" + mode))
+        v = compile_tb(f"tb_core_ovl_e4_{tag}", tb("tb_core.v"), ARRAY + LUT + FP + FIX,
+                       params=dict(SMALL, WS_OVERLAP=1, **prm))
+        jobs += [(f"core 4x2x8 ws overlap {tag} " + os.path.basename(c), v, "+dir=" + rel(c), "+mode=ws")
+                 for c in cases if int(open(os.path.join(c, "dims.txt")).read().split()[2]) <= 64]
         if args.full and not pi:
             v = compile_tb(f"tb_core_full_e4_{tag}", tb("tb_core.v"), ARRAY + LUT + FP + FIX,
                            params=dict(FULL, **prm))

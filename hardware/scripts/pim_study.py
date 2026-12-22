@@ -51,9 +51,12 @@ def main():
     ap.add_argument("--logic-energy-x", type=float, default=2.0)
     ap.add_argument("--e2-skip", type=float, default=0.33)
     ap.add_argument("--e2-kread", type=float, default=0.90)
+    ap.add_argument("--rtl-timing", action="store_true",
+                    help="array cycles from the RTL (rtl_timing.py, overlapped WS folds) instead of the calibration")
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
     et = load_energy_table(a.energy)
+    hw = {**HW, **({"timing": "rtl", "rtl_ws_overlap": True} if a.rtl_timing else {})}
     pim = PimConfig(internal_bw_x=a.internal_bw_x, internal_energy_x=a.internal_energy_x,
                     logic_energy_x=a.logic_energy_x)
     print(f"energy: {a.energy}\npim: {pim}\nE2: skip {a.e2_skip}, key planes read {a.e2_kread}")
@@ -64,7 +67,7 @@ def main():
     for m in a.models:
         for T in a.contexts:
             for B in a.batches:
-                cfg = load_config({"model": m, "energy": a.energy, "quant": QUANT, "hardware": HW,
+                cfg = load_config({"model": m, "energy": a.energy, "quant": QUANT, "hardware": hw,
                                    "workload": {"input_tokens": T, "output_tokens": 1, "batch": B}})
                 kv_gb, w_gb = mem_gb(m, T, B, cfg.quant)
                 base = None

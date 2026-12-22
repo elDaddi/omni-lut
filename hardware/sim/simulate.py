@@ -124,7 +124,7 @@ def simulate_op(op, model, cfg, etable, dataflow=None):
     hw = cfg.hardware
     if cfg.design == "omni" and omni_dataflow(op, hw, op.phase) == "auto":
         best = None
-        for df in AUTO_CANDIDATES:
+        for df in (AUTO_CANDIDATES if hw.timing == "model" else ("ws", "osv")):   # OS is not in the RTL
             r = _simulate_op(op, model, cfg, etable, df)
             key = (round(r.latency_cycles), sum(r.energy_pj.values()))
             if best is None or key < best[0]:

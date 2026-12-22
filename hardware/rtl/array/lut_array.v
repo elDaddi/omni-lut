@@ -35,7 +35,8 @@ module lut_array #(
     parameter INT_LUT = 0,        // E4 integer LUT entries + integer RACs (0 = off), see lgu.v / rac.v
     parameter EB = 16,            // E4 LUT entry width (16 when INT_LUT = 0)
     parameter AB = 32,            // E4 accumulator width
-    parameter PREINV = 0          // E4 pre-inverted half-LUT index (0 = off)
+    parameter PREINV = 0,         // E4 pre-inverted half-LUT index (0 = off)
+    parameter WS_OVERLAP = 0      // WS folds overlap (0 = off), see lut_core.v
 ) (
     input  wire                      clk,
     input  wire                      rst,
@@ -52,6 +53,14 @@ module lut_array #(
     input  wire                      w_load,
     input  wire [4*NRAC*COLS-1:0]    w_top,
     input  wire [ROWS-1:0]           ws_pass,
+    // WS_OVERLAP (ignored when off): w_row_we writes w_top into one row's
+    // next-fold registers; lgu_fold / lgu_pass travel with the LUT
+    input  wire [ROWS-1:0]           w_row_we,
+    input  wire [ROWS-1:0]           lgu_fold,
+    input  wire [ROWS-1:0]           lgu_pass,
+    input  wire                      seq_on,
+    input  wire [15:0]               seq_m,
+    input  wire [15:0]               seq_f,
     // OS-V row Weight FIFOs
     input  wire                      fifo_push,
     input  wire [4*NRAC*COLS*ROWS-1:0] fifo_din,
@@ -86,6 +95,26 @@ module lut_array #(
         end
     endgenerate
 
+    // WS_OVERLAP: fold / pass flags delayed like the LUT (LGU latency = 3)
+    wire l_fold [0:ROWS-1];
+    wire l_pass [0:ROWS-1];
+    generate
+        for (r = 0; r < ROWS; r = r + 1) begin : g_flag
+            if (WS_OVERLAP != 0) begin : g_on
+                reg [2:0] fd, pd;
+                always @(posedge clk) begin
+                    fd <= {fd[1:0], lgu_fold[r]};
+                    pd <= {pd[1:0], lgu_pass[r]};
+                end
+                assign l_fold[r] = fd[2];
+                assign l_pass[r] = pd[2];
+            end else begin : g_off
+                assign l_fold[r] = 1'b0;
+                assign l_pass[r] = 1'b0;
+            end
+        end
+    endgenerate
+
     // ---------------- OS-V: Weight FIFOs, popped when the broadcast LUT lands ----------------
     reg bc_valid;                         // = lut_valid_out of every OS-V PE
     always @(posedge clk) bc_valid <= rst ? 1'b0 : (l_valid[0] & ~mode_ws);
@@ -102,6 +131,8 @@ module lut_array #(
     wire [16*EB-1:0]   p_lut   [0:ROWS*COLS-1];
     wire               p_first [0:ROWS*COLS-1];
     wire               p_valid [0:ROWS*COLS-1];
+    wire               p_fold  [0:ROWS*COLS-1];
+    wire               p_pass  [0:ROWS*COLS-1];
     wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
     wire [32*NRAC-1:0] p_psum  [0:ROWS*COLS-1];
     generate
@@ -114,15 +145,21 @@ module lut_array #(
                 wire         src_valid = !mode_ws ? l_valid[0] : (c == 0 ? l_valid[r] : p_valid[PL]);
                 wire [16*EB-1:0] src_lut = !mode_ws ? l_lut[0]   : (c == 0 ? l_lut[r]   : p_lut[PL]);
                 wire         src_first = !mode_ws ? l_first[0] : (c == 0 ? l_first[r] : p_first[PL]);
-                wire [4*NRAC-1:0]  w_src  = (r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
+                wire         src_fold = (c == 0) ? l_fold[r] : p_fold[PL];
+                wire         src_pass = (c == 0) ? l_pass[r] : p_pass[PL];
+                wire         w_en     = (WS_OVERLAP != 0) ? w_row_we[r] : w_load;
+                wire [4*NRAC-1:0]  w_src  = (WS_OVERLAP != 0 || r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
-                pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV)) u_pe (
+                pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
+                     .WS_OVERLAP(WS_OVERLAP)) u_pe (
                     .clk(clk), .rst(rst), .mode_ws(mode_ws),
                     .lut_load(src_valid & pe_en[P]), .lut_in(src_lut),
                     .first_in(src_first),
                     .lut_out(p_lut[P]),
                     .first_out(p_first[P]), .lut_valid_out(p_valid[P]),
-                    .w_load(w_load), .w_in(w_src), .w_out(p_w[P]),
+                    .fold_in(src_fold), .pass_in(src_pass),
+                    .fold_out(p_fold[P]), .pass_out(p_pass[P]),
+                    .w_load(w_en), .w_in(w_src), .w_out(p_w[P]),
                     .w_stream(fifo_dout[r][4*NRAC*c +: 4*NRAC]),
                     .rac_en(p_valid[P] | drain),
                     .rac_pass(drain | (mode_ws & ws_pass[r])),
@@ -141,7 +178,9 @@ module lut_array #(
             assign bot_psum[32*NRAC*c +: 32*NRAC] = p_psum[(ROWS-1)*COLS + c];
         end
     endgenerate
-    accumulator #(.INT_LUT(INT_LUT), .AB(AB), .C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW)) u_acc (
+    accumulator #(.INT_LUT(INT_LUT), .AB(AB), .C(COLS), .NRAC(NRAC), .ROWS(ROWS), .DEPTH(ACC_DEPTH), .AW(AW),
+                  .WS_OVERLAP(WS_OVERLAP)) u_acc (
+        .seq_on(seq_on), .seq_m(seq_m), .seq_f(seq_f),
         .clk(clk), .cnt_rst(acc_cnt_rst), .count_down(~mode_ws), .base(acc_base),
         .first(acc_first), .valid(mode_ws ? bot_v : {COLS{drain}}),
         .din(bot_psum), .rd_addr(rd_addr), .rd_data(rd_data));

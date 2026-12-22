@@ -28,8 +28,17 @@
 // (ROWS*CN outputs): clear the partial sums, stream the NS steps through
 // LGU 0 (one per cycle) and the row FIFOs, wait, drain (ROWS cycles).
 //
-// Cycle counts (no fold overlap): WS  CTW*F*(2*ROWS + M + COLS + 8)
-//                                 OS-V M*CTV*(NS + ROWS + 6)
+// WS_OVERLAP = 1 (off by default) lets the WS folds overlap: the PEs hold the
+// next fold's weights in a second register, written one row per cycle over a
+// column bus while the current fold streams; the swap travels with the first
+// LUT of the new fold. A new fold then starts every max(M, ROWS) cycles. This
+// is the simulator's fold_pipelining. OS-V is unchanged.
+//
+// Cycles from start to done (checked by hardware/scripts/run_latency_check.py,
+// same formulas in hardware/sim/rtl_timing.py):
+//   WS                 CTW*F*(2*ROWS + M + COLS + 8) + 3
+//   WS, WS_OVERLAP     (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 9      (ROWS > COLS + 2)
+//   OS-V               M*CTV*(NS + ROWS + 6) + 3
 `default_nettype none
 module lut_core #(
     parameter ROWS = 32,
@@ -44,7 +53,8 @@ module lut_core #(
     parameter AW = 16,
     parameter KW_STEPS = 128,     // steps per Key column write (max NS of a Key GEMM)
     parameter VW = 128,           // columns per Value row write (head dim)
-    parameter PW_B = 4            // alphas per parameter write
+    parameter PW_B = 4,           // alphas per parameter write
+    parameter WS_OVERLAP = 0      // overlapped WS folds (0 = off)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -94,8 +104,9 @@ module lut_core #(
 
     // ---------------- controller state ----------------
     localparam S_IDLE = 0, S_WLOAD = 1, S_WSTREAM = 2, S_WWAIT = 3,
-               S_OCLR = 4, S_OSTREAM = 5, S_OWAIT = 6, S_ODRAIN = 7;
-    reg [2:0]  state;
+               S_OCLR = 4, S_OSTREAM = 5, S_OWAIT = 6, S_ODRAIN = 7,
+               S_VRUN = 8, S_VWAIT = 9, S_VPRE = 10;             // WS_OVERLAP
+    reg [3:0]  state;
     reg        fsm_done, done_d;   // done = fsm_done + 2 cycles (control register + last write)
     reg [15:0] k;          // cycle within a phase
     reg [15:0] ct, f, m;   // column tile, fold, token
@@ -104,6 +115,9 @@ module lut_core #(
     wire [15:0] CTW = (N + CN - 1) / CN;               // WS column tiles
     wire [15:0] F   = (NS + ROWS - 1) / ROWS;          // WS folds
     wire [15:0] CTV = (N + ROWS*CN - 1) / (ROWS*CN);   // OS-V column tiles
+    wire [15:0] VP  = (M > ROWS) ? M : ROWS;           // WS_OVERLAP: cycles per fold
+    localparam integer VPRE = (ROWS > COLS + 2) ? ROWS - COLS - 2 : 0;  // first load's head start
+    wire        vlast = (f + 1 >= F) && (ct + 1 >= CTW);
 
     always @(posedge clk) begin
         if (rst) begin
@@ -114,7 +128,7 @@ module lut_core #(
             case (state)
             S_IDLE: if (start) begin
                 mode <= mode_ws; k <= 0; ct <= 0; f <= 0; m <= 0;
-                state <= mode_ws ? S_WLOAD : S_OCLR;
+                state <= !mode_ws ? S_OCLR : (WS_OVERLAP == 0) ? S_WLOAD : (VPRE > 0) ? S_VPRE : S_VRUN;
             end
             // ---- WS ----
             S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
@@ -124,6 +138,17 @@ module lut_core #(
                 if (f + 1 < F) begin f <= f + 1; state <= S_WLOAD; end
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
                 else begin fsm_done <= 1; state <= S_IDLE; end
+            end else k <= k + 1;
+            // ---- WS, overlapped folds: k = cycle within row 0's fold ----
+            S_VPRE: if (k == VPRE - 1) begin k <= 0; state <= S_VRUN; end else k <= k + 1;
+            S_VRUN: if (k == VP - 1 || (vlast && k == M - 1)) begin
+                k <= 0;
+                if (f + 1 < F) f <= f + 1;
+                else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; end
+                else state <= S_VWAIT;
+            end else k <= k + 1;
+            S_VWAIT:   if (k == ROWS + COLS + 7) begin
+                k <= 0; fsm_done <= 1; state <= S_IDLE;
             end else k <= k + 1;
             // ---- OS-V ----
             S_OCLR:    begin k <= 0; state <= S_OSTREAM; end
@@ -159,13 +184,50 @@ module lut_core #(
     reg  [4*CN*ROWS-1:0]       fifo_din;
     reg  [AW-1:0]              acc_base;
 
+    // WS_OVERLAP control. Row r repeats row 0's (token, fold) sequence r cycles
+    // later (vt / vf / vv shift registers). Weight loads: fold x of the run is
+    // written one row per cycle, starting COLS + 2 cycles after the fold before
+    // it started, when row 0 has swapped in all columns. The first load keeps the
+    // same distance to its fold and so starts VPRE cycles before row 0's stream.
+    reg              vv [0:ROWS-1];
+    reg [15:0]       vt [0:ROWS-1], vf [0:ROWS-1];
+    reg [COLS:0]     vld_d;                    // delayed "fold started" pulses
+    reg              vl_on;                    // weight load running
+    reg [15:0]       vl_r, vl_f, vl_ct;        // ... row, fold, column tile
+    reg [ROWS-1:0]   w_row_we, lgu_fold, lgu_pass;
+    wire             v0     = (state == S_VRUN) && (k < M);
+    wire             vstart = (state == S_VRUN) && (k == 0);
+    wire             vfirst = (k == 0) && (f == 0) && (ct == 0)
+                              && (state == ((VPRE > 0) ? S_VPRE : S_VRUN));
+    wire [15:0]      vn_f   = (vl_f + 1 < F) ? vl_f + 16'd1 : 16'd0;
+    wire [15:0]      vn_ct  = (vl_f + 1 < F) ? vl_ct : vl_ct + 16'd1;
+    integer vr;
+    always @(posedge clk) if (WS_OVERLAP != 0) begin
+        for (vr = 1; vr < ROWS; vr = vr + 1) begin
+            vv[vr] <= rst ? 1'b0 : (vr == 1) ? v0 : vv[vr-1];
+            vt[vr] <= (vr == 1) ? k : vt[vr-1];
+            vf[vr] <= (vr == 1) ? f : vf[vr-1];
+        end
+        vld_d <= rst ? 0 : {vld_d[COLS-1:0], vstart};
+        if (rst) begin vl_on <= 0; vl_r <= 0; vl_f <= 0; vl_ct <= 0; end
+        else if (vfirst) begin vl_on <= (ROWS > 1); vl_r <= 1; vl_f <= 0; vl_ct <= 0; end
+        else if (vld_d[COLS]) begin vl_on <= 1; vl_r <= 0; vl_f <= vn_f; vl_ct <= vn_ct; end
+        else if (vl_on) begin
+            if (vl_r == ROWS - 1) vl_on <= 0;
+            vl_r <= vl_r + 1;
+        end
+    end
+
     integer r, c, j, q, s, g, i, tok, n;
     always @(posedge clk) begin
         pe_en <= 0; lgu_valid <= 0; lgu_first <= 0; ws_pass <= 0;
         lgu_a <= 0; lgu_alpha <= 0; lgu_zp <= 0;
         w_load <= 0; fifo_push <= 0; acc_clr <= 0; drain <= 0; acc_cnt_rst <= 0; acc_first <= 0;
         w_top <= 0; fifo_din <= 0; acc_base <= 0;
-        if (mode) begin
+        w_row_we <= 0; lgu_fold <= 0; lgu_pass <= 0;
+        if (mode && WS_OVERLAP != 0) begin
+            pe_en <= {ROWS*COLS{1'b1}};      // tiles overlap in time: no column gating
+        end else if (mode) begin
             // WS: columns of this tile that hold outputs; rows without a step pass
             for (r = 0; r < ROWS; r = r + 1) begin
                 ws_pass[r] <= (f*ROWS + r >= NS);
@@ -232,13 +294,45 @@ module lut_core #(
         S_ODRAIN: drain <= 1;
         default: ;
         endcase
+        if (WS_OVERLAP != 0 && mode) begin
+            acc_cnt_rst <= vfirst;
+            if (vfirst || vl_on) begin
+                r = vfirst ? 0 : vl_r;
+                s = vfirst ? 0 : vl_f*ROWS + vl_r;
+                w_row_we[r] <= (vfirst || vl_ct < CTW);
+                for (q = 0; q < CN; q = q + 1) begin
+                    n = (vfirst ? 0 : vl_ct*CN) + q;
+                    w_top[4*q +: 4] <= (s < NS && n < N) ? w_mem[s*N + n] : 4'd0;
+                end
+            end
+            for (r = 0; r < ROWS; r = r + 1)
+                if (r == 0 ? v0 : vv[r]) begin
+                    tok = (r == 0) ? k : vt[r];
+                    s   = ((r == 0) ? f : vf[r])*ROWS + r;
+                    lgu_valid[r] <= 1;
+                    lgu_fold[r]  <= (tok == 0);
+                    lgu_pass[r]  <= (s >= NS);
+                    if (s < NS) begin
+                        g = step_g[s]; i = step_i[s];
+                        lgu_first[r] <= (i == 0);
+                        for (j = 0; j < 4; j = j + 1) begin
+                            lgu_a[64*r + 16*j +: 16] <= act_mem[tok*Kp + 4*g + j];
+                            lgu_alpha[64*r + 16*j +: 16] <= alpha_mem[(4*g + j)*B + i];
+                            lgu_zp[64*r + 16*j +: 16] <= zp_mem[4*g + j];
+                        end
+                    end
+                end
+        end
     end
 
-    lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW)) u_array (
+    lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW),
+                .WS_OVERLAP(WS_OVERLAP)) u_array (
         .clk(clk), .rst(rst), .mode_ws(mode), .pe_en(pe_en),
         .lgu_valid(lgu_valid), .lgu_first(lgu_first),
         .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp),
         .w_load(w_load), .w_top(w_top), .ws_pass(ws_pass),
+        .w_row_we(w_row_we), .lgu_fold(lgu_fold), .lgu_pass(lgu_pass),
+        .seq_on(mode && WS_OVERLAP != 0), .seq_m(M), .seq_f(F),
         .fifo_push(fifo_push), .fifo_din(fifo_din),
         .acc_clr(acc_clr), .drain(drain),
         .acc_cnt_rst(acc_cnt_rst), .acc_base(acc_base), .acc_first(acc_first),

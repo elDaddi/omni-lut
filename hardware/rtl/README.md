@@ -56,7 +56,20 @@ whole step list. The partial sums are then drained down the columns into the acc
 (32-row array) and `out_ws_r4.hex` (small test array).
 
 Cycle counts from `tb_core` (32×4 array): decode Q·Kᵀ with 64 keys and 64 steps takes
-105 cycles (OS-V); prefill with 8 tokens × 64 keys and 52 steps takes 170 cycles (WS).
+105 cycles (OS-V); prefill with 8 tokens × 64 keys and 52 steps takes 171 cycles (WS).
+
+**Overlapped WS folds** (`lut_core #(.WS_OVERLAP(1))`, off by default). By default each WS
+fold loads its weights, streams and empties before the next one starts. With the option,
+every PE has a second weight register: the next fold's weights are written into it, one
+row per cycle, while the current fold streams, and the swap travels with the new fold's
+first LUT. A fold then starts every max(M, 32) cycles, which is what the simulator's
+`fold_pipelining` assumes. Cost: 128 more register bits per PE, about 1 % of the core
+(estimated from the synthesized FIFO's area per bit, not synthesized).
+
+**Latency check.** `python hardware/scripts/run_latency_check.py` runs the full 32×4×32 core
+in Verilator on operations of OPT-6.7B size, checks every output and compares the cycle
+count with the closed forms in `hardware/sim/rtl_timing.py` and with the simulator.
+Results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
 
 ## The BQU
 
@@ -89,8 +102,8 @@ multiple of 4.
   16 adders, all in the LGU.
 * Step order: groups in order, planes 0..b−1 within a group, AS-Bit rows packed so empty
   (group, plane) steps are skipped.
-* No fold overlap in WS (the next fold's weights load after the current fold); the
-  simulator's `fold_pipelining` option models the overlapped version.
+* No fold overlap in WS by default (the next fold's weights load after the current fold);
+  `WS_OVERLAP = 1` overlaps them, as the simulator's `fold_pipelining` does.
 * OS-V drain through the partial-sum chain, 128 outputs per cycle (the simulator's
   calibrated `psum_drain_per_cycle = 4` is slower).
 * PEs that hold no output columns are gated (no LUT load).

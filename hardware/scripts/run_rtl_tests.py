@@ -34,6 +34,7 @@ BQU = [os.path.join(RTL, "bqu", "bqu.v")]
 ARRAY = [os.path.join(RTL, "array", f) for f in ("fifo.v", "accumulator.v", "lut_array.v", "lut_core.v",
                                                  "kv_writer.v")]
 SMALL = dict(ROWS=4, COLS=2, NRAC=8)       # quick array for every case, both dataflows
+TALL = dict(ROWS=32, COLS=4, NRAC=2)       # all 32 rows: WS_OVERLAP weight loads span a whole fold
 FULL = dict(ROWS=32, COLS=4, NRAC=32)      # the paper's array
 FP_UNITS = ["fp16_add", "fp16_mul", "fp32_add", "fp16_to_fp32"]
 
@@ -124,6 +125,10 @@ def main():
             for mode in ("osv", "ws"):
                 jobs.append((f"core 4x2x8 {mode:3s} " + os.path.basename(c), v,
                              "+dir=" + rel(c), "+mode=" + mode))
+        for label, prm in (("4x2x8", SMALL), ("32x4x2", TALL)):       # overlapped WS folds
+            v = compile_tb(f"tb_core_ovl_{label}", tb("tb_core.v"), ARRAY + LUT + FP, params=dict(prm, WS_OVERLAP=1))
+            jobs += [(f"core {label} ws overlap " + os.path.basename(c), v, "+dir=" + rel(c), "+mode=ws")
+                     for c in cases if dims[c][2] <= 64]
         if args.full:
             v = compile_tb("tb_core_full", tb("tb_core.v"), ARRAY + LUT + FP, params=FULL)
             for c in cases:

@@ -29,7 +29,8 @@
 // is the array's job (C2), not the PE's.
 `default_nettype none
 module pe #(
-    parameter NRAC = 32
+    parameter NRAC = 32,
+    parameter WS_OVERLAP = 0      // WS fold overlap: double-buffered weight register (0 = off), see lut_core.v
 ) (
     input  wire               clk,
     input  wire               rst,
@@ -47,6 +48,10 @@ module pe #(
     input  wire               rac_en,
     input  wire               rac_pass,
     input  wire               acc_clr,
+    input  wire               fold_in,        // WS_OVERLAP: this LUT starts a new fold / its row has no step
+    input  wire               pass_in,
+    output wire               fold_out,
+    output wire               pass_out,
     input  wire [32*NRAC-1:0] psum_in,
     output wire [32*NRAC-1:0] psum_out
 );
@@ -62,10 +67,32 @@ module pe #(
                 lut_out   <= lut_in;
                 first_out <= first_in;
             end
-            if (w_load)
-                w_out <= w_in;
+            if (WS_OVERLAP == 0) begin
+                if (w_load) w_out <= w_in;
+            end else if (lut_load && fold_in)
+                w_out <= w_next;             // swap together with the fold's first LUT
         end
     end
+
+    // WS_OVERLAP: the next fold's weights wait in w_next while w_out is in use;
+    // the fold / pass flags travel with the LUT from PE to PE.
+    wire [4*NRAC-1:0] w_next;
+    generate if (WS_OVERLAP != 0) begin : g_ovl
+        reg [4*NRAC-1:0] w_next_q;
+        reg              fold_q, pass_q;
+        always @(posedge clk) begin
+            if (w_load)   w_next_q <= w_in;
+            if (rst) begin fold_q <= 1'b0; pass_q <= 1'b0; end
+            else if (lut_load) begin fold_q <= fold_in; pass_q <= pass_in; end
+        end
+        assign w_next = w_next_q;
+        assign fold_out = fold_q;
+        assign pass_out = pass_q;
+    end else begin : g_no_ovl
+        assign w_next = {4*NRAC{1'b0}};
+        assign fold_out = 1'b0;
+        assign pass_out = 1'b0;
+    end endgenerate
 
     wire [4*NRAC-1:0] pat = mode_ws ? w_out : w_stream;
 
@@ -73,7 +100,7 @@ module pe #(
     generate
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
             rac u_rac (
-                .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass), .mode_ws(mode_ws),
+                .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass | (mode_ws & pass_out)), .mode_ws(mode_ws),
                 .lut(lut_out), .first(first_out),
                 .pattern(pat[4*n +: 4]), .psum_in(psum_in[32*n +: 32]),
                 .acc(psum_out[32*n +: 32]));

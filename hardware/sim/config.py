@@ -44,6 +44,11 @@ class HardwareConfig:
     psum_drain_per_cycle: int = 128   # OS / OS-V: psums read out of the array per cycle at the end of a fold
                                       # (one 4096-output tile -> 4096/128 = 32 cycles). B2 calibration: 4,
                                       # i.e. one value per column per cycle.
+    timing: str = "model"             # Array cycles for WS and OS-V. "model": the formulas in array.py with the two
+                                      # knobs above. "rtl": the cycle counts of our RTL (rtl_timing.py, checked
+                                      # against lut_core by run_latency_check.py); the two knobs are then ignored
+                                      # for WS and OS-V. OS is not in the RTL and always uses the model.
+    rtl_ws_overlap: bool = False      # timing "rtl": lut_core's WS_OVERLAP option (overlapped WS folds)
     osv_attention_mapping: str = "broadcast"  # OS-V for attention ops whose N (= head_dim for A x V) is far below
                                               # the 4096-wide output tile. "broadcast": paper text, one LUT
                                               # broadcast, other LGUs gated. "per_row_heads": each row runs a

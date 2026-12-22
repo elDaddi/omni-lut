@@ -103,7 +103,7 @@ sizing), and power is an OpenSTA estimate at default switching activity.
 | Fig. 10 prefill WS / OS (4096 in) | 1.43 | same | 1.30 |
 | Fig. 10 decode OS-V / OS (4096 in) | 1.52 | same | 1.49 |
 | Fig. 10 decode OS-V / WS (4096 in) | 1.54 | same | 1.68 |
-| Latency | 78.1 s | same | ~84 s (from Table VI) |
+| Latency (30.9 s prefill + 47.2 s decode) | 78.1 s | same | ~84 s (from Table VI) |
 | Compute energy FPE / Omni-KV4 | 2.47 | 1.33 | 2.55 |
 | Compute energy FIGLUT / Omni-KV4 | 1.21 | 1.00 | 1.46 |
 | Total energy, Omni-KV4 vs FPE | −46 % | −39 % | −50 % |
@@ -111,6 +111,9 @@ sizing), and power is an OpenSTA estimate at default switching activity.
 | Fig. 12 TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.12× | 1.01–1.87× | 1.25–1.91× |
 
 The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
-pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
+pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With the cycle counts
+of our RTL instead, the total stays 78.1 s if the WS folds overlap (`WS_OVERLAP`) and is 79.7 s
+if they do not; DRAM time and the 500 MHz clock are assumed in both cases
+([results/latency/latency_check.md](../results/latency/latency_check.md)). With synthesis
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).

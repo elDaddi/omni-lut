@@ -16,7 +16,7 @@ two tracks:
 **Results at a glance.** OPT-1.3B perplexities match the paper's Tables II and III to
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
-paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 39 of 39 bit-exact
+paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 51 of 51 bit-exact
 checks against the golden model.
 
 **Extensions** (this branch): two of our own ideas improve on the paper (elastic
@@ -184,7 +184,7 @@ numbers come from the ASAP7 synthesis flow and the cycle and energy simulator in
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read**, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). No extra loss on top of E1. |
 | E1 + E2 | Energy (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.80×** of KV4 at 2K / 8K / 32K context, at PPL 11.04 (KV4 10.92). Decode KV-cache bytes 0.58× of KV4. |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.943 → 0.483 mm² (−49 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −15 % at batch 1. Error no larger than the paper's FP16-LUT datapath. |
-| E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.3× / 13.1× less energy per token** (OPT-6.7B, 1K context). No new hardware. |
+| E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.3× / 13.1× less energy per token** (OPT-6.7B, 1K context). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
 
 E1 and E2 claim no speedup at batch 1: decode there is DRAM-bound and dominated by
@@ -302,7 +302,9 @@ Code: `software/omnilut/lut/fixed.py`, `hardware/rtl/fix/`, RTL parameter `INT_L
 The paper decodes in OS-V mode, which re-reads every weight for each request, so
 batching gains nothing. Letting each kernel pick WS, OS or OS-V means batched decode
 linears run in the existing WS mode and read each weight once per step. Both modes are
-already in the RTL. Running several heads in parallel in P·V adds 1.10–1.23× on top
+in the RTL. The speedups use overlapped WS folds, the RTL option `WS_OVERLAP`; the array
+cycles are verified against the RTL ([latency validation](results/extensions/latency/latency_check_extensions.md)).
+Running several heads in parallel in P·V adds 1.10–1.23× on top
 at batch ≥ 4.
 
 ![E4 batched decode](results/extensions/figures/fig_e4_batched_decode.png)

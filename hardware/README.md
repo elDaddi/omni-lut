@@ -76,9 +76,10 @@ energies from the literature, 100 mW static power) and `hardware/configs/energy_
 
 ### RTL
 
-39 of 39 checks pass bit-exact against the golden model: the FP units (about 240k
+51 of 51 checks pass bit-exact against the golden model: the FP units (about 240k
 vectors each), LGU, one PE row in WS and OS-V, BQU, the KV-cache path
-(BQU → cache → Q·Kᵀ and P·V) and the whole core in both dataflows.
+(BQU → cache → Q·Kᵀ and P·V) and the whole core in both dataflows, with and without
+overlapped WS folds.
 
 ### Synthesis (Yosys + ASAP7 RVT TT, 500 MHz, sum of blocks, excluding SRAM)
 
@@ -111,9 +112,13 @@ sizing), and power is an OpenSTA estimate at default switching activity.
 | Fig. 12 TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.12× | 1.01–1.87× | 1.25–1.91× |
 
 The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
-pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With the cycle counts
-of our RTL instead, the total stays 78.1 s if the WS folds overlap (`WS_OVERLAP`) and is 79.7 s
-if they do not; DRAM time and the 500 MHz clock are assumed in both cases
-([results/latency/latency_check.md](../results/latency/latency_check.md)). With synthesis
+pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).
+
+**Latency validation.** The array cycles behind the 78.1 s are verified against the RTL: 18 runs
+on the full 32×4×32 Verilog array, with operations of OPT-6.7B, give bit-exact outputs and
+exactly the predicted cycle counts. Using those cycle counts for the whole model gives the same
+78.1 s with overlapped WS folds (RTL option `WS_OVERLAP`) and 79.7 s without. DRAM time
+(51.2 GB/s) and the 500 MHz clock are modelling assumptions. Method and results:
+[results/latency/latency_check.md](../results/latency/latency_check.md).

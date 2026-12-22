@@ -66,10 +66,10 @@ first LUT. A fold then starts every max(M, 32) cycles, which is what the simulat
 `fold_pipelining` assumes. Cost: 128 more register bits per PE, about 1 % of the core
 (estimated from the synthesized FIFO's area per bit, not synthesized).
 
-**Latency check.** `python hardware/scripts/run_latency_check.py` runs the full 32×4×32 core
-in Verilator on operations of OPT-6.7B size, checks every output and compares the cycle
-count with the closed forms in `hardware/sim/rtl_timing.py` and with the simulator.
-Results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
+**Latency validation.** `python hardware/scripts/run_latency_check.py` runs the full 32×4×32
+core in Verilator on operations of OPT-6.7B size. Each run passes if every output is bit-exact
+with the golden model and the cycle count equals the prediction in `hardware/sim/rtl_timing.py`.
+All runs pass. Method and results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
 
 ## The BQU
 

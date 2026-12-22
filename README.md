@@ -16,7 +16,7 @@ two tracks:
 **Results at a glance.** OPT-1.3B perplexities match the paper's Tables II and III to
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
-paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 39 of 39 bit-exact
+paper's peak throughput and Fig. 10 dataflow ratios. The RTL passes 51 of 51 bit-exact
 checks against the golden model.
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)

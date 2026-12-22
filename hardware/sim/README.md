@@ -118,12 +118,12 @@ would give exactly 1.30 for prefill, but 4 has a direct physical interpretation.
 
 ## RTL timing mode
 
-`timing: rtl` (config `hardware/configs/omni_opt6.7b_rtl.yaml`) replaces the calibrated WS and
-OS-V cycle formulas by those of our RTL (`rtl_timing.py`, matched cycle for cycle by
-`hardware/scripts/run_latency_check.py`). With overlapped WS folds (`rtl_ws_overlap: true`,
-RTL parameter `WS_OVERLAP`) every OPT-6.7B total agrees with the calibrated model within
-0.2 %; without them prefill is 5 % slower.
-DRAM time is a model in both modes. Details: `results/latency/latency_check.md`.
+`timing: rtl` (config `hardware/configs/omni_opt6.7b_rtl.yaml`) uses the cycle counts of our
+Verilog design (RTL) for WS and OS-V in place of the calibrated formulas. The counts are in
+`rtl_timing.py` and equal the simulated RTL to the cycle (`hardware/scripts/run_latency_check.py`).
+With overlapped WS folds (`rtl_ws_overlap: true`, RTL parameter `WS_OVERLAP`) every OPT-6.7B
+total agrees with the calibrated model within 0.2 %; without them prefill is 5 % slower. DRAM
+time is modelled in both modes. Method and results: `results/latency/latency_check.md`.
 
 ## Baselines: FPE and FIGLUT
 
@@ -223,6 +223,6 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
 3. **Fold overlap and partial-sum read-out** (`fold_pipelining`, `psum_drain_per_cycle`):
    calibrated to Fig. 10 as described above.
 4. **AS-Bit channel layout**: high-bit channels are grouped together (`as_bit_layout: packed`).
-5. **Validation scope**: array cycles are checked against our RTL (`timing: rtl`), and the
-   totals against Fig. 10, Table I and Table VI. DRAM runs at its peak bandwidth, without
-   refresh, and the clock is assumed to be 500 MHz.
+5. **Validation scope**: array cycles are verified against our RTL (`timing: rtl`), and the
+   totals are compared with the paper's Fig. 10, Table I and Table VI. DRAM runs at its peak
+   bandwidth, without refresh, and the clock is assumed to be 500 MHz.

@@ -216,7 +216,7 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
   top_k experts (M = 1 each); prefill spreads T·top_k token-expert pairs over all experts,
   so every expert's weights are read once. A router GEMM (d_model × n_experts) is added.
 * **Area efficiency** uses Table I areas (FPE 0.64, FIGLUT 1.03, Omni 0.53 mm²) to compare
-  throughput on the paper's footing; our synthesized core is 0.943 mm².
+  throughput on the paper's footing; our synthesized core is 0.948 mm².
 
 ## Modelling assumptions
 

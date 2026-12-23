@@ -1,6 +1,10 @@
 // BQU against the golden model (software/omnilut/lut/golden_model/bqu.py): streams
-// the T tokens of one case, one per cycle, and checks every token's bit-planes
-// and (Value path) zp and alpha bit for bit.
+// the T tokens of one case and checks every token's bit-planes and (Value path)
+// zp and alpha bit for bit, and that each token comes out exactly LAT cycles
+// after it went in. The first half goes in back to back (one token per cycle),
+// the second half with idle cycles in between. Whenever no token is offered
+// the data inputs are X, and so are the Key constants whenever key_req is 0, so
+// data delayed by a wrong number of stages shows up as a mismatch.
 //   iverilog -Ptb_bqu.D=64 ...;  vvp tb_bqu +dir=results/test_vectors/bqu/<case>
 `timescale 1ns/1ps
 `default_nettype none
@@ -8,6 +12,7 @@ module tb_bqu;
     parameter D = 64;
     parameter BMAX = 4;
     localparam MAXT = 1024;
+    localparam LAT = $clog2(D) + 3 + BMAX;     // tree levels + zp/delta, alpha, r0 + planes
 
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -15,6 +20,7 @@ module tb_bqu;
     reg                  in_valid = 0, in_path = 0;
     reg  [2:0]           in_bits = 0;
     reg  [16*D-1:0]      in_x = 0;
+    wire                 key_req;
     reg  [16*D-1:0]      kzp [0:0];
     reg  [16*D*BMAX-1:0] kal [0:0];
     wire                 out_valid;
@@ -23,7 +29,8 @@ module tb_bqu;
     wire [16*BMAX-1:0]   out_alpha;
     bqu #(.D(D), .BMAX(BMAX)) dut (
         .clk(clk), .rst(rst), .in_valid(in_valid), .in_path(in_path), .in_bits(in_bits),
-        .in_x(in_x), .key_zp(kzp[0]), .key_alpha(kal[0]),
+        .in_x(in_x), .key_req(key_req),
+        .key_zp(key_req ? kzp[0] : {16*D{1'bx}}), .key_alpha(key_req ? kal[0] : {16*D*BMAX{1'bx}}),
         .out_valid(out_valid), .out_signs(out_signs), .out_zp(out_zp), .out_alpha(out_alpha));
 
     reg [16*D-1:0]    x_m     [0:MAXT-1];
@@ -31,7 +38,8 @@ module tb_bqu;
     reg [15:0]        zp_m    [0:MAXT-1];
     reg [16*BMAX-1:0] alpha_m [0:MAXT-1];
     reg [8*512-1:0] dir, f;
-    integer fd, rc, T, DD, BB, P, BITS, t, n_out, errors;
+    integer fd, rc, T, DD, BB, P, BITS, t, g, n_out, errors, cyc;
+    integer t_in [0:MAXT-1];                   // cycle each token was sampled
 
     initial begin
         if (!$value$plusargs("dir=%s", dir)) begin $display("FAIL: give +dir=<case>"); $finish; end
@@ -56,20 +64,35 @@ module tb_bqu;
         for (t = 0; t < T; t = t + 1) begin
             @(posedge clk);
             in_valid <= 1; in_path <= P; in_bits <= BITS; in_x <= x_m[t];
+            t_in[t] = cyc + 1;
+            if (t >= T/2) for (g = 0; g < t % 4; g = g + 1) begin @(posedge clk); idle; end
         end
         @(posedge clk);
-        in_valid <= 0;
-        repeat (BMAX + 8) @(posedge clk);
+        idle;
+        repeat (LAT + 4) @(posedge clk);
         if (n_out != T) begin
             errors = errors + 1;
             $display("MISMATCH: %0d tokens out, expected %0d", n_out, T);
         end
-        if (errors == 0) $display("PASS bqu %0s: %0d tokens, D=%0d, %0s path", dir, T, D, P ? "Key" : "Value");
+        if (errors == 0) $display("PASS bqu %0s: %0d tokens, D=%0d, %0s path, latency %0d", dir, T, D, P ? "Key" : "Value", LAT);
         else             $display("FAIL bqu %0s: %0d errors", dir, errors);
         $finish;
     end
 
+    task idle;
+        begin
+            in_valid <= 0; in_path <= 1'bx; in_bits <= 3'bx; in_x <= {16*D{1'bx}};
+        end
+    endtask
+
+    initial cyc = 0;
+    always @(posedge clk) cyc <= cyc + 1;
+
     always @(negedge clk) if (!rst && out_valid) begin
+        if (cyc - t_in[n_out] != LAT) begin
+            errors = errors + 1;
+            if (errors <= 5) $display("MISMATCH token %0d: latency %0d, want %0d", n_out, cyc - t_in[n_out], LAT);
+        end
         if (out_signs !== sg_m[n_out] || out_zp !== zp_m[n_out] || out_alpha !== alpha_m[n_out]) begin
             errors = errors + 1;
             if (errors <= 5)

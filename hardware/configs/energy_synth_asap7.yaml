@@ -26,9 +26,9 @@ fifo_bit: 0.01493
 # ^ one row FIFO per cycle / 512 bits. Mostly clock (internal) power of its flops.
 accum_add: 0.1975
 # ^ accumulator bank of one column per cycle / 32 FP32 adders.
-bqu_vector: 132.6
+bqu_vector: 153.9
 # ^ BQU (D = 128, 4 planes, pipelined) per cycle = one key or value head vector. Replaces compare/add/mul counts.
-static_power_mw: 0.7697
+static_power_mw: 0.7739
 # ^ summed cell leakage of the core: 128 PE + 32 LGU + 32 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.
 
 # --- Baselines from synthesis (same flow) ---

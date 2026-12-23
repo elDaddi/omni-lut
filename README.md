@@ -157,7 +157,7 @@ The choices that affect reported numbers:
 | Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Yosys + ASAP7) | done; 0.94 mm² |
+| Synthesis (Yosys + ASAP7) | done; 0.95 mm² |
 | Timing closure and activity-based power (DC / PrimeTime) | scripts provided, not run |
 
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place

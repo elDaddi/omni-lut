@@ -22,13 +22,13 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `array/accumulator.v` | Output accumulator: one bank per array column, 32 FP32 adders per bank. Adds WS folds; stores OS-V tiles. |
 | `array/kv_writer.v` | KV-cache write path. Places the BQU's bit-planes into `lut_core`'s buffers in the layout the array reads: a key token becomes a column of the key matrix (one column write per token, AS-Bit rows packed via a permutation table); value tokens become rows (4-token groups, one row write per bit-plane) plus their per-token zp and α. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V row Weight FIFOs). |
-| `bqu/bqu.v` | Binary Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree, zp, step, α) for values, calibrated per-channel zp/α for keys, then the greedy BEA, one bit-plane per pipeline stage. Latency 4 + BMAX. |
+| `bqu/bqu.v` | Binary Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys, then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (14 for D = 128, BMAX = 4). |
 | `baseline/fpe_pe.v` | One PE of the 64×64 FP16 baseline array (FP16 multiply + FP32 accumulate). Synthesis only. |
 | `baseline/figlut_lgu.v` | FIGLUT's adder-only LUT generator (14 FP16 adds, 3 stages). Synthesis only. |
 | `tb/tb_fp.v` | Checks each FP unit on about 240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
 | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each 16-entry LUT word. |
 | `tb/tb_pe_row.v` | One array row (LGU + 4 PEs × 32 RACs). Checks every partial sum after every step in OS-V mode and the final outputs, then again in WS mode with `psum_in` from the golden partial sums. |
-| `tb/tb_bqu.v` | BQU on one golden case: every token's bit-planes, zp and α. |
+| `tb/tb_bqu.v` | BQU on one golden case: every token's bit-planes, zp and α, and its latency; tokens back to back and with gaps. |
 | `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked. |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`); checks every output and prints the cycle count. Array size set by parameters (`-Ptb_core.ROWS=4`, ...). |
 
@@ -89,6 +89,12 @@ step is one FP16 operation, as in the RTL:
     Key:          zp_c, α_{i,c} from calibration (α = 0 on planes a channel lacks)
     BEA:          r = x − zp;  s_i = sign(r) (sign(±0) = +1);  r = r − s_i·α_i
 
+The min/max tree is a pipelined reduction tree, as the paper describes: it takes all
+channels in parallel and has a register after each of its log2(D) levels, so a cycle does
+one comparison. A new token still enters every cycle. The token waits in registers while
+the tree runs; the Key path's calibrated zp and α are read when the token leaves the tree
+(`key_req`), so they need no waiting registers.
+
 Because the software quantizers decide in FP32, the FP16 BQU picks the neighbouring
 level for about 0.02–0.1 % of elements, always values within FP16 rounding of a decision
 boundary (`software/tests/test_bqu.py` checks "at most one level off, under 0.3 %").
@@ -117,6 +123,8 @@ multiple of 4.
 * PEs that hold no output columns are gated (no LUT load).
 * RAC read + FP32 add is one combinational path, registered once; reaching 500 MHz
   needs faster adders or an extra pipeline stage (see `hardware/syn/README.md`).
+* One register per level in the BQU's min/max tree; the paper says the tree is pipelined
+  but not into how many stages.
 * FP16 arithmetic throughout the BQU; division by 2^b−1 is a multiply by the rounded
   reciprocal; a constant token gives δ = 0.
 

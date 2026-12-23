@@ -25,7 +25,7 @@ module tb_kv;
     wire [16*BMAX-1:0]   q_alpha;
     bqu #(.D(D), .BMAX(BMAX)) u_bqu (
         .clk(clk), .rst(rst), .in_valid(b_valid), .in_path(b_path), .in_bits(b_bits),
-        .in_x(b_x), .key_zp(kzp[0]), .key_alpha(kal[0]),
+        .in_x(b_x), .key_req(), .key_zp(kzp[0]), .key_alpha(kal[0]),
         .out_valid(q_valid), .out_signs(q_signs), .out_zp(q_zp), .out_alpha(q_alpha));
 
     // ---------------- writer ----------------
@@ -99,7 +99,7 @@ module tb_kv;
                 @(posedge clk);
             end
             b_valid <= 0;
-            repeat (BMAX + 12) @(posedge clk);
+            repeat ($clog2(D) + 3 + BMAX + BMAX + 4) @(posedge clk);   // BQU latency + last group's plane writes
         end
     endtask
 

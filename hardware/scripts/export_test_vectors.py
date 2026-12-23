@@ -29,6 +29,8 @@ Each case gets a folder results/test_vectors/<case>/ with:
     steps.txt     one step per line: "group plane", in execution order
     dims.txt      "M K_padded N b_max n_steps n_groups" (for the Verilog testbenches)
     case.pt       the same tensors for Python
+Weights with one scale set per block of outputs (4-bit OPT weights: 128 outputs)
+go to results/test_vectors/sets/<case>/, see export_sets_case.
 Steps are listed in meta.json["steps"] as [group, plane] in execution order.
 
 Synthetic data only (no model download needed): keys with outlier channels
@@ -47,8 +49,8 @@ sys.path[:0] = [HW, os.path.join(os.path.dirname(HW), "software")]  # sim, omnil
 
 import torch
 
-from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded
-from omnilut.lut.golden_model.golden import prepare
+from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded, lut_gemm_sets
+from omnilut.lut.golden_model.golden import pattern_bits, prepare
 from omnilut.lut.numerics import Numerics, dtype_name
 from omnilut.quant.key_channel import calibrate_key_quantizer
 
@@ -188,6 +190,45 @@ def export_case(out_dir, name, a, W, desc, num: Numerics, pack: bool, ws_rows=(3
     return meta
 
 
+def export_sets_case(out_dir, name, a, sets, desc, num, rows):
+    """A GEMM whose output blocks have their own scales (golden.lut_gemm_sets).
+    Files as in export_case; alpha.hex and zp.hex hold one set after the other,
+    and dims.txt has the number of sets as a 7th value. rows: PE rows of the
+    array it is for (its WS folds)."""
+    d = os.path.join(out_dir, name)
+    os.makedirs(d, exist_ok=True)
+    ps = [prepare(a, W, True) for W in sets]
+    ap, W0 = ps[0][0], ps[0][1]
+    M, Kp = ap.shape
+    b = W0.b_max
+    signs = torch.cat([p[1].signs for p in ps], 1)
+    steps = [(g, i) for g in range(Kp // 4) for i in range(b)]
+    write_lines(os.path.join(d, "a.hex"), to_hex(ap, num.lut_dtype))
+    write_lines(os.path.join(d, "alpha.hex"), sum([to_hex(p[1].alpha, num.lut_dtype) for p in ps], []))
+    write_lines(os.path.join(d, "zp.hex"), sum([to_hex(p[1].zp, num.lut_dtype) for p in ps], []))
+    write_lines(os.path.join(d, "signs.hex"),
+                [f"{v:x}" for g, i in steps for v in pattern_bits(signs[4 * g:4 * g + 4, :, i].T).tolist()])
+    write_lines(os.path.join(d, "steps.txt"), [f"{g} {i}" for g, i in steps])
+    write_lines(os.path.join(d, "out.hex"), to_hex(lut_gemm_sets(a, sets, num), num.acc_dtype))
+    write_lines(os.path.join(d, f"out_ws_r{rows}.hex"), to_hex(lut_gemm_sets(a, sets, num, rows), num.acc_dtype))
+    write_lines(os.path.join(d, "dims.txt"), [f"{M} {Kp} {signs.shape[1]} {b} {len(steps)} {Kp // 4} {len(sets)}"])
+    print(f"{name:28s} M={M:2d} K={a.shape[1]:3d} N={signs.shape[1]:4d} b={b} steps={len(steps):3d} scale sets={len(sets)}  {desc}")
+
+
+def make_sets_cases(out_dir, num, seed):
+    """4-bit weights with one scale set per input row and block of outputs. A block
+    is the columns of one PE row: 128 on the 32x4x32 array (cases full_*), 16 on
+    the small 4x2x8 test array and 8 on 32x4x2 (the tests' other array sizes)."""
+    g = torch.Generator().manual_seed(seed + 100)
+    for name, rows, blk, M, K, N in [("small_decode", 4, 16, 1, 30, 150), ("small_prefill", 4, 16, 5, 32, 56),
+                                     ("tall_prefill", 32, 8, 40, 48, 30),
+                                     ("full_decode", 32, 128, 1, 32, 5000), ("full_prefill", 32, 128, 8, 60, 300)]:
+        w = torch.randn(K, N, generator=g) * (0.3 + 3 * torch.rand(1, N, generator=g))
+        sets = [BitPlaneMatrix.from_values_bcuq(w[:, n:n + blk], 4) for n in range(0, N, blk)]
+        export_sets_case(os.path.join(out_dir, "sets"), name, torch.randn(M, K, generator=g), sets,
+                         f"one scale set per {blk} outputs", num, rows)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", default="results/test_vectors")
@@ -203,6 +244,7 @@ def main():
         m = export_case(args.out, name, a, W, desc, num, not args.no_pack, args.ws_rows)
         print(f"{name:28s} M={m['M']:2d} K={m['K']:3d} N={m['N']:3d} b={m['b_max']} "
               f"steps={m['stats']['lut_steps']:3d} rel.err={m['rel_error_vs_float64']:.2e}")
+    make_sets_cases(args.out, num, args.seed)
     print(f"written to {os.path.abspath(args.out)}")
 
 

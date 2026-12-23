@@ -2,11 +2,11 @@
 // One bank per array column, each word = the NRAC partial sums of that
 // column's PE (FP32). One write per bank per cycle:
 //   valid[c]:  bank_c[addr_c] <= (first ? +0 : bank_c[addr_c]) + din_c
-// with NRAC FP32 adders per bank. WS adds the folds of the reduction here;
-// OS-V stores the drained tiles (first = 1).
+// with NRAC FP32 adders per bank. WS adds the folds of the reduction here.
+// OS-V does not use it: its sums are complete inside the PEs and leave on the
+// row output lines (lut_array.v).
 // The address is base + a per-bank counter that counts the bank's writes
-// since cnt_rst: counting up (WS: token index) or down from rows-1
-// (OS-V drain: the bottom PE row sees the array rows in reverse order).
+// since cnt_rst (the token index).
 // WS_OVERLAP: folds follow each other without a gap and reach the banks at
 // different times, so each bank keeps its own token and fold counters
 // (seq_m tokens per fold, seq_f folds per column tile) instead of base / first.
@@ -14,14 +14,12 @@
 module accumulator #(
     parameter C     = 4,
     parameter NRAC  = 32,
-    parameter ROWS  = 32,
     parameter DEPTH = 256,
     parameter AW    = 16,
     parameter WS_OVERLAP = 0
 ) (
     input  wire                 clk,
     input  wire                 cnt_rst,
-    input  wire                 count_down,
     input  wire [AW-1:0]        base,
     input  wire                 first,
     input  wire                 seq_on,      // WS_OVERLAP: use the per-bank counters
@@ -60,7 +58,7 @@ module accumulator #(
                 assign sq_first = 1'b0;
                 assign sq_addr = {AW{1'b0}};
             end
-            wire [AW-1:0]     addr = sq ? sq_addr : count_down ? base + (ROWS - 1) - cnt : base + cnt;
+            wire [AW-1:0]     addr = sq ? sq_addr : base + cnt;
             wire [32*NRAC-1:0] old = (sq ? sq_first : first) ? {32*NRAC{1'b0}} : bank[addr];
             wire [32*NRAC-1:0] sum;
             for (j = 0; j < NRAC; j = j + 1) begin : g_add

@@ -32,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RTL = os.path.join(ROOT, "rtl")
@@ -46,10 +47,10 @@ BLOCKS = {
     "fp32_add":   ("fp_add", FP, dict(EW=8, MW=23), "FP32 adder (combinational)"),
     "lgu":        ("lgu", FP + ["lut/lgu.v"], {}, "LUT Generation Unit, 3 stages (z folded in)"),
     "rac":        ("rac", FP + ["lut/rac.v"], {}, "one RAC: LUT read + FP32 accumulate (z folded in the LGU)"),
-    "pe":         ("pe", FP + ["lut/rac.v", "lut/pe.v"], dict(NRAC=32), "PE: LUT reg + 32 RACs + weight reg"),
-    "fifo":       ("fifo", ["array/fifo.v"], dict(W=512, DEPTH=8), "one OS-V row Weight FIFO (128 x 4 bit x 8)"),
+    "pe":         ("pe", FP + ["lut/rac.v", "lut/pe.v"], dict(NRAC=32), "PE: LUT reg + 32 RACs + weight reg + output select"),
+    "fifo":       ("fifo", ["array/fifo.v"], dict(W=128, DEPTH=8), "OS-V Weight FIFO of one PE (32 x 4 bit x 8)"),
     "acc_bank":   ("acc_adders", FP + ["../syn/wrappers/acc_adders.v"], dict(NRAC=32), "accumulator adders of one column (32 FP32)"),
-    "bqu":        ("bqu", FP + ["bqu/bqu.v"], dict(D=128, BMAX=4), "BQU, D = 128, 4 planes, pipelined"),
+    "bqu":        ("bqu", FP + ["bqu/bqu.v"], dict(D=128, BMAX=5), "BQU, D = 128, 5 planes, pipelined"),
     # baselines (hardware/sim/fp_array.py), priced in the simulator like the Omni-LUT blocks; not in the core sum
     "fpe_pe":     ("fpe_pe", FP + ["baseline/fpe_pe.v"], {}, "baseline: FPE PE, FP16 mul + FP32 accumulate, WS"),
     "figlut_lgu": ("figlut_lgu", FP + ["baseline/figlut_lgu.v"], {}, "baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages"),
@@ -58,10 +59,10 @@ BLOCKS = {
 CORE = [("PE array (128 PEs x 32 RACs)", "pe", 128),
         ("LGUs (32)", "lgu", 32),
         ("BQU", "bqu", 1),
-        ("Weight FIFOs (32)", "fifo", 32),
+        ("Weight FIFOs (32 rows)", "fifo", 128),
         ("Accumulator adders (4 x 32 FP32)", "acc_bank", 4)]
 PAPER = {"PE array (128 PEs x 32 RACs)": 0.459, "LGUs (32)": 0.017, "BQU": 0.014,
-         "Weight FIFOs (32)": 0.030, "Accumulator adders (4 x 32 FP32)": None, "Total": 0.532}
+         "Weight FIFOs (32 rows)": 0.030, "Accumulator adders (4 x 32 FP32)": None, "Total": 0.532}
 
 
 def run(cmd, cwd, log):
@@ -206,6 +207,7 @@ def main():
     ap.add_argument("--blocks", nargs="*", default=list(BLOCKS))
     ap.add_argument("--period", type=float, default=2000, help="clock period in ps (2000 = 500 MHz)")
     ap.add_argument("--activity", type=float, default=0.1, help="input toggle rate for the power estimate")
+    ap.add_argument("--jobs", type=int, default=2, help="blocks synthesized at the same time")
     ap.add_argument("--emit-dc", action="store_true",
                     help="only write Synopsys DC / PrimeTime scripts to hardware/syn/dc/ (nothing is run)")
     args = ap.parse_args()
@@ -229,7 +231,7 @@ def main():
     old = os.path.join(SYN, "results.json")
     if os.path.exists(old):
         res = json.load(open(old)).get("blocks", {})
-    for name in args.blocks:
+    def synth(name):
         top, files, params, desc = BLOCKS[name]
         d = os.path.join(SYN, "build", name)
         os.makedirs(d, exist_ok=True)
@@ -239,8 +241,8 @@ def main():
             f.write(sdc(int(args.period)))
         print(f"synth {name} ...", flush=True)
         if run(["yosys", "-q", "-s", "synth.ys"], d, os.path.join(d, "yosys.log")) != 0:
-            print(f"  yosys failed, see {d}/yosys.log")
-            continue
+            print(f"  {name}: yosys failed, see {d}/yosys.log")
+            return
         st = open(os.path.join(d, "stat.txt")).read()
         r = dict(desc=desc, top=top, params=params, area_um2=parse_area(st), cells=parse_cells(st))
         if sta:
@@ -252,8 +254,12 @@ def main():
             r["wns_ps"] = parse_slack(t)
             r["power_w_estimate"] = parse_power(p)
         res[name] = r
-        print(f"  area {r['area_um2']:.1f} um2, {r['cells']} cells"
+        print(f"  {name}: area {r['area_um2']:.1f} um2, {r['cells']} cells"
               + (f", WNS {r.get('wns_ps')} ps" if sta else ""), flush=True)
+
+    with ThreadPoolExecutor(args.jobs) as ex:          # blocks are independent
+        list(ex.map(synth, args.blocks))
+    res = {k: res[k] for k in BLOCKS if k in res}
 
     core, total = [], 0.0
     ptotal = 0.0

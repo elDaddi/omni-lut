@@ -17,9 +17,9 @@ two tracks:
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
 paper's peak throughput, and the latency of Omni-LUT KV4 relative to the FPE baseline to
-within 0.02 (Fig. 14). OPT-6.7B with 8192 input tokens takes 78.1 s, against about 84 s
+within 0.05 (Fig. 14). OPT-6.7B with 8192 input tokens takes 83.0 s, against about 84 s
 in the paper ([all values, with their place in the paper](hardware/README.md#results)).
-The RTL passes 51 of 51 bit-exact checks against the golden model.
+The RTL passes 64 of 64 bit-exact checks against the golden model.
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)
 
@@ -74,7 +74,7 @@ by their α *before* building the table, so each row can have its own scale. The
 table is an 8-entry half-LUT that also covers the other 8 entries by flipping the
 sign. The **BQU** (Binary Quantization Unit) encodes new K/V tokens into bit-planes
 online. The array uses a weight-stationary (WS) dataflow in prefill and OS-V
-(LUT broadcast with per-row weight FIFOs) in decode.
+(outputs stay in the array, weights come from FIFOs) in decode.
 
 ## Installation
 
@@ -125,12 +125,19 @@ The choices that affect reported numbers:
   BC-UQ midpoint (see [software/README.md](software/README.md)).
 * **W4 weights (OPT)**: one (zp, α) set per input channel per block of 128 output
   channels (`w_scale_dir: in`, `w_group_size: 128`): the LGU scales each activation row
-  before the lookup, and one PE row serves 128 outputs in WS mode. The paper does not
+  before the lookup, and one PE row serves 128 outputs. The paper does not
   give the block size; one set per input channel over all outputs loses about 1.2
   perplexity on OPT-1.3B and 2.5–4 zero-shot points on OPT-6.7B.
+* **LGUs in decode**: for the W4 weight layers every PE row uses its own LGU, because the
+  128 outputs of a row have their own scale set. The paper (Sec. IV-D) sends the LUT of one
+  LGU to the whole array in decode and switches the other LGUs off, which allows only one
+  scale set for 4096 outputs. Q·Kᵀ and P·V have one scale set and use one LGU, as in the
+  paper. The extra scales are read from DRAM and are included in the reported latency and
+  energy.
 * **W4 weights (LLaMA2-7B)**: the reported rows use one set per output row per group of
   64 inputs, started from the BC-UQ solution; per input channel per 128 outputs gives the
-  same perplexity (W4 5.64, W4KV4 5.84 / 5.68).
+  same perplexity (W4 5.64, W4KV4 5.84 / 5.68). The LUT array needs scales
+  per input channel, so the simulator and the RTL use that scheme for all models.
 * **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
   64 on OPT-1.3B, 128 on OPT-6.7B and the LLaMA2-7B KV rows; the LLaMA2-7B W4KV4 rows
   use 64).
@@ -150,7 +157,7 @@ The choices that affect reported numbers:
 | Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Yosys + ASAP7) | done; 0.95 mm² |
+| Synthesis (Yosys + ASAP7) | done; 0.96 mm² |
 | Timing closure and activity-based power (DC / PrimeTime) | scripts provided, not run |
 
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place

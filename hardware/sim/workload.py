@@ -38,6 +38,7 @@ class GemmOp:
     count: int = 1     # identical instances (heads x tile pairs)
     dram_read: float = 0.0   # bytes, all instances together
     dram_write: float = 0.0  # bytes, all instances together
+    scale_sets: int = 1        # sets of scales over the N outputs (4-bit weights: one per 128 outputs)
     bqu_key_vectors: int = 0   # head vectors the BQU quantizes on the key path
     bqu_value_vectors: int = 0  # ... and on the value path
 
@@ -89,9 +90,17 @@ def key_static_bits(head_dim, quant, scale_bits=16):
     return head_dim * (quant.k_bits_high + 1) * scale_bits
 
 
+def weight_scale_sets(N, quant):
+    """Sets of weight scales over N outputs. The baselines (kv_fp16) scale after
+    the multiplication or lookup and are charged one set."""
+    if quant.kv_fp16 or not quant.w_scale_group:
+        return 1
+    return ceil(N / quant.w_scale_group)
+
+
 def weight_bytes(K, N, quant, scale_bits=16):
-    """BCQ weights: bit-planes + row-wise alpha per plane + zero point per row."""
-    return (K * N * quant.w_bits + K * (quant.w_bits + 1) * scale_bits) / 8
+    """BCQ weights: bit-planes + per input row and scale set one alpha per plane and a zero point."""
+    return (K * N * quant.w_bits + weight_scale_sets(N, quant) * K * (quant.w_bits + 1) * scale_bits) / 8
 
 
 # --- one decoder layer ------------------------------------------------------
@@ -113,7 +122,8 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written):
         if model.is_moe and name in FFN_NAMES:
             count, Mi = moe_expert_load(model, M)   # one instance per expert that runs
         op = GemmOp(name, "AW", phase, Mi, K, N,
-                    steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g), count=count)
+                    steps=ceil(K / g) * quant.w_bits, n_groups=ceil(K / g), count=count,
+                    scale_sets=weight_scale_sets(N, quant))
         op.dram_read = count * weight_bytes(K, N, quant, hw.weights_scale_bits)
         if hw.activations_in_dram:
             op.dram_read += count * Mi * K * hw.act_bits / 8

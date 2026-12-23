@@ -30,7 +30,8 @@ def main():
     ap.add_argument("--results", default=os.path.join(ROOT, "hardware/syn/results.json"))
     ap.add_argument("--ref", default=os.path.join(ROOT, "hardware/configs/energy_pratyush.yaml"))
     ap.add_argument("--out", default=os.path.join(ROOT, "hardware/configs/energy_synth_asap7.yaml"))
-    ap.add_argument("--lut-entries", type=int, default=8, help="sim hardware.lut_entries (half-LUT)")
+    ap.add_argument("--lut-entries", type=int, default=10,
+                    help="entries per delivered LUT in the sim, averaged over the 4 bit-planes of a group: (16 + 3 x 8) / 4")
     ap.add_argument("--rows", type=int, default=32)
     ap.add_argument("--pes", type=int, default=128)
     ap.add_argument("--cols", type=int, default=4)
@@ -55,7 +56,7 @@ def main():
     pe_overhead = pj("pe") - nrac * pj("rac")             # LUT register + weight register of one PE, per cycle
     fifo_width = b["fifo"]["params"]["W"]
     acc_n = b["acc_bank"]["params"].get("NRAC", 32)
-    leak = (args.pes * leak_mw("pe") + args.rows * leak_mw("lgu") + args.rows * leak_mw("fifo")
+    leak = (args.pes * leak_mw("pe") + args.rows * leak_mw("lgu") + args.pes * leak_mw("fifo")
             + args.cols * leak_mw("acc_bank") + leak_mw("bqu"))
 
     v = {
@@ -78,15 +79,15 @@ def main():
         "fp16_add": "FP16 adder block. Used by the baselines' FP16 array (FPE, FIGLUT backend) and FIGLUT's LUT generator.",
         "fp16_mul": "FP16 multiplier block. Same users as fp16_add (+ FIGLUT post-lookup scaling).",
         "rac_lookup": "one RAC (LUT read + sign flip + FP32 accumulate) per cycle. Replaces lut_read + fp16_add.",
-        "lut_entry_move": f"(PE - {nrac} x RAC) per cycle = LUT + weight registers of one PE, spread over the {args.lut_entries} half-LUT entries the sim counts per delivered LUT.",
+        "lut_entry_move": f"(PE - {nrac} x RAC) per cycle = LUT + weight registers of one PE, spread over the {args.lut_entries} entries of an average LUT (16 on the first of 4 bit-planes, else 8).",
         "lgu_lut_build": "one LGU (3 stages, z folded in) per cycle = one LUT built. Replaces 4 mul + 12 add.",
         "lgu_zp_extra": "0: the z-fold adders are inside the LGU block estimate above (activity 0.1 on all inputs).",
-        "fifo_bit": f"one row FIFO per cycle / {fifo_width} bits. Mostly clock (internal) power of its flops.",
+        "fifo_bit": f"the Weight FIFO of one PE per cycle / {fifo_width} bits. Mostly clock (internal) power of its flops.",
         "accum_add": f"accumulator bank of one column per cycle / {acc_n} FP32 adders.",
-        "bqu_vector": "BQU (D = 128, 4 planes, pipelined) per cycle = one key or value head vector. Replaces compare/add/mul counts.",
+        "bqu_vector": "BQU (D = 128, 5 planes, pipelined) per cycle = one key or value head vector. Replaces compare/add/mul counts.",
         "fp_mac": "baseline FPE PE (FP16 mul + FP32 accumulate + registers) per cycle = one MAC. FPE and FIGLUT's FP backend.",
         "figlut_lut_build": "baseline FIGLUT LUT generator (14 FP16 adds, 3 stages) per cycle = one LUT.",
-        "static_power_mw": "summed cell leakage of the core: 128 PE + 32 LGU + 32 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.",
+        "static_power_mw": "summed cell leakage of the core: 128 PE + 32 LGU + 128 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.",
     }
     copied = ["compare", "lut_read", "weight_reg_bit", "sram_read_bit", "sram_write_bit", "dram_bit"]
     lines = [

@@ -1,13 +1,14 @@
 """Build and run the RTL testbenches with Icarus Verilog.
 
-    python hardware/scripts/run_rtl_tests.py            # unit + small-array checks (~3 min)
-    python hardware/scripts/run_rtl_tests.py --full     # + the full 32x4x32 array (~8 min more)
+    python hardware/scripts/run_rtl_tests.py            # unit + small-array checks (~3 min on 4 cores)
+    python hardware/scripts/run_rtl_tests.py --full     # + the full 32x4x32 array
     python hardware/scripts/run_rtl_tests.py --regen    # rewrite the test vectors first
     python hardware/scripts/run_rtl_tests.py --only lgu pe_row core bqu kv
 
 Needs iverilog and vvp on PATH. Test vectors are made when missing:
     results/test_vectors/fp/        hardware/scripts/gen_fp_vectors.py (NumPy)
     results/test_vectors/<case>/    hardware/scripts/export_test_vectors.py (golden model, PyTorch)
+    results/test_vectors/sets/<case>/ same script (weights with one scale set per PE row's outputs)
     results/test_vectors/bqu/<case>/  hardware/scripts/export_bqu_vectors.py (BQU golden model)
     results/test_vectors/kv/<case>/   hardware/scripts/export_kv_vectors.py (BQU -> cache -> attention)
 Build outputs go to hardware/rtl/build/. Exit code 0 only if every check passes.
@@ -21,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HW = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # hardware/
 ROOT = os.path.dirname(HW)                                          # repo root (testbenches read results/test_vectors)
@@ -76,6 +78,7 @@ def main():
                     default=["fp", "lgu", "pe_row", "core", "bqu", "kv"])
     ap.add_argument("--full", action="store_true",
                     help="also run the full 32x4x32 array (decode cases in OS-V, prefill in WS)")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="simulations running at the same time")
     args = ap.parse_args()
     for tool in ("iverilog", "vvp"):
         if shutil.which(tool) is None:
@@ -86,7 +89,8 @@ def main():
         print("making FP unit vectors ...")
         subprocess.run([sys.executable, "hardware/scripts/gen_fp_vectors.py"], cwd=ROOT, check=True)
     cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
-    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "lut16.hex")):
+    if args.regen or not cases or not glob.glob(os.path.join(VEC, "*", "lut16.hex")) \
+            or not glob.glob(os.path.join(VEC, "sets", "*", "dims.txt")):
         print("making golden-model vectors ...")
         subprocess.run([sys.executable, "hardware/scripts/export_test_vectors.py"], cwd=ROOT, check=True)
         cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(VEC, "*", "dims.txt")))
@@ -118,7 +122,7 @@ def main():
         jobs += [("pe_row " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases
                  if dims[c][2] <= 128]                              # one row holds 128 columns
     if "core" in args.only:
-        v = compile_tb("tb_core_small", tb("tb_core.v"), ARRAY + LUT + FP, params=SMALL)
+        v = v0 = compile_tb("tb_core_small", tb("tb_core.v"), ARRAY + LUT + FP, params=SMALL)
         for c in cases:
             if dims[c][2] > 128:          # the big AW cases are for --full (minutes each here)
                 continue
@@ -129,12 +133,25 @@ def main():
             v = compile_tb(f"tb_core_ovl_{label}", tb("tb_core.v"), ARRAY + LUT + FP, params=dict(prm, WS_OVERLAP=1))
             jobs += [(f"core {label} ws overlap " + os.path.basename(c), v, "+dir=" + rel(c), "+mode=ws")
                      for c in cases if dims[c][2] <= 64]
+        # weights with their own scales per block of outputs: every row uses its own LGU in OS-V
+        sets = lambda c: os.path.join(VEC, "sets", c)
+        t32 = compile_tb("tb_core_32x4x2", tb("tb_core.v"), ARRAY + LUT + FP, params=TALL)
+        ovl = {k: os.path.join(BUILD, f"tb_core_ovl_{k}.vvp") for k in ("4x2x8", "32x4x2")}
+        for label, exe, c, modes in [("4x2x8", v0, "small_decode", ("osv", "ws")), ("4x2x8", v0, "small_prefill", ("osv", "ws")),
+                                     ("32x4x2", t32, "tall_prefill", ("osv", "ws")),
+                                     ("4x2x8 overlap", ovl["4x2x8"], "small_decode", ("ws",)),
+                                     ("4x2x8 overlap", ovl["4x2x8"], "small_prefill", ("ws",)),
+                                     ("32x4x2 overlap", ovl["32x4x2"], "tall_prefill", ("ws",))]:
+            jobs += [(f"core {label} {m:3s} sets/{c}", exe, "+dir=" + rel(sets(c)), "+mode=" + m) for m in modes]
         if args.full:
-            v = compile_tb("tb_core_full", tb("tb_core.v"), ARRAY + LUT + FP, params=FULL)
+            v = compile_tb("tb_core_full", tb("tb_core.v"), ARRAY + LUT + FP,
+                           params=dict(FULL, ALPHA_D=8192, K_D=2048))      # full_decode has 40 scale sets
             for c in cases:
                 mode = "osv" if dims[c][0] == 1 else "ws"          # M = 1: decode
                 jobs.append((f"core 32x4x32 {mode:3s} " + os.path.basename(c), v,
                              "+dir=" + rel(c), "+mode=" + mode))
+            jobs += [(f"core 32x4x32 {m:3s} sets/{c}", v, "+dir=" + rel(sets(c)), "+mode=" + m)
+                     for c, m in (("full_decode", "osv"), ("full_prefill", "ws"))]
 
     if "bqu" in args.only:
         built = {}
@@ -145,16 +162,23 @@ def main():
             jobs.append(("bqu " + os.path.basename(c), built[D], "+dir=" + rel(c)))
 
     if "kv" in args.only:
+        built = {}
         sizes = [("4x2x8", SMALL)] + ([("32x4x32", FULL)] if args.full else [])
         for label, prm in sizes:
-            v = compile_tb(f"tb_kv_{label}", tb("tb_kv.v"), ARRAY + BQU + LUT + FP, params=prm)
-            jobs += [(f"kv {label} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in kv_cases]
+            for c in kv_cases:
+                D = int(open(os.path.join(c, "dims.txt")).read().split()[1])
+                if (label, D) not in built:
+                    built[label, D] = compile_tb(f"tb_kv_{label}_d{D}", tb("tb_kv.v"), ARRAY + BQU + LUT + FP,
+                                                 params=dict(prm, D=D))
+                # full array: the prompt and one decode step (the small array does all steps)
+                jobs.append((f"kv {label} " + os.path.basename(c), built[label, D], "+dir=" + rel(c),
+                             *(["+steps=1"] if prm is FULL else [])))
 
     fails = 0
-    for name, vvp, *simargs in jobs:
-        ok, lines, dt = sim(vvp, *simargs)
+    pool = ThreadPoolExecutor(args.jobs)
+    for (name, *_), (ok, lines, dt) in zip(jobs, pool.map(lambda j: sim(*j[1:]), jobs)):
         fails += not ok
-        print(f"{'PASS' if ok else 'FAIL'}  {name:40s} {dt:5.1f}s  {lines[-1].split(': ', 1)[-1] if lines else '(no result)'}")
+        print(f"{'PASS' if ok else 'FAIL'}  {name:40s} {dt:5.1f}s  {lines[-1].split(': ', 1)[-1] if lines else '(no result)'}", flush=True)
         if not ok:
             for l in lines[:10]:
                 print("      " + l)

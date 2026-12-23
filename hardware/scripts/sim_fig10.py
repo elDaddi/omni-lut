@@ -8,6 +8,10 @@ Runs the whole model with each dataflow forced for both phases and prints
 throughput twice: compute-only (array cycles) and roofline (max of
 compute and DRAM time per op, as in Sec. V-C).
 
+The weights use one scale set for all outputs here (--w-scale-group 0), because
+that is the OS-V of the paper, one LUT for the whole array. --w-scale-group 128
+gives the scheme of our reported results (every PE row its own LGU).
+
 Hardware settings come from --config (default: the calibrated
 hardware/configs/omni_opt6.7b.yaml); model and token counts are Fig. 10's.
 
@@ -34,6 +38,7 @@ def main():
     ap.add_argument("--output-tokens", type=int, default=512)
     ap.add_argument("--k-bits", type=int, default=4)
     ap.add_argument("--v-bits", type=int, default=4)
+    ap.add_argument("--w-scale-group", type=int, default=0, help="outputs per set of weight scales, 0 = all")
     ap.add_argument("--osv-attention-mapping", choices=["broadcast", "per_row_heads"])
     ap.add_argument("--config", default="hardware/configs/omni_opt6.7b.yaml",
                     help="take the hardware: block and energy file from this config")
@@ -52,7 +57,7 @@ def main():
             "model": args.model,
             "energy": base.get("energy", "hardware/configs/energy_pratyush.yaml"),
             "workload": {"input_tokens": args.input_tokens, "output_tokens": args.output_tokens},
-            "quant": {"k_bits": args.k_bits, "v_bits": args.v_bits},
+            "quant": {"k_bits": args.k_bits, "v_bits": args.v_bits, "w_scale_group": args.w_scale_group},
             "hardware": {**hw_base, "prefill_dataflow": df, "decode_dataflow": df},
         })
         r = run(cfg)

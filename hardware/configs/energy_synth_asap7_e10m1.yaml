@@ -5,13 +5,13 @@ placeholder: false
 fp16_add: 0.07294
 fp16_mul: 0.1569
 rac_lookup: 0.2844
-lut_entry_move: 0.1929
+lut_entry_move: 0.1577
 lgu_lut_build: 5.1493
 lgu_zp_extra: 0
-fifo_bit: 0.01493
+fifo_bit: 0.01349
 accum_add: 0.1975
-bqu_vector: 132.6
-static_power_mw: 0.7697
+bqu_vector: 127.9
+static_power_mw: 0.785
 fp_mac: 0.4943
 figlut_lut_build: 1.869
 compare: 0.005

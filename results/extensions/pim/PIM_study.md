@@ -7,10 +7,10 @@
 
 **Not yet a go.** Keep it as a future-work direction for the paper. It is a go as a follow-up project only if we take the whole attention into the banks (Q·Kᵀ and P·V, with E2).
 
-- **Where it helps.** It helps only where the KV cache dominates DRAM traffic. That means long context at batch 1, or any context at batch 16. At batch 1 with 2K context, the W4 weights still stream from DRAM every token, and all options gain 3–7%.
-- **Option 1 alone (Q·Kᵀ in the banks) is moderate.** It gives 1.12–1.31× tokens/s at batch 1 (8K–32K) and 1.23–1.60× at batch 16. Once the keys stay inside, P·V becomes the bottleneck, because it still reads every value row.
-- **Option 1 + E2 adds 10–30% on top.** With E2 in the bank, only the surviving tokens leave memory: 1.17–1.49× at batch 1 and 1.35–2.06× at batch 16.
-- **P·V in the banks matters more than expected.** The coordinator's note called it "less attractive", but once Q·Kᵀ is inside, the value read is the largest remaining term. Sending the bank one 8-entry LUT per 4-token group (4 B per token) instead of reading 68 B of value bits and scales per token gives 1.27–1.90× at batch 1 and 1.59–3.86× at batch 16, with energy gains of 1.27–4.40×.
+- **Where it helps.** It helps only where the KV cache dominates DRAM traffic. That means long context at batch 1, or any context at batch 16. At batch 1 with 2K context, the W4 weights still stream from DRAM every token, and all options gain 3–6%.
+- **Option 1 alone (Q·Kᵀ in the banks) is moderate.** It gives 1.11–1.29× tokens/s at batch 1 (8K–32K) and 1.23–1.60× at batch 16. Once the keys stay inside, P·V becomes the bottleneck, because it still reads every value row.
+- **Option 1 + E2 adds 10–30% on top.** With E2 in the bank, only the surviving tokens leave memory: 1.15–1.45× at batch 1 and 1.35–2.06× at batch 16.
+- **P·V in the banks matters more than expected.** The coordinator's note called it "less attractive", but once Q·Kᵀ is inside, the value read is the largest remaining term. Sending the bank one 8-entry LUT per 4-token group (4 B per token) instead of reading 68 B of value bits and scales per token gives 1.24–1.81× at batch 1 (8K–32K) and 1.59–3.86× at batch 16, with energy gains of 1.23–4.31×.
 - **Novelty is partial.** Three pieces exist already: LUT-based attention on compressed KV inside HBM-PIM (AQPIM, with product-quantization codebooks), INT4-key Q·Kᵀ in PIM (P3-LLM, with multipliers), and LUT-GEMM in DRAM (PALUTE, Lama, pLUTo). We found none of these elsewhere:
   - a bank unit that consumes the same sign bit-plane LUTs as the Omni-LUT LGU, so it is a lookup plus an integer add, with no multiplier and no codebook;
   - E2's bound-based value-row skipping applied inside the bank;
@@ -80,22 +80,22 @@ Speed is tokens/s and energy is per generated token, both relative to Omni-LUT. 
 
 | Context, batch | Omni-LUT + E2 | Option 1 | Option 1 + E2 | Q·Kᵀ + P·V in banks + E2 |
 |---|---|---|---|---|
-| 2K, B1 | 1.02 / 1.02 | 1.03 / 1.03 | 1.05 / 1.05 | 1.07 / 1.07 |
-| 8K, B1 | 1.06 / 1.06 | 1.12 / 1.12 | 1.17 / 1.17 | 1.27 / 1.27 |
-| 32K, B1 | 1.14 / 1.14 | 1.31 / 1.31 | 1.49 / 1.50 | 1.90 / 1.91 |
-| 2K, B16 | 1.11 / 1.13 | 1.23 / 1.28 | 1.35 / 1.44 | 1.59 / 1.79 |
-| 8K, B16 * | 1.19 / 1.22 | 1.45 / 1.51 | 1.76 / 1.88 | 2.63 / 3.06 |
-| 32K, B16 * | 1.23 / 1.26 | 1.60 / 1.63 | 2.06 / 2.17 | 3.86 / 4.40 |
+| 2K, B1 | 1.02 / 1.02 | 1.03 / 1.03 | 1.04 / 1.04 | 1.06 / 1.06 |
+| 8K, B1 | 1.05 / 1.05 | 1.11 / 1.10 | 1.15 / 1.15 | 1.24 / 1.23 |
+| 32K, B1 | 1.13 / 1.13 | 1.29 / 1.29 | 1.45 / 1.45 | 1.81 / 1.81 |
+| 2K, B16 | 1.11 / 1.12 | 1.23 / 1.26 | 1.35 / 1.40 | 1.59 / 1.70 |
+| 8K, B16 * | 1.19 / 1.21 | 1.45 / 1.49 | 1.76 / 1.84 | 2.63 / 2.91 |
+| 32K, B16 * | 1.23 / 1.25 | 1.60 / 1.62 | 2.06 / 2.15 | 3.86 / 4.31 |
 
 **Pessimistic memory** (4× bandwidth, internal reads at 0.45 of the off-chip energy), speed / energy:
 
 | Context, batch | Option 1 | Option 1 + E2 | Q·Kᵀ + P·V in banks + E2 |
 |---|---|---|---|
-| 32K, B1 | 1.25 / 1.18 | 1.42 / 1.33 | 1.71 / 1.51 |
-| 2K, B16 | 1.19 / 1.16 | 1.30 / 1.29 | 1.49 / 1.45 |
-| 32K, B16 | 1.47 / 1.33 | 1.85 / 1.67 | 2.87 / 2.23 |
+| 32K, B1 | 1.24 / 1.17 | 1.38 / 1.30 | 1.64 / 1.47 |
+| 2K, B16 | 1.19 / 1.15 | 1.30 / 1.27 | 1.49 / 1.41 |
+| 32K, B16 | 1.47 / 1.33 | 1.85 / 1.67 | 2.87 / 2.21 |
 
-So the ranking holds and the gains shrink by about a quarter. The synthesized ASAP7 energy table (EB24) gives the same ratios within 0.01.
+So the ranking holds and the gains shrink by about a quarter. The synthesized ASAP7 energy table (EB24) gives the same ratios within 0.02.
 
 ![OPT-6.7B](fig_pim_opt-6.7b.png)
 
@@ -108,7 +108,7 @@ So the ranking holds and the gains shrink by about a quarter. The synthesized AS
 
 Q·Kᵀ falls from 714 to 112 ms, but P·V is untouched. E2 cuts P·V to 478 ms, and P·V in the banks cuts it to 113 ms.
 
-At batch 1 the 63 ms of linear layers stays in every design. A fair batch-1 competitor would also run the weight GEMV in PIM, which is existing work: Samsung LPDDR5(X)-PIM, CD-PIM, LP-Spec.
+At batch 1 the 73 ms of linear layers stays in every design. A fair batch-1 competitor would also run the weight GEMV in PIM, which is existing work: Samsung LPDDR5(X)-PIM, CD-PIM, LP-Spec.
 
 ## Literature check
 

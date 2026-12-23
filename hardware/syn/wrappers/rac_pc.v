@@ -84,8 +84,13 @@ module pe_pc #(
     input  wire               rac_pass,
     input  wire               acc_clr,
     input  wire [32*NRAC-1:0] psum_in,
-    output wire [32*NRAC-1:0] psum_out
+    output wire [32*NRAC-1:0] psum_out,
+    input  wire               out_en,
+    input  wire [7:0]         out_sel,
+    output wire [31:0]        row_out
 );
+    localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
+    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;   // row output line, as in pe.v
     always @(posedge clk) begin
         if (rst) begin
             lut_out <= 0; first_out <= 1'b0; cls_out <= 0; lut_valid_out <= 1'b0; w_out <= 0;

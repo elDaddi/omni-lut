@@ -1,161 +1,5 @@
 {
  "blocks": {
-  "rac_pc_eb16_c2": {
-   "desc": "rac_pc EB16, 2 class accumulators",
-   "top": "rac_pc",
-   "params": {
-    "EB": 16,
-    "AB": 32,
-    "NC": 2
-   },
-   "area_um2": 76.60332,
-   "cells": 761,
-   "wns_ps": 0.0,
-   "power_w_estimate": {
-    "internal": 5.2473e-05,
-    "switching": 1.4018e-05,
-    "leakage": 6.425e-08,
-    "total": 6.6555e-05
-   },
-   "crit_ps": 1108.0
-  },
-  "pe_pc_eb16_c2": {
-   "desc": "pe_pc EB16, 2 class accumulators",
-   "top": "pe_pc",
-   "params": {
-    "EB": 16,
-    "AB": 32,
-    "NC": 2,
-    "NRAC": 32
-   },
-   "area_um2": 2654.34732,
-   "cells": 26157,
-   "wns_ps": -263.6,
-   "power_w_estimate": {
-    "internal": 0.0018417,
-    "switching": 0.0004565,
-    "leakage": 2.1725e-06,
-    "total": 0.0023003
-   },
-   "crit_ps": 2247.0
-  },
-  "rac_pc_eb16_c4": {
-   "desc": "rac_pc EB16, 4 class accumulators",
-   "top": "rac_pc",
-   "params": {
-    "EB": 16,
-    "AB": 32,
-    "NC": 4
-   },
-   "area_um2": 122.3991,
-   "cells": 1185,
-   "wns_ps": 0.0,
-   "power_w_estimate": {
-    "internal": 9.519e-05,
-    "switching": 1.8579e-05,
-    "leakage": 9.688e-08,
-    "total": 0.00011387
-   },
-   "crit_ps": 1661.1
-  },
-  "pe_pc_eb16_c4": {
-   "desc": "pe_pc EB16, 4 class accumulators",
-   "top": "pe_pc",
-   "params": {
-    "EB": 16,
-    "AB": 32,
-    "NC": 4,
-    "NRAC": 32
-   },
-   "area_um2": 4104.43038,
-   "cells": 39825,
-   "wns_ps": -485.66,
-   "power_w_estimate": {
-    "internal": 0.0031638,
-    "switching": 0.00056193,
-    "leakage": 3.1248e-06,
-    "total": 0.0037289
-   },
-   "crit_ps": 2455.6
-  },
-  "rac_pc_eb20_c2": {
-   "desc": "rac_pc EB20, 2 class accumulators",
-   "top": "rac_pc",
-   "params": {
-    "EB": 20,
-    "AB": 32,
-    "NC": 2
-   },
-   "area_um2": 80.74404,
-   "cells": 792,
-   "wns_ps": 0.0,
-   "power_w_estimate": {
-    "internal": 5.203e-05,
-    "switching": 1.3222e-05,
-    "leakage": 6.7147e-08,
-    "total": 6.5319e-05
-   },
-   "crit_ps": 987.0
-  },
-  "pe_pc_eb20_c2": {
-   "desc": "pe_pc EB20, 2 class accumulators",
-   "top": "pe_pc",
-   "params": {
-    "EB": 20,
-    "AB": 32,
-    "NC": 2,
-    "NRAC": 32
-   },
-   "area_um2": 2817.64332,
-   "cells": 27405,
-   "wns_ps": -6175.1,
-   "power_w_estimate": {
-    "internal": 0.0018822,
-    "switching": 0.00045581,
-    "leakage": 2.2731e-06,
-    "total": 0.0023402
-   },
-   "crit_ps": 8140.7
-  },
-  "rac_pc_eb20_c3": {
-   "desc": "rac_pc EB20, 3 class accumulators",
-   "top": "rac_pc",
-   "params": {
-    "EB": 20,
-    "AB": 32,
-    "NC": 3
-   },
-   "area_um2": 118.88532,
-   "cells": 1108,
-   "wns_ps": 0.0,
-   "power_w_estimate": {
-    "internal": 9.9361e-05,
-    "switching": 1.9754e-05,
-    "leakage": 9.4836e-08,
-    "total": 0.00011921
-   },
-   "crit_ps": 1057.8
-  },
-  "pe_pc_eb20_c3": {
-   "desc": "pe_pc EB20, 3 class accumulators",
-   "top": "pe_pc",
-   "params": {
-    "EB": 20,
-    "AB": 32,
-    "NC": 3,
-    "NRAC": 32
-   },
-   "area_um2": 4046.11038,
-   "cells": 37137,
-   "wns_ps": -383.15,
-   "power_w_estimate": {
-    "internal": 0.0032581,
-    "switching": 0.00057133,
-    "leakage": 3.1852e-06,
-    "total": 0.0038327
-   },
-   "crit_ps": 2353.9
-  },
   "lsb_expb_eb16": {
    "desc": "exponent-add row bound unit, EB16",
    "top": "lsb_expb",
@@ -191,89 +35,245 @@
     "total": 4.3026e-05
    },
    "crit_ps": 1451.6
+  },
+  "rac_pc_eb16_c2": {
+   "desc": "rac_pc EB16, 2 class accumulators",
+   "top": "rac_pc",
+   "params": {
+    "EB": 16,
+    "AB": 32,
+    "NC": 2
+   },
+   "area_um2": 76.60332,
+   "cells": 761,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 5.2473e-05,
+    "switching": 1.4018e-05,
+    "leakage": 6.425e-08,
+    "total": 6.6555e-05
+   },
+   "crit_ps": 1108.0
+  },
+  "pe_pc_eb16_c2": {
+   "desc": "pe_pc EB16, 2 class accumulators",
+   "top": "pe_pc",
+   "params": {
+    "EB": 16,
+    "AB": 32,
+    "NC": 2,
+    "NRAC": 32
+   },
+   "area_um2": 2784.5613,
+   "cells": 28046,
+   "wns_ps": -263.6,
+   "power_w_estimate": {
+    "internal": 0.0018452,
+    "switching": 0.00046265,
+    "leakage": 2.2685e-06,
+    "total": 0.0023102
+   },
+   "crit_ps": 2247.0
+  },
+  "rac_pc_eb16_c4": {
+   "desc": "rac_pc EB16, 4 class accumulators",
+   "top": "rac_pc",
+   "params": {
+    "EB": 16,
+    "AB": 32,
+    "NC": 4
+   },
+   "area_um2": 122.3991,
+   "cells": 1185,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 9.519e-05,
+    "switching": 1.8579e-05,
+    "leakage": 9.688e-08,
+    "total": 0.00011387
+   },
+   "crit_ps": 1661.1
+  },
+  "pe_pc_eb16_c4": {
+   "desc": "pe_pc EB16, 4 class accumulators",
+   "top": "pe_pc",
+   "params": {
+    "EB": 16,
+    "AB": 32,
+    "NC": 4,
+    "NRAC": 32
+   },
+   "area_um2": 4234.64436,
+   "cells": 41714,
+   "wns_ps": -485.66,
+   "power_w_estimate": {
+    "internal": 0.0031718,
+    "switching": 0.000575,
+    "leakage": 3.2222e-06,
+    "total": 0.0037501
+   },
+   "crit_ps": 2455.6
+  },
+  "rac_pc_eb20_c2": {
+   "desc": "rac_pc EB20, 2 class accumulators",
+   "top": "rac_pc",
+   "params": {
+    "EB": 20,
+    "AB": 32,
+    "NC": 2
+   },
+   "area_um2": 80.74404,
+   "cells": 792,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 5.203e-05,
+    "switching": 1.3222e-05,
+    "leakage": 6.7147e-08,
+    "total": 6.5319e-05
+   },
+   "crit_ps": 987.0
+  },
+  "pe_pc_eb20_c2": {
+   "desc": "pe_pc EB20, 2 class accumulators",
+   "top": "pe_pc",
+   "params": {
+    "EB": 20,
+    "AB": 32,
+    "NC": 2,
+    "NRAC": 32
+   },
+   "area_um2": 2947.8573,
+   "cells": 29294,
+   "wns_ps": -6175.1,
+   "power_w_estimate": {
+    "internal": 0.0018857,
+    "switching": 0.00046193,
+    "leakage": 2.3691e-06,
+    "total": 0.00235
+   },
+   "crit_ps": 8140.7
+  },
+  "rac_pc_eb20_c3": {
+   "desc": "rac_pc EB20, 3 class accumulators",
+   "top": "rac_pc",
+   "params": {
+    "EB": 20,
+    "AB": 32,
+    "NC": 3
+   },
+   "area_um2": 118.88532,
+   "cells": 1108,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 9.9361e-05,
+    "switching": 1.9754e-05,
+    "leakage": 9.4836e-08,
+    "total": 0.00011921
+   },
+   "crit_ps": 1057.8
+  },
+  "pe_pc_eb20_c3": {
+   "desc": "pe_pc EB20, 3 class accumulators",
+   "top": "pe_pc",
+   "params": {
+    "EB": 20,
+    "AB": 32,
+    "NC": 3,
+    "NRAC": 32
+   },
+   "area_um2": 4176.32436,
+   "cells": 39026,
+   "wns_ps": -383.15,
+   "power_w_estimate": {
+    "internal": 0.0032698,
+    "switching": 0.00058993,
+    "leakage": 3.284e-06,
+    "total": 0.003863
+   },
+   "crit_ps": 2353.9
   }
  },
  "variants": [
   {
    "label": "E3 row grid EB24 (current)",
    "rac_area": 66.35358,
-   "pe_area": 2371.64112,
-   "core_area_mm2": 0.48299087267999996,
-   "core_power_mw": 467.399768,
+   "pe_area": 2501.8551,
+   "core_area_mm2": 0.50354937252,
+   "core_power_mw": 455.11664800000005,
    "area_rel": 0.0,
    "power_rel": 0.0
   },
   {
    "label": "E3 row grid EB16",
    "rac_area": 57.86802,
-   "pe_area": 2048.31504,
-   "core_area_mm2": 0.43367594724,
-   "core_power_mw": 444.513368,
-   "area_rel": -0.10210322436604924,
-   "power_rel": -0.04896536448430577
+   "pe_area": 2178.52902,
+   "core_area_mm2": 0.45423444708,
+   "core_power_mw": 432.255848,
+   "area_rel": -0.09793463785528056,
+   "power_rel": -0.0502306388932624
   },
   {
    "label": "E3 row grid EB20",
    "rac_area": 62.05248,
-   "pe_area": 2204.61264,
-   "core_area_mm2": 0.45751996260000005,
-   "core_power_mw": 453.09896799999996,
-   "area_rel": -0.052735800034207636,
-   "power_rel": -0.030596506415039637
+   "pe_area": 2334.82662,
+   "core_area_mm2": 0.47807846243999996,
+   "core_power_mw": 440.82864800000004,
+   "area_rel": -0.05058274614171698,
+   "power_rel": -0.03139414930828899
   },
   {
    "label": "E3 row grid EB16 + expb units (32)",
    "rac_area": 57.86802,
-   "pe_area": 2048.31504,
-   "core_area_mm2": 0.43569755172,
-   "core_power_mw": 445.888376,
-   "area_rel": -0.09791762874851173,
-   "power_rel": -0.046023540174286115
+   "pe_area": 2178.52902,
+   "core_area_mm2": 0.45625605156,
+   "core_power_mw": 433.630856,
+   "area_rel": -0.09391992829485973,
+   "power_rel": -0.04720941783698507
   },
   {
    "label": "E3 row grid EB20 + expb units (32)",
    "rac_area": 62.05248,
-   "pe_area": 2204.61264,
-   "core_area_mm2": 0.45954063396000006,
-   "core_power_mw": 454.47579999999994,
-   "area_rel": -0.04855213637864453,
-   "power_rel": -0.02765077966405849
+   "pe_area": 2334.82662,
+   "core_area_mm2": 0.48009913379999997,
+   "core_power_mw": 442.20548,
+   "area_rel": -0.04656988966671505,
+   "power_rel": -0.02836892048827011
   },
   {
    "label": "pclass EB16, 2 classes",
    "rac_area": 76.60332,
-   "pe_area": 2654.34732,
-   "core_area_mm2": 0.5273164054799999,
-   "core_power_mw": 543.848168,
-   "area_rel": 0.0917730236889327,
-   "power_rel": 0.1635610567953898
+   "pe_area": 2784.5613,
+   "core_area_mm2": 0.5478749053199999,
+   "core_power_mw": 531.001848,
+   "area_rel": 0.08802619011949897,
+   "power_rel": 0.16673791287019668
   },
   {
    "label": "pclass EB16, 4 classes",
    "rac_area": 122.3991,
-   "pe_area": 4104.43038,
-   "core_area_mm2": 0.7129270371599999,
-   "core_power_mw": 726.7089679999999,
-   "area_rel": 0.4760673078647213,
-   "power_rel": 0.5547910327589207
+   "pe_area": 4234.64436,
+   "core_area_mm2": 0.733485537,
+   "core_power_mw": 715.3090480000001,
+   "area_rel": 0.45663082316891845,
+   "power_rel": 0.5717048610359776
   },
   {
    "label": "pclass EB20, 2 classes",
    "rac_area": 80.74404,
-   "pe_area": 2817.64332,
-   "core_area_mm2": 0.55205621604,
-   "core_power_mw": 552.766568,
-   "area_rel": 0.14299513151619836,
-   "power_rel": 0.18264193918042348
+   "pe_area": 2947.8573,
+   "core_area_mm2": 0.57261471588,
+   "core_power_mw": 539.907448,
+   "area_rel": 0.13715704383537264,
+   "power_rel": 0.18630564355887946
   },
   {
    "label": "pclass EB20, 3 classes",
    "rac_area": 118.88532,
-   "pe_area": 4046.11038,
-   "core_area_mm2": 0.7092999997199999,
-   "core_power_mw": 743.806568,
-   "area_rel": 0.4685577716702287,
-   "power_rel": 0.5913712819814665
+   "pe_area": 4176.32436,
+   "core_area_mm2": 0.7298584995599999,
+   "core_power_mw": 733.571448,
+   "area_rel": 0.4494278801449829,
+   "power_rel": 0.6118317166020257
   }
  ]
 }

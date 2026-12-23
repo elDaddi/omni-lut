@@ -11,10 +11,10 @@ Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (O
 | fp32_add | FP32 adder (combinational) | 107.3 | 1312 | -1503.23 | 0.070 |
 | lgu | LUT Generation Unit, 3 stages (z folded in) | 2655.7 | 30710 | -2601.02 | 2.696 |
 | rac | one RAC: LUT read + FP32 accumulate (z folded in the LGU) | 167.9 | 2055 | -2720.22 | 0.142 |
-| pe | PE: LUT reg + 32 RACs + weight reg | 5665.5 | 69065 | -3194.52 | 5.322 |
-| fifo | one OS-V row Weight FIFO (128 x 4 bit x 8) | 2179.3 | 18490 | -21368.47 | 3.821 |
+| pe | PE: LUT reg + 32 RACs + weight reg + output select | 5795.8 | 70955 | -3194.52 | 5.338 |
+| fifo | OS-V Weight FIFO of one PE (32 x 4 bit x 8) | 564.9 | 5048 | -322.06 | 0.863 |
 | acc_bank | accumulator adders of one column (32 FP32) | 4017.1 | 48256 | -1639.19 | 3.160 |
-| bqu | BQU, D = 128, 4 planes, pipelined | 51929.8 | 483383 | -7159.43 | 76.947 |
+| bqu | BQU, D = 128, 5 planes, pipelined | 48124.6 | 515042 | -7162.1 | 63.957 |
 | fpe_pe | baseline: FPE PE, FP16 mul + FP32 accumulate, WS | 248.3 | 2841 | -3988.02 | 0.247 |
 | figlut_lgu | baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages | 849.2 | 9895 | -391.99 | 0.935 |
 
@@ -22,9 +22,9 @@ Clock 500 MHz. Area = sum of cell areas (no wires, no SRAM). Power = ESTIMATE (O
 
 | Part | Area (mm²) | Share | Paper (mm², Table VII) | Power est. (mW) |
 |---|---:|---:|---:|---:|
-| PE array (128 PEs x 32 RACs) | 0.7252 | 76.5% | 0.459 | 681.2 |
-| LGUs (32) | 0.0850 | 9.0% | 0.017 | 86.3 |
-| BQU | 0.0519 | 5.5% | 0.014 | 76.9 |
-| Weight FIFOs (32) | 0.0697 | 7.4% | 0.03 | 122.3 |
+| PE array (128 PEs x 32 RACs) | 0.7419 | 77.0% | 0.459 | 683.3 |
+| LGUs (32) | 0.0850 | 8.8% | 0.017 | 86.3 |
+| BQU | 0.0481 | 5.0% | 0.014 | 64.0 |
+| Weight FIFOs (32 rows) | 0.0723 | 7.5% | 0.03 | 110.5 |
 | Accumulator adders (4 x 32 FP32) | 0.0161 | 1.7% |  | 12.6 |
-| Total | 0.9479 | 100% | 0.532 (incl. control) | 979.3 |
+| Total | 0.9633 | 100% | 0.532 (incl. control) | 956.7 |

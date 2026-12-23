@@ -11,8 +11,7 @@
 //       delta = (x_max - x_min) * fp16(1 / (2^bits - 1))
 //       alpha_i = delta * 2^(bits-2-i) for i < bits, 0 otherwise
 //   path = 1, Key: zp and alpha per channel from offline calibration (key_zp,
-//       key_alpha, given in the cycle key_req is 1, see below); alpha = 0 on
-//       planes a channel does not have (AS-Bit)
+//       key_alpha, see below); alpha = 0 on planes a channel does not have (AS-Bit)
 //   BEA (BCQ Encoder Array), per channel, greedy residual:
 //       r = x - zp;  for i: s_i = sign(r) (sign(+-0) = +1);  r = r - s_i alpha_i
 //
@@ -23,11 +22,15 @@
 //   ST+3 r = x - zp | ST+4.. one plane per stage
 // x and the control bits wait in registers while the tree runs. The Key path does
 // not need the tree but takes the same stages, so both paths have the same
-// latency and tokens stay in order. The calibrated constants are not carried
-// through the tree stages: key_req = 1 marks a Key token at stage T-1 (T-1 cycles
-// after it was accepted) and key_zp / key_alpha must hold its constants in that
-// cycle. They come from a buffer, so reading them later costs nothing, while
-// carrying them would take 16*D*(1 + BMAX)*(T-1) more register bits.
+// latency and tokens stay in order.
+// The calibrated Key constants are not stored in the BQU: as in the paper's Fig. 6
+// each stage gets its predefined alpha directly. They sit in a calibration buffer
+// with one bank for zp and one per plane, because every stage works on another
+// token. in_set (which constants, e.g. the head) travels with the token, and
+//   key_req[0],   key_set[0 +: SW]       stage r = x - zp uses key_zp in this cycle
+//   key_req[1+i], key_set[SW*(1+i) +: SW] plane stage i uses key_alpha plane i
+// tell the buffer what each stage needs, so tokens of different heads can follow
+// each other without a gap.
 // Packing: channel c of x / key_zp at [16c+15:16c]; key_alpha of channel c,
 // plane i at [16(c*BMAX+i)+15 : ...]; out_signs plane i at [D*i +: D], bit c =
 // channel c, 1 = +1; out_alpha plane i at [16i+15:16i]. out_zp / out_alpha
@@ -35,15 +38,18 @@
 `default_nettype none
 module bqu #(
     parameter D    = 128,         // head dimension, a power of two, >= 4
-    parameter BMAX = 4
+    parameter BMAX = 5,           // planes: 4-bit keys need 5 (AS-Bit gives 25 % of the channels one more)
+    parameter SW   = 5            // bits of the calibration set number
 ) (
     input  wire                 clk,
     input  wire                 rst,
     input  wire                 in_valid,
     input  wire                 in_path,      // 0 = Value (TSE), 1 = Key (calibrated)
     input  wire [2:0]           in_bits,      // Value path bit width, 1..BMAX
+    input  wire [SW-1:0]        in_set,       // Key path: calibration set of this token
     input  wire [16*D-1:0]      in_x,
-    output wire                 key_req,      // Key constants of a token are taken in this cycle
+    output wire [BMAX:0]        key_req,      // which stages use Key constants in this cycle
+    output wire [SW*(BMAX+1)-1:0] key_set,    // ... of which calibration set
     input  wire [16*D-1:0]      key_zp,
     input  wire [16*D*BMAX-1:0] key_alpha,
     output wire                 out_valid,
@@ -69,8 +75,7 @@ module bqu #(
     reg                 path [1:NS];
     reg [2:0]           bits [1:NS];
     reg [16*D-1:0]      x    [1:T+2];          // x until r is formed
-    reg [16*D-1:0]      kzp  [T:T+2];         // Key constants join at stage T
-    reg [16*D*BMAX-1:0] kal  [T:NS-1];
+    reg [SW-1:0]        set  [1:NS-1];
 
     // ---------------- S1..ST: min / max tree ----------------
     // level l holds D >> l registered values; level 0 is the input
@@ -107,6 +112,7 @@ module bqu #(
         3'd1: recip = 16'h3c00;     // 1
         3'd2: recip = 16'h3555;     // 1/3
         3'd3: recip = 16'h3092;     // 1/7
+        3'd5: recip = 16'h2821;     // 1/31
         3'd4: recip = 16'h2c44;     // 1/15
         default: recip = 16'h0000;
     endcase
@@ -136,7 +142,7 @@ module bqu #(
     wire [16*D-1:0] r0_w;
     generate
         for (c = 0; c < D; c = c + 1) begin : g_r0
-            wire [15:0] z = path[T+2] ? kzp[T+2][16*c +: 16] : al_zp;
+            wire [15:0] z = path[T+2] ? key_zp[16*c +: 16] : al_zp;
             fp_add #(5, 10) u_r0 (.a(x[T+2][16*c +: 16]), .b({~z[15], z[14:0]}), .y(r0_w[16*c +: 16]));
         end
     endgenerate
@@ -153,7 +159,7 @@ module bqu #(
             for (c = 0; c < D; c = c + 1) begin : g_ch
                 wire [15:0] rc = r[T+3+i][16*c +: 16];
                 wire        s  = (rc[14:0] == 0) | ~rc[15];          // sign(+-0) = +1
-                wire [15:0] a  = path[T+3+i] ? kal[T+3+i][16*(c*BMAX + i) +: 16] : val[T+3+i][16*i +: 16];
+                wire [15:0] a  = path[T+3+i] ? key_alpha[16*(c*BMAX + i) +: 16] : val[T+3+i][16*i +: 16];
                 // r - s*alpha  =  r + (s ? -alpha : +alpha)
                 fp_add #(5, 10) u_r (.a(rc), .b({a[15] ^ s, a[14:0]}), .y(r_next[i][16*c +: 16]));
                 assign s_now[i][c] = s;
@@ -171,9 +177,8 @@ module bqu #(
         // data
         x[1] <= in_x;
         for (k = 2; k <= T + 2; k = k + 1) x[k] <= x[k-1];
-        kzp[T] <= key_zp;  kal[T] <= key_alpha;
-        for (k = T + 1; k <= T + 2; k = k + 1) kzp[k] <= kzp[k-1];
-        for (k = T + 1; k <= NS - 1; k = k + 1) kal[k] <= kal[k-1];
+        set[1] <= in_set;
+        for (k = 2; k <= NS - 1; k = k + 1) set[k] <= set[k-1];
         // zp, delta
         zd_zp <= zp_w;  zd_delta <= delta_w;
         // alpha
@@ -193,7 +198,12 @@ module bqu #(
             sg[T+4+k] <= sg[T+3+k] | ({{D*(BMAX-1){1'b0}}, s_now[k]} << (D*k));
     end
 
-    assign key_req   = v[T-1] & path[T-1];
+    generate
+        for (i = 0; i <= BMAX; i = i + 1) begin : g_req      // stage T+2 uses zp, stage T+3+i plane i
+            assign key_req[i]          = v[T+2+i] & path[T+2+i];
+            assign key_set[SW*i +: SW] = set[T+2+i];
+        end
+    endgenerate
     assign out_valid = v[NS];
     assign out_signs = sg[NS];
     assign out_zp    = vzp[NS];

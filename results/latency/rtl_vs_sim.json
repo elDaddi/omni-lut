@@ -33,10 +33,10 @@
   "steps": 128,
   "N": 256,
   "bit_exact": true,
-  "rtl": 1331,
-  "formula": 1331,
-  "sim_calibrated": 1091,
-  "sim_default": 1064
+  "rtl": 1355,
+  "formula": 1355,
+  "sim_calibrated": 1095,
+  "sim_default": 1096
  },
  {
   "case": "small_ws_partial",
@@ -72,10 +72,10 @@
   "steps": 49,
   "N": 200,
   "bit_exact": true,
-  "rtl": 3483,
-  "formula": 3483,
-  "sim_calibrated": 2053,
-  "sim_default": 2160
+  "rtl": 3603,
+  "formula": 3603,
+  "sim_calibrated": 2057,
+  "sim_default": 2320
  },
  {
   "case": "ws_m1",
@@ -189,10 +189,10 @@
   "steps": 136,
   "N": 8192,
   "bit_exact": true,
-  "rtl": 351,
-  "formula": 351,
-  "sim_calibrated": 3075,
-  "sim_default": 342
+  "rtl": 357,
+  "formula": 357,
+  "sim_calibrated": 3079,
+  "sim_default": 350
  },
  {
   "case": "dec_pv_8k",
@@ -202,10 +202,10 @@
   "steps": 8192,
   "N": 128,
   "bit_exact": true,
-  "rtl": 8233,
-  "formula": 8233,
-  "sim_calibrated": 8227,
-  "sim_default": 8196
+  "rtl": 8236,
+  "formula": 8236,
+  "sim_calibrated": 8231,
+  "sim_default": 8200
  },
  {
   "case": "dec_linear",
@@ -215,10 +215,10 @@
   "steps": 4096,
   "N": 4096,
   "bit_exact": true,
-  "rtl": 4137,
-  "formula": 4137,
-  "sim_calibrated": 5123,
-  "sim_default": 4131
+  "rtl": 4140,
+  "formula": 4140,
+  "sim_calibrated": 5127,
+  "sim_default": 4135
  },
  {
   "case": "dec_fc1_cut",
@@ -228,9 +228,9 @@
   "steps": 512,
   "N": 16384,
   "bit_exact": true,
-  "rtl": 2203,
-  "formula": 2203,
-  "sim_calibrated": 5123,
-  "sim_default": 2188
+  "rtl": 2215,
+  "formula": 2215,
+  "sim_calibrated": 5127,
+  "sim_default": 2204
  }
 ]

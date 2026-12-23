@@ -74,9 +74,9 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
                        + cost.weight_reg_bits * e["weight_reg_bit"])
     # LGU: scaling stage (4 multiplies) + table stage (6 add + 6 sub) per LUT;
     # zero-point term on the first bit-plane: 4-element dot product (4 mul + 3 add)
-    # added to every stored entry (lut_entries adds).
+    # added to every entry of that LUT (lut_entries_zp adds).
     per_lut = e.get("lgu_lut_build", g * e["fp16_mul"] + 12 * e["fp16_add"])
-    per_zp = e.get("lgu_zp_extra", g * e["fp16_mul"] + (g - 1) * e["fp16_add"] + hw.lut_entries * e["fp16_add"])
+    per_zp = e.get("lgu_zp_extra", g * e["fp16_mul"] + (g - 1) * e["fp16_add"] + hw.lut_entries_zp * e["fp16_add"])
     out["lgu"] = cost.lut_builds * per_lut + cost.lut_builds_zp * per_zp
     if e.get("bqu_vector") is not None:
         out["bqu"] = bqu.vectors * e["bqu_vector"]
@@ -93,8 +93,8 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
                        + cost.dequant_ops * (e["fp16_mul"] + e["fp16_add"]))      # INT4 -> FP16 dequantizers
     # SRAM: array-side reads/writes, plus DRAM fills (written into SRAM) and
     # write-backs (read out of SRAM).
-    sram_reads = cost.sram_act_bits + cost.sram_weight_bits + dram_write_bytes * 8
-    sram_writes = cost.sram_out_bits + dram_read_bytes * 8
+    sram_reads = cost.sram_act_bits + cost.sram_weight_bits + cost.sram_psum_bits + dram_write_bytes * 8
+    sram_writes = cost.sram_out_bits + cost.sram_psum_bits + dram_read_bytes * 8
     out["sram"] = sram_reads * e["sram_read_bit"] + sram_writes * e["sram_write_bit"]
     out["dram"] = (dram_read_bytes + dram_write_bytes) * 8 * e["dram_bit"]
     return out

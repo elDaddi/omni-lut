@@ -15,6 +15,9 @@ hardware/scripts/export_test_vectors.py, so the same testbenches read them:
                 on the order)
     lsb.hex     the grid exponent of each activation row (8-bit two's complement)
     out_fp32.hex  out * 2^lsb rounded to FP32 (fix_to_fp32)
+sets/<case>/ holds the cases of 4-bit weights with one scale set per block of
+outputs (in OS-V every PE row then uses its own LGU). The grid of an activation
+row is the same for all sets: the coarsest one any set needs.
 plus results/test_vectors/e4_conv/ for tb_fix (fp16_to_fix, fix_to_fp32).
 Same synthetic cases as the FP16 vectors (export_test_vectors.make_cases).
 """
@@ -30,12 +33,12 @@ sys.path[:0] = [HW, os.path.join(os.path.dirname(HW), "software")]
 
 import torch
 
-from omnilut.lut.fixed import (FixedPoint, fix, lut_gemm_fixed, preinv_pattern, preinv_table16,
+from omnilut.lut.fixed import (FixedPoint, choose_lsb, fix, lut_gemm_fixed, preinv_pattern, preinv_table16,
                                to_fp32, bits_needed)
 from omnilut.lut.golden_model import lut_gemm
 from omnilut.lut.golden_model.golden import prepare
 from omnilut.lut.fixed import FP16
-from scripts.export_test_vectors import make_cases, to_hex, write_lines
+from scripts.export_test_vectors import export_sets_case, make_cases, sets_cases, to_hex, write_lines
 
 
 def ihex(x: torch.Tensor, bits: int) -> list[str]:
@@ -97,6 +100,22 @@ def export_case(out_dir, name, a, W, desc, fx: FixedPoint, preinv: bool, ws_rows
     return meta
 
 
+def export_sets_int(out_dir, name, rows, a, sets, desc, fx: FixedPoint):
+    """The inputs of export_test_vectors.export_sets_case with integer outputs and lsb.hex."""
+    export_sets_case(out_dir, name, a, sets, desc, FP16, rows)
+    d = os.path.join(out_dir, name)
+    lsb = torch.stack([choose_lsb(a, W, fx) for W in sets]).amax(0)
+    acc = []
+    for W in sets:
+        _, x, st = lut_gemm_fixed(a, W, fx, lsb=lsb)
+        assert st.entry_overflow == 0 and st.out_overflow == 0, name
+        acc.append(x)
+    acc = torch.cat(acc, 1)
+    write_lines(os.path.join(d, "out.hex"), ihex(acc, 32))
+    write_lines(os.path.join(d, f"out_ws_r{rows}.hex"), ihex(acc, 32))
+    write_lines(os.path.join(d, "lsb.hex"), ihex(lsb, 8))
+
+
 def export_conv(out_dir, ebs, seed=0, n=4000):
     """Random FP16 values (normals, subnormals, zeros, ties) for fp16_to_fix,
     and random accumulators for fix_to_fp32."""
@@ -142,6 +161,9 @@ def main():
             print(f"EB={eb} {name:26s} M={m['M']:2d} N={m['N']:4d} entry bits used {m['entry_bits_used']:2d} "
                   f"acc bits used {m['acc_bits_used']:2d} rel.err {m['rel_error_vs_float64']:.2e} "
                   f"(FP16 LUT {m['rel_error_fp16_lut_vs_float64']:.2e})")
+        if not args.preinv:
+            for name, rows, a, sets, desc in sets_cases(args.seed):
+                export_sets_int(os.path.join(out, "sets"), name, rows, a, sets, desc, fx)
     print("conv vectors:", export_conv(args.out, args.eb, args.seed))
 
 

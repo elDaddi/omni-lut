@@ -17,9 +17,9 @@ two tracks:
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
 paper's peak throughput, and the latency of Omni-LUT KV4 relative to the FPE baseline to
-within 0.02 (Fig. 14). OPT-6.7B with 8192 input tokens takes 78.1 s, against about 84 s
+within 0.05 (Fig. 14). OPT-6.7B with 8192 input tokens takes 83.0 s, against about 84 s
 in the paper ([all values, with their place in the paper](hardware/README.md#results)).
-The RTL passes 51 of 51 bit-exact checks against the golden model.
+The RTL passes 64 of 64 bit-exact checks against the golden model.
 
 **Extensions** (this branch): two of our own ideas improve on the paper (elastic
 bit-planes with an auto-tuned policy, and value-row skipping), and two design choices halve the core
@@ -81,7 +81,7 @@ by their α *before* building the table, so each row can have its own scale. The
 table is an 8-entry half-LUT that also covers the other 8 entries by flipping the
 sign. The **BQU** (Binary Quantization Unit) encodes new K/V tokens into bit-planes
 online. The array uses a weight-stationary (WS) dataflow in prefill and OS-V
-(LUT broadcast with per-row weight FIFOs) in decode.
+(outputs stay in the array, weights come from FIFOs) in decode.
 
 ## Installation
 
@@ -132,12 +132,19 @@ The choices that affect reported numbers:
   BC-UQ midpoint (see [software/README.md](software/README.md)).
 * **W4 weights (OPT)**: one (zp, α) set per input channel per block of 128 output
   channels (`w_scale_dir: in`, `w_group_size: 128`): the LGU scales each activation row
-  before the lookup, and one PE row serves 128 outputs in WS mode. The paper does not
+  before the lookup, and one PE row serves 128 outputs. The paper does not
   give the block size; one set per input channel over all outputs loses about 1.2
   perplexity on OPT-1.3B and 2.5–4 zero-shot points on OPT-6.7B.
+* **LGUs in decode**: for the W4 weight layers every PE row uses its own LGU, because the
+  128 outputs of a row have their own scale set. The paper (Sec. IV-D) sends the LUT of one
+  LGU to the whole array in decode and switches the other LGUs off, which allows only one
+  scale set for 4096 outputs. Q·Kᵀ and P·V have one scale set and use one LGU, as in the
+  paper. The extra scales are read from DRAM and are included in the reported latency and
+  energy.
 * **W4 weights (LLaMA2-7B)**: the reported rows use one set per output row per group of
   64 inputs, started from the BC-UQ solution; per input channel per 128 outputs gives the
-  same perplexity (W4 5.64, W4KV4 5.84 / 5.68).
+  same perplexity (W4 5.64, W4KV4 5.84 / 5.68). The LUT array needs scales
+  per input channel, so the simulator and the RTL use that scheme for all models.
 * **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
   64 on OPT-1.3B, 128 on OPT-6.7B and the LLaMA2-7B KV rows; the LLaMA2-7B W4KV4 rows
   use 64).
@@ -157,7 +164,7 @@ The choices that affect reported numbers:
 | Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Yosys + ASAP7) | done; 0.95 mm² |
+| Synthesis (Yosys + ASAP7) | done; 0.96 mm² |
 | Timing closure and activity-based power (DC / PrimeTime) | scripts provided, not run |
 
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
@@ -184,9 +191,9 @@ numbers come from the ASAP7 synthesis flow and the cycle and energy simulator in
 |---|---|---|
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B) and **11.04** (OPT-6.7B), closing **55 % / 70 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read**, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). No extra loss on top of E1. |
-| E1 + E2 | Energy (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.80×** of KV4 at 2K / 8K / 32K context, at PPL 11.04 (KV4 10.92). Decode KV-cache bytes 0.58× of KV4. |
-| E3 | Integer LUT datapath (design choice) | 32×4 core area **0.943 → 0.483 mm² (−49 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −15 % at batch 1. Error no larger than the paper's FP16-LUT datapath. |
-| E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.3× / 13.1× less energy per token** (OPT-6.7B, 1K context). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
+| E1 + E2 | Energy (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.97× / 0.91× / 0.81×** of KV4 at 2K / 8K / 32K context, at PPL 11.04 (KV4 10.92). Decode KV-cache bytes 0.58× of KV4. |
+| E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −13 % at batch 1. Error no larger than the paper's FP16-LUT datapath. |
+| E4 | Batched decode in WS mode (design choice) | Decode throughput **2.6× / 7.2× / 10.1×** at batch 4 / 16 / 64 and **3.4× / 8.7× / 14.2× less energy per token** (OPT-6.7B, 1K context). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
 
 E1 and E2 claim no speedup at batch 1: decode there is DRAM-bound and dominated by
@@ -312,7 +319,7 @@ that E1 and E2 run on.
 The LGU turns its scaled activations into 24-bit integers on a per-row grid, so every
 RAC becomes a plain integer adder (32-bit accumulator) and each output needs one
 integer-to-FP32 conversion. Integer sums do not depend on order, so WS and OS-V give
-identical bits. RTL is bit-exact against the golden model (110 of 110 checks).
+identical bits. RTL is bit-exact against the golden model (121 of 121 checks).
 
 ![E3 integer LUT vs FP16 LUT](results/extensions/figures/fig_e3_integer_lut.png)
 
@@ -330,13 +337,13 @@ batching gains nothing. Letting each kernel pick WS, OS or OS-V means batched de
 linears run in the existing WS mode and read each weight once per step. Both modes are
 in the RTL. The speedups use overlapped WS folds, the RTL option `WS_OVERLAP`; the array
 cycles are verified against the RTL ([latency validation](results/extensions/latency/latency_check_extensions.md)).
-Running several heads in parallel in P·V adds 1.10–1.23× on top
+Running several heads in parallel in P·V adds 1.03–1.23× on top
 at batch ≥ 4.
 
 ![E4 batched decode](results/extensions/figures/fig_e4_batched_decode.png)
 
 *Decode tokens/s relative to the paper's dataflow at batch 1. Hatched bars: the KV
-cache no longer fits in DRAM at that batch and context. At 8K context: 2.6× / 3.1× at
+cache no longer fits in DRAM at that batch and context. At 8K context: 2.9× / 3.4× at
 batch 16 (throughput / energy per token).*
 
 Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
@@ -364,7 +371,7 @@ Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
 | FP16 outlier slots per token | 1 slot KV3 15.12–15.17; 2 slots 15.03 at ~3.8 bits | worse than E1 at fewer bits |
 | Mantissa-limited scales (shift-add LGU multipliers) | K/V free, with W4 weights +0.07 PPL; core −0.7 % area, ~−0.1 % energy | saving smaller than the accuracy cost |
 | Prompt-adapted key scales | best adaptive KV3 15.24 vs a fixed ×1.15 scale 15.06 | a fixed scale does better (kept as the calibration tweak above) |
-| Head-parallel P·V alone, batch 1 | decode 1.04–1.15× faster, energy unchanged | batch 1 decode is weight-bound; kept only inside E4 |
+| Head-parallel P·V alone, batch 1 | decode 1.03–1.14× faster, energy unchanged | batch 1 decode is weight-bound; kept only inside E4 |
 
 Their code stays on this branch behind off-by-default options (`k_fit_weight`,
 `k_fit_mix`, `v_clip`, `e9_*`, `*_scale_mant`, `e6_*`) so the results can be checked.

@@ -3,8 +3,8 @@
 **Decision (Ravi, 21 Dec): keep E3 at EB 24 / AB 32 (bound rule).** The best alternative found was
 20-bit entries with a "gsum" row exponent. On real OPT-1.3B tensors gsum matched the oracle's
 accuracy: QK 0.56×, PV 0.73×, AW 0.75× the FP16-LUT error, against PV 1.17× for EB 24 (log
-`e3_gsum_opt1.3b.log`). Once its exponent unit was counted, though, the gain was only -2.8 % core
-area, -0.7 % core power and -0.2 to -0.5 % system energy. Both formats sit about 100× below the
+`e3_gsum_opt1.3b.log`). Once its exponent unit was counted, though, the gain was only -2.7 % core
+area, -0.7 % core power and less than 0.5 % system energy. Both formats sit about 100× below the
 quantization error, so EB 24 stays. The gsum option was removed from the code; its numbers are kept
 here as a record. 16-bit entries are not enough with any row rule (PV 4.7×).
 
@@ -56,18 +56,18 @@ bits, so it can never beat a row grid of EB + S bits; it only narrows the stored
 
 | Format | RAC µm² | core mm² | vs EB24 | core mW | vs EB24 | energy vs EB24: B=1 8K / B=16 1K / B=16 8K |
 |---|---:|---:|---:|---:|---:|---|
-| paper FP16 + FP32 | 167.9 | 0.943 | +95 % | 969 | +107 % | +17 / +28 / +43 % |
-| **E3 row EB 24** | 66.4 | 0.483 | 0 | 467 | 0 | 0 |
-| row EB 20 + 10 gsum units (removed option, record) | 62.1 | 0.470 | -2.8 % | 464 | -0.7 % | -0.2 / -0.3 / -0.5 % |
-| row EB 20 (datapath only; oracle / tight / split rules need their own exponent logic) | 62.1 | 0.458 | -5.3 % | 453 | -3.1 % | -0.5 / -0.8 / -1.2 % |
-| row EB 16 | 57.9 | 0.434 | -10.2 % | 445 | -4.9 % | -0.8 / -1.3 / -1.9 % |
-| block FP per table EB 16 S 8 | 71.0 | 0.487 | +0.9 % | 498 | +6.5 % | +1.1 / +1.7 / +2.6 % |
-| block FP per table EB 16 S 4 | 66.8 | 0.471 | -2.4 % | 479 | +2.4 % | +0.4 / +0.6 / +0.9 % |
-| block FP per table EB 12 S 8 | 64.2 | 0.455 | -5.7 % | 472 | +1.0 % | +0.2 / +0.3 / +0.4 % |
-| mini-float e4m3 (LGU estimated) | 55.9 | 0.471 | -2.5 % | 497 | +6.4 % | +0.9 / +1.6 / +2.5 % |
-| mini-float e4m7 (LGU estimated) | 61.8 | 0.499 | +3.3 % | 518 | +10.9 % | +1.7 / +2.8 / +4.3 % |
+| paper FP16 + FP32 | 167.9 | 0.963 | +91 % | 957 | +110 % | +15 / +25 / +39 % |
+| **E3 row EB 24** | 66.4 | 0.504 | 0 | 455 | 0 | 0 |
+| row EB 20 + 10 gsum units (removed option, record) | 62.1 | 0.490 | -2.7 % | 452 | -0.7 % | saves less than 0.5 % |
+| row EB 20 (datapath only; oracle / tight / split rules need their own exponent logic) | 62.1 | 0.478 | -5.1 % | 441 | -3.1 % | -0.4 / -0.7 / -1.1 % |
+| row EB 16 | 57.9 | 0.454 | -9.8 % | 432 | -5.0 % | -0.7 / -1.1 / -1.8 % |
+| block FP per table EB 16 S 8 | 71.0 | 0.508 | +0.8 % | 485 | +6.6 % | +0.9 / +1.5 / +2.4 % |
+| block FP per table EB 16 S 4 | 66.8 | 0.492 | -2.3 % | 466 | +2.4 % | +0.3 / +0.6 / +0.9 % |
+| block FP per table EB 12 S 8 | 64.2 | 0.476 | -5.5 % | 460 | +1.0 % | +0.1 / +0.2 / +0.4 % |
+| mini-float e4m3 (LGU estimated) | 55.9 | 0.491 | -2.4 % | 485 | +6.5 % | +0.9 / +1.5 / +2.3 % |
+| mini-float e4m7 (LGU estimated) | 61.8 | 0.520 | +3.2 % | 506 | +11.2 % | +1.5 / +2.5 / +3.9 % |
 
-With the placeholder (pratyush) table every format is within ±1.3 % of EB 24.
+With the placeholder (pratyush) table every format is within ±1.1 % of EB 24.
 
 The row-grid rules change only how the controller picks the exponent, not the datapath:
 - tight: a stored per-group bound (B_g) and a max over groups.
@@ -84,9 +84,9 @@ narrower LUT register saves.
 
 ## Ranking (accuracy at or near FP16, then hardware)
 1. **Row grid EB 24, bound rule** (E3 as committed on 20 Dec): no exponent pass, P·V 1.17× FP16.
-2. Row grid EB 20, gsum rule: ≤ FP16 error everywhere; with its exponent units -2.8 % area, -0.7 % power,
+2. Row grid EB 20, gsum rule: ≤ FP16 error everywhere; with its exponent units -2.7 % area, -0.7 % power,
    energy within ±0.5 %. Not worth the extra unit; removed from the code (Ravi, 21 Dec).
-3. Block FP per table, EB 16, S 8–12: FP16-level accuracy but +1 to +7 % hardware vs EB 24.
+3. Block FP per table, EB 16, S 8–12: FP16-level accuracy but +1 % area and +7 % power vs EB 24.
 4. Sink split / tight rule at EB 20: cheap but PV error 3–7× FP16 (still 15× below the quantization
    error, so a PPL run could clear it, but the gain is only the EB 20 row above).
 5. Group / block-shared exponents: worse than per table on both counts.
@@ -116,12 +116,12 @@ Two formats follow from this, both in `lut_formats.py`:
 
 1. **pclass** (magnitude-class grids): groups sorted into C classes by max|a_g| / max|a| (D binades per
    class), each class on its own row grid, classes added once per output in FP32. Needs C accumulators
-   per RAC: `hardware/syn/results_pclass.md` gives +9% area / +16% power (EB16, 2 classes) up to +48% / +56%
+   per RAC: `hardware/syn/results_pclass.md` gives +9% area / +17% power (EB16, 2 classes) up to +46% / +57%
    (4 classes) vs EB24. **Rejected on hardware**, whatever its accuracy.
 2. **expb** (exponent-add row bound): bound = max_j 2^(E(a_j) + max(E(α_j), E(zp_j)) + 3) from FP16
    exponent fields, min with the bound rule. Targets the P·V slack directly. Unit `syn/wrappers/lsb_expb.v`:
-   63 µm², 0.04 mW; one per LGU = +0.4% area, +0.3% power. EB16 + expb: −9.8% area, −4.6% power vs EB24;
-   EB20 + expb: −4.9% / −2.8%. Synthetic (× FP16 error, QK/PV/AW): EB16 5.07 / 3.31 / 6.47 (bound 5.07 / 25.2 / 6.47),
+   63 µm², 0.04 mW; one per LGU = +0.4% area, +0.3% power. EB16 + expb: −9.4% area, −4.7% power vs EB24;
+   EB20 + expb: −4.7% / −2.8%. Synthetic (× FP16 error, QK/PV/AW): EB16 5.07 / 3.31 / 6.47 (bound 5.07 / 25.2 / 6.47),
    EB20 0.73 / 0.45 / 0.82 (EB24 bound 0.67 / 0.45 / 0.69).
 
 **Real OPT-1.3B** (`e3_expb_opt1.3b.log`, × FP16 error QK / PV / AW):

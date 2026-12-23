@@ -48,7 +48,7 @@ def main():
         v = compile_tb(f"tb_pe_row_e10_m{m}", tb("tb_pe_row.v"), LUT + FP, params=dict(ALPHA_MB=m))
         jobs += [(f"pe_row m={m} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
         v = compile_tb(f"tb_core_small_e10_m{m}", tb("tb_core.v"), ARRAY + LUT + FP,
-                       params=dict(SMALL, ALPHA_MB=m))
+                       params=dict(SMALL, ACC_DEPTH=512, ALPHA_MB=m))      # 4096 outputs on 32 lanes in OS-V
         for c in cases:
             for mode in ("osv", "ws"):
                 jobs.append((f"core 4x2x8 {mode:3s} m={m} " + os.path.basename(c), v,

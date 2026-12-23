@@ -62,7 +62,7 @@ def e4_values(base_path, syn, row):
         v["lut_entry_move"] = v["lut_entry_move"] * r_reg
         v["out_convert"] = conv_pj
         base = json.load(open(os.path.join(HW, "syn", "results.json")))["blocks"]
-        fixed = 32 * base["fifo"]["power_w_estimate"]["leakage"] + base["bqu"]["power_w_estimate"]["leakage"]
+        fixed = 128 * base["fifo"]["power_w_estimate"]["leakage"] + base["bqu"]["power_w_estimate"]["leakage"]
         v["static_power_mw"] = 1e3 * (128 * lk(f"pe_e4_{t}") + 32 * lk(f"lgu_e4_{lt}") + 4 * lk(f"acc_bank_e4_ab{ab}")
                                       + 128 * lk("fix_to_fp32") + fixed)
         how = (f"rac_lookup x {r_rac:.3f}, lgu_lut_build x {r_lgu:.3f}, accum_add x {r_acc:.3f}, "

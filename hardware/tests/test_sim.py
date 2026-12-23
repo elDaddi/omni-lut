@@ -4,7 +4,7 @@ from math import ceil
 
 import pytest
 
-from sim import array
+from sim import array, energy
 from sim.config import HardwareConfig, QuantConfig, load_config
 from sim.energy import load_energy_table
 from sim.models import get_model
@@ -182,7 +182,8 @@ def test_slower_psum_drain_only_hurts_output_stationary():
 
 
 def test_calibrated_config_is_close_to_fig10():
-    """hardware/configs/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
+    """hardware/configs/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%).
+    w_scale_group 0: the paper's OS-V sends one LUT to all rows, also for the weights."""
     from sim.simulate import throughput_tops
     import yaml
     with open(os.path.join(ROOT, "configs", "omni_opt6.7b.yaml")) as f:
@@ -190,6 +191,7 @@ def test_calibrated_config_is_close_to_fig10():
     tput = {}
     for df in ("ws", "os", "osv"):
         c = cfg(workload={"input_tokens": 4096, "output_tokens": 512},
+                quant={"w_scale_group": 0},
                 hardware={**hw_cal, "prefill_dataflow": df, "decode_dataflow": df})
         r = run(c)
         tput[df] = (throughput_tops(r.prefill, c.hardware), throughput_tops(r.decode, c.hardware))
@@ -283,3 +285,43 @@ def test_moe_prefill_reads_every_expert_once():
     up = {o.name: o for o in prefill_layer_ops(m, q, hw, 1024)}["up_proj"]
     assert up.count == 128 and up.M == 1024 * 8 // 128
     assert up.macs == 1024 * 8 * m.d_model * m.d_ffn
+
+
+def test_partial_sums_between_folds_are_read_and_written():
+    """A reduction of F folds reads and writes every FP32 partial sum F - 1 times, on all three designs."""
+    from sim import fp_array
+    from sim.bqu import BquCost
+    hw, q = HardwareConfig(), QuantConfig()
+    op = _op(8, 256, 64)                                     # 256 steps = 8 folds of 32 rows
+    one = _op(8, 32, 64)                                     # 32 steps = 1 fold
+    assert array.ws(op, hw).sram_psum_bits == 8 * 64 * 7 * 32
+    assert array.ws(one, hw).sram_psum_bits == 0
+    assert array.osv(op, hw).sram_psum_bits == 0             # sums stay in the PEs
+    assert fp_array.fp_ws(op, hw, q).sram_psum_bits == 8 * 64 * 3 * 32   # K = 256 on 64 rows: 4 folds
+    e = {k: 0.0 for k in energy.REQUIRED}
+    e.update(sram_read_bit=1.0, sram_write_bit=10.0)
+    c = array.ws(op, hw)
+    want = c.sram_act_bits + c.sram_weight_bits + 10 * c.sram_out_bits + 11 * c.sram_psum_bits
+    got = energy.op_energy_pj(c, BquCost(), 0, 0, energy.EnergyTable(e), hw)["sram"]
+    assert got == pytest.approx(want)
+
+
+def test_weight_scale_sets():
+    """One scale set per 128 outputs: more bytes from DRAM, and in OS-V one LGU per row."""
+    hw = HardwareConfig()
+    q, q1 = QuantConfig(), QuantConfig(w_scale_group=0)
+    K, N = 4096, 4096
+    assert weight_bytes(K, N, q1) == (K * N * 4 + K * 5 * 16) / 8
+    assert weight_bytes(K, N, q) == (K * N * 4 + 32 * K * 5 * 16) / 8
+    assert weight_bytes(K, N, QuantConfig(kv_fp16=True)) == weight_bytes(K, N, q1)     # baselines
+    ops = {o.name: o for o in decode_layer_ops(get_model("opt-6.7b"), q, hw, 100)}
+    assert ops["q_proj"].scale_sets == 32 and ops["fc1"].scale_sets == 128
+    assert ops["qk"].scale_sets == ops["av"].scale_sets == 1
+    op1 = {o.name: o for o in decode_layer_ops(get_model("opt-6.7b"), q1, hw, 100)}["q_proj"]
+    many, single = array.osv(ops["q_proj"], hw), array.osv(op1, hw)
+    assert many.lut_builds == 32 * single.lut_builds
+    assert many.cycles == single.cycles and many.lookups == single.lookups
+    assert many.lut_entry_moves == single.lut_entry_moves    # every PE loads one LUT per step either way
+    # the activations are read once for all rows, the scales once per row
+    extra = 31 * (single.lut_builds + single.lut_builds_zp) * 4 * 16
+    assert many.sram_act_bits == single.sram_act_bits + extra

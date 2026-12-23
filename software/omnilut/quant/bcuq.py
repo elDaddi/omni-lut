@@ -2,8 +2,8 @@
 
 Online per-token version (Value path, Token-Scale Estimator + BEA):
 
-    zp    = (x_max + x_min) / 2                    (paper Eq. 8)
-    delta = (x_max - x_min) / (2^b - 1)           (paper Eq. 9)
+    zp    = (x_max + x_min) / 2                    (paper Eq. 6)
+    delta = (x_max - x_min) / (2^b - 1)           (paper Eq. 6)
     alpha = delta * [2^(b-2), ..., 2^0, 2^-1]      (largest first)
     x_hat = zp + sum_i s_i alpha_i,  s from the BEA's greedy encoder
 

@@ -164,3 +164,18 @@ def lut_gemm_folded(a: torch.Tensor, W: BitPlaneMatrix, rows: int, num: Numerics
             psum = rac_accumulate(psum, v, num)
         total = rac_accumulate(total, psum, num)
     return total
+
+
+def lut_gemm_sets(a: torch.Tensor, sets: list, num: Numerics = HW, rows: int | None = None) -> torch.Tensor:
+    """LUT GEMM whose output columns are split into blocks with their own scales.
+
+    sets: one BitPlaneMatrix per block of consecutive outputs, each with its own
+    alpha and zp per input row (4-bit weights: one block = 128 outputs, the
+    columns of one PE row). The LUT holds a * alpha, so every block needs its
+    own LUTs and is a LUT GEMM of its own: OS-V gives each PE row its own LGU,
+    WS runs the blocks as separate column tiles.
+    rows: None = sequential order (OS-V), else the folded WS order with that
+    many PE rows."""
+    if rows is None:
+        return torch.cat([lut_gemm(a, W, num)[0] for W in sets], 1)
+    return torch.cat([lut_gemm_folded(a, W, rows, num) for W in sets], 1)

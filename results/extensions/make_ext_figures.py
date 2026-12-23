@@ -148,7 +148,7 @@ def fig_e2_bound():
 def fig_energy():
     fig, ax = plt.subplots(figsize=(5.6, 2.9))
     ctx = ["2K", "8K", "32K"]
-    ours = [0.96, 0.90, 0.80]
+    ours = [0.97, 0.91, 0.81]
     x = np.arange(3)
     w = 0.36
     ax.bar(x - w / 2, [1, 1, 1], w, color=G3, label="uniform KV4 (paper)")
@@ -168,10 +168,10 @@ def fig_energy():
 def fig_e4():
     """ASAP7 synthesis and simulator, integer LUT (EB 24 / AB 32) relative to the FP16-LUT datapath."""
     items = [("RAC area\n167.9 → 66.4 µm²", 66.4 / 167.9),
-             ("32×4 core area\n0.943 → 0.483 mm²", 0.483 / 0.943),
+             ("32×4 core area\n0.963 → 0.504 mm²", 0.504 / 0.963),
              ("core power", 0.48),
              ("RAC critical path\n4.7 → 1.1 ns", 1.1 / 4.7),
-             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.85)]
+             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.87)]
     fig, ax = plt.subplots(figsize=(8.4, 3.0))
     x = np.arange(len(items))
     w = 0.36

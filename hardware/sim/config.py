@@ -25,7 +25,8 @@ class HardwareConfig:
     flash_tile: int = 256        # FlashAttention tile size (Sec. V-C)
     prefill_dataflow: str = "ws"     # WS for prefill (Sec. IV-D)
     decode_dataflow: str = "osv"     # OS-V for decode (Sec. IV-D)
-    lgu_pipeline_stages: int = 2     # scaling stage + table-generation stage (Sec. IV-C)
+    lut_entries_zp: int = 16     # LUT of a group's first bit-plane: all 16 entries, z already added (our RTL, hardware/rtl/lut/lgu.v)
+    lgu_pipeline_stages: int = 3     # scaling + table generation (Sec. IV-C) + the zero-point stage of our RTL
     bqu_width: int = 128             # one head vector per pass, no extra cycles (Sec. IV-B)
     causal: bool = True              # decoder-only LLMs: prefill attention skips tiles above the diagonal
     # --- Baselines (B4, Sec. V-D, Table I) -------------------------------
@@ -55,7 +56,8 @@ class HardwareConfig:
                                               # different head with its own LGU and FIFO (our reading, NOT stated).
     vpu_lanes: int = 64               # non-GEMM VPU (hardware/sim/vpu.py): FP16 element-ops per cycle, same for every
                                       # design. The paper gives no VPU size; only used for end-to-end results.
-    psum_bits: int = 16               # accumulator / output width
+    psum_bits: int = 16               # finished outputs, written to the unified buffer in FP16
+    accum_bits: int = 32              # partial sums between WS folds: the PEs and the accumulator add in FP32
     weights_scale_bits: int = 16      # FP16 alpha and zero point
     activations_in_dram: bool = True  # AW-GEMM inputs/outputs go to DRAM (False: they stay in the unified buffer)
     # --- M5 batch-aware dataflow (extension, off by default) -----------------
@@ -89,6 +91,10 @@ class HardwareConfig:
 class QuantConfig:
     """Same field names as the Track A configs (software/configs/a3_*.yaml)."""
     w_bits: int = 4                 # BCQ weights (W4)
+    w_scale_group: int = 128        # outputs that share one set of weight scales (alpha per bit-plane + zero point,
+                                    # per input row), as in the OPT W4 accuracy runs (w_scale_dir: in, w_group_size:
+                                    # 128). 128 outputs = one PE row, so in decode every row uses its own LGU.
+                                    # 0 = one set for all outputs (LGU 0 alone, as the paper describes OS-V)
     k_bits: int = 4                 # low key bit width b
     k_bits_high: int = None         # high key bit width b_h for AS-Bit channels; default b + 1
     as_bit_frac: float = 0.25       # fraction of key channels at b_h (paper uses 25%)

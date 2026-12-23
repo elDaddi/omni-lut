@@ -6,7 +6,7 @@
 //
 //   lut_load      latch {lut_in, first_in} into the LUT register (16 FP16
 //                 entries: full LUT with z on plane 0, else half-LUT, see lgu.v)
-//                 (from the row's LGU, the previous PE, or the OS-V broadcast)
+//                 (from an LGU for the first PE of a row, else from the PE on the left)
 //   lut_out ...   the LUT register, passed on to the next PE of the row
 //   lut_valid_out 1 while the LUT register holds a LUT loaded in the cycle
 //                 before (the array uses it as rac_en and as the next PE's
@@ -20,12 +20,14 @@
 //   rac_en        do one read-and-accumulate with the current LUT register
 //   rac_pass      with rac_en: every RAC copies psum_in (no read), see rac.v
 //   acc_clr       set all accumulators to +0
+//   out_en, out_sel, row_out   OS-V: put the result of RAC out_sel on the PE's
+//                 lane of the row output line (0 when out_en = 0)
 // Packing: column n uses pattern bits [4n+3:4n] and psum bits [32n+31:32n].
 // Timing: lut_load in cycle t -> the LUT is usable by rac_en in cycle t+1
 // -> the accumulators show the result in cycle t+2. The LGU builds the next
 // LUT while the RACs read the current one, so one step per cycle.
 //
-// What happens between PEs (which PE forwards what, OS-V broadcast, FIFOs)
+// What happens between PEs (which PE forwards what, FIFOs, output lines)
 // is the array's job (C2), not the PE's.
 `default_nettype none
 module pe #(
@@ -61,8 +63,14 @@ module pe #(
     output wire               fold_out,
     output wire               pass_out,
     input  wire [32*NRAC-1:0] psum_in,
-    output wire [32*NRAC-1:0] psum_out
+    output wire [32*NRAC-1:0] psum_out,
+    input  wire               out_en,
+    input  wire [7:0]         out_sel,
+    output wire [31:0]        row_out
 );
+    localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
+    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;
+
     always @(posedge clk) begin
         if (rst) begin
             lut_out   <= {16*EB{1'b0}};

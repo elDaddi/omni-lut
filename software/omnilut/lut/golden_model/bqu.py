@@ -9,8 +9,8 @@ Two hardware blocks:
 
 TSE (Token-Scale Estimator), Value path only. A comparison tree finds x_min
 and x_max of the token, then
-    zp    = (x_max + x_min) * 0.5                          (paper Eq. 8)
-    delta = (x_max - x_min) * fp16(1 / (2^b - 1))          (paper Eq. 9)
+    zp    = (x_max + x_min) * 0.5                          (paper Eq. 6)
+    delta = (x_max - x_min) * fp16(1 / (2^b - 1))          (paper Eq. 6)
     alpha_i = delta * 2^(b-2-i),  i = 0..b-1               (power-of-two basis)
 The Key path skips the TSE: zp_c and alpha_{i,c} per channel come from
 offline calibration (A3/A4), with alpha = 0 on the planes a channel does not

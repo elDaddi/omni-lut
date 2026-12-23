@@ -40,6 +40,8 @@ VEC = os.path.join(ROOT, "results", "test_vectors", "latency")
 BUILD = os.path.join(RTL, "build", "latency")
 
 # name: (what it stands for, M, K, N, planes, high-bit rows at planes+1, modes, quick)
+# Weight layers (names with linear or fc1) have one scale set per 128 outputs, as in
+# the OPT 4-bit weight runs: in OS-V every PE row then uses its own LGU.
 CASES = {
     "small_ws_4folds":   ("small WS, 4 folds x 2 column tiles", 8, 128, 256, 4, 0, "ws ovl osv", True),
     "small_ws_partial":  ("small WS, last fold and tile partly full", 40, 60, 200, 3, 16, "ws ovl osv", True),
@@ -58,7 +60,7 @@ CASES = {
 
 def make_case(name, seed):
     import torch
-    from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded
+    from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm_sets
     from omnilut.lut.golden_model.golden import prepare
     torch.set_num_threads(1)
     _, M, K, N, b, n_high, modes, _ = CASES[name]
@@ -72,8 +74,13 @@ def make_case(name, seed):
     bits[torch.randperm(K, generator=g)[:n_high]] = B
     alpha = (0.5 + torch.rand(K, B, generator=g)) * 2.0 ** -torch.arange(B)
     alpha[torch.arange(B)[None] >= bits[:, None]] = 0
-    W = BitPlaneMatrix.from_pm1(torch.randint(0, 2, (K, N, B), generator=g, dtype=torch.int8) * 2 - 1,
-                                alpha, torch.randn(K, generator=g) * 0.1, bits)
+    signs = torch.randint(0, 2, (K, N, B), generator=g, dtype=torch.int8) * 2 - 1
+    zp = torch.randn(K, generator=g) * 0.1
+    W = BitPlaneMatrix.from_pm1(signs, alpha, zp, bits)
+    n_sets = -(-N // 128) if "linear" in name or "fc1" in name else 1
+    blk = 128 if n_sets > 1 else N
+    Ws = [BitPlaneMatrix.from_pm1(signs[:, n:n + blk], alpha * f, zp * f, bits)
+          for n, f in zip(range(0, N, blk), (1 + torch.arange(n_sets) / 7).tolist())]
     a = torch.randn(M, K, generator=g)
     ap, Wp, _ = prepare(a, W, True)
     Kp = ap.shape[1]
@@ -88,7 +95,8 @@ def make_case(name, seed):
 
     def h32(x):
         return "\n".join(f"{v & 0xFFFFFFFF:08x}" for v in x.float().contiguous().view(torch.int32).reshape(-1).tolist()) + "\n"
-    put("a.hex", h16(ap)); put("alpha.hex", h16(Wp.alpha)); put("zp.hex", h16(Wp.zp))
+    put("a.hex", h16(ap)); P = [prepare(a, w, True)[1] for w in Ws]
+    put("alpha.hex", "".join(h16(w.alpha) for w in P)); put("zp.hex", "".join(h16(w.zp) for w in P))
     hexd = "0123456789abcdef"
     with open(os.path.join(d, "signs.hex"), "w", newline="\n") as fh:
         w = torch.tensor([8, 4, 2, 1])
@@ -96,11 +104,11 @@ def make_case(name, seed):
             p = (Wp.signs[4 * q:4 * q + 4, :, i].long() * w[:, None]).sum(0).tolist()
             fh.write(" ".join(hexd[v] for v in p) + "\n")
     put("steps.txt", "\n".join(f"{q} {i}" for q, i in steps) + "\n")
-    put("dims.txt", f"{M} {Kp} {N} {B} {len(steps)} {Kp // 4}\n")
+    put("dims.txt", f"{M} {Kp} {N} {B} {len(steps)} {Kp // 4} {n_sets}\n")
     if "osv" in modes:
-        put("out.hex", h32(lut_gemm(a, W)[0]))
+        put("out.hex", h32(lut_gemm_sets(a, Ws)))
     if "ws" in modes:
-        put("out_ws_r32.hex", h32(lut_gemm_folded(a, W, 32)))
+        put("out_ws_r32.hex", h32(lut_gemm_sets(a, Ws, rows=32)))
     put("done", "")
 
 
@@ -115,7 +123,7 @@ def build(overlap):
         return exe
     os.makedirs(BUILD, exist_ok=True)
     with open(os.path.join(BUILD, top + ".v"), "w") as f:
-        f.write(f"module {top}; tb_core #(.WS_OVERLAP({overlap}), .ACT_D(262144), .ALPHA_D(65536), .K_D(16384),\n"
+        f.write(f"module {top}; tb_core #(.WS_OVERLAP({overlap}), .ACT_D(262144), .ALPHA_D(524288), .K_D(131072),\n"
                 "  .STEP_D(16384), .W_D(16777216), .ACC_DEPTH(16384)) t(); endmodule\n")
     with open(os.path.join(BUILD, "hier.vlt"), "w") as f:
         f.write('`verilator_config\nhier_block -module "pe"\nhier_block -module "lgu"\n')
@@ -128,8 +136,8 @@ def build(overlap):
 
 
 def sim_cycles(mode, dims, hw):
-    M, Kp, N, B, NS, NG = dims
-    return array.run_op(GemmOp("x", "AW", "prefill", M, Kp, N, NS, NG), hw, "osv" if mode == "osv" else "ws").cycles
+    M, Kp, N, B, NS, NG, n_sets = dims
+    return array.run_op(GemmOp("x", "AW", "prefill", M, Kp, N, NS, NG, scale_sets=n_sets), hw, "osv" if mode == "osv" else "ws").cycles
 
 
 def main():
@@ -158,7 +166,7 @@ def main():
                             "+mode=" + ("osv" if mode == "osv" else "ws")], cwd=ROOT, capture_output=True, text=True)
         m = re.search(r"^PASS .* (\d+) cycles", r.stdout, re.M)
         dims = [int(x) for x in open(os.path.join(d, "dims.txt")).read().split()]
-        M, _, N, _, NS, _ = dims
+        M, _, N, _, NS, _, _ = dims
         f = rtl_timing.osv_cycles(M, NS, N) if mode == "osv" else rtl_timing.ws_cycles(M, NS, N, overlap=mode == "ovl")
         row = dict(case=name, what=CASES[name][0], mode=mode, M=M, steps=NS, N=N, bit_exact=bool(m),
                    rtl=int(m.group(1)) if m else None, formula=f, sim_calibrated=sim_cycles(mode, dims, cal),

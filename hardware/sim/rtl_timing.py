@@ -22,6 +22,7 @@ def ws_cycles(M, NS, N, rows=32, cols=4, rac=32, overlap=False):
 
 
 def osv_cycles(M, NS, N, rows=32, cols=4, rac=32):
-    """OS-V GEMM: per token and 4096-output tile, NS steps + 6 pipeline cycles
-    + a drain of `rows` cycles (cols*rac = 128 outputs per cycle)."""
-    return M * ceil(N / (rows * cols * rac)) * (NS + rows + 6) + 3
+    """OS-V GEMM: per token and 4096-output tile, NS steps + 5 pipeline cycles
+    + `cols` cycles for the LUT to pass the row's PEs + `rac` cycles in which every
+    row line sends its results (cols per row, rows*cols = 128 outputs per cycle)."""
+    return M * ceil(N / (rows * cols * rac)) * (NS + rac + cols + 5) + 3

@@ -10,8 +10,8 @@ from sim.simulate import run
 
 CFG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "configs")
 MEASURED = [  # mode, M, LUT steps, N, cycles
-    ("ws", 8, 128, 256, 675), ("ovl", 8, 128, 256, 305), ("osv", 8, 128, 256, 1331),
-    ("ws", 40, 49, 200, 467), ("ovl", 40, 49, 200, 233), ("osv", 40, 49, 200, 3483),
+    ("ws", 8, 128, 256, 675), ("ovl", 8, 128, 256, 305), ("osv", 8, 128, 256, 1355),
+    ("ws", 40, 49, 200, 467), ("ovl", 40, 49, 200, 233), ("osv", 40, 49, 200, 3603),
     ("ws", 1, 128, 256, 619), ("ovl", 1, 128, 256, 298),
     ("ws", 256, 256, 128, 2659), ("ovl", 256, 256, 128, 2121),
 ]

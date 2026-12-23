@@ -39,6 +39,7 @@ def fp_ws(op, hw, quant):
     cost.sram_act_bits = op.M * op.K * hw.act_bits * col_tiles  # activations re-streamed per column tile
     cost.sram_out_bits = op.M * op.N * hw.psum_bits
     cost.accum_adds = op.M * op.N * max(red_folds - 1, 0)
+    cost.sram_psum_bits = cost.accum_adds * hw.accum_bits     # FP32 partial sums read and written back between folds
     cost.lookup_slots = cost.cycles * R * C
     return cost
 
@@ -83,6 +84,9 @@ def figlut_aw(op, hw, dataflow):
     assert op.kind == "AW"
     cost = run_op(op, hw, dataflow)
     cost.lut_builds_unscaled = cost.lut_builds
+    # its LUTs have 8 entries on every bit-plane (no zero point inside)
+    cost.lut_entry_moves *= cost.lut_builds * hw.lut_entries / (
+        cost.lut_builds * hw.lut_entries + cost.lut_builds_zp * (hw.lut_entries_zp - hw.lut_entries))
     cost.lut_builds = 0.0
     cost.lut_builds_zp = 0.0
     bits = op.steps // op.n_groups

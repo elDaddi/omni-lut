@@ -82,36 +82,36 @@
    }
   },
   "pe": {
-   "desc": "PE: LUT reg + 32 RACs + weight reg",
+   "desc": "PE: LUT reg + 32 RACs + weight reg + output select",
    "top": "pe",
    "params": {
     "NRAC": 32
    },
-   "area_um2": 5665.51098,
-   "cells": 69065,
+   "area_um2": 5795.7687,
+   "cells": 70955,
    "wns_ps": -3194.52,
    "power_w_estimate": {
-    "internal": 0.0025937,
-    "switching": 0.0027233,
-    "leakage": 4.5883e-06,
-    "total": 0.0053216
+    "internal": 0.0025999,
+    "switching": 0.0027338,
+    "leakage": 4.6849e-06,
+    "total": 0.0053384
    }
   },
   "fifo": {
-   "desc": "one OS-V row Weight FIFO (128 x 4 bit x 8)",
+   "desc": "OS-V Weight FIFO of one PE (32 x 4 bit x 8)",
    "top": "fifo",
    "params": {
-    "W": 512,
+    "W": 128,
     "DEPTH": 8
    },
-   "area_um2": 2179.25802,
-   "cells": 18490,
-   "wns_ps": -21368.47,
+   "area_um2": 564.87294,
+   "cells": 5048,
+   "wns_ps": -322.06,
    "power_w_estimate": {
-    "internal": 0.0035545,
-    "switching": 0.00026477,
-    "leakage": 1.7094e-06,
-    "total": 0.0038209
+    "internal": 0.00079276,
+    "switching": 7.0062e-05,
+    "leakage": 4.3714e-07,
+    "total": 0.00086326
    }
   },
   "acc_bank": {
@@ -131,20 +131,20 @@
    }
   },
   "bqu": {
-   "desc": "BQU, D = 128, 4 planes, pipelined",
+   "desc": "BQU, D = 128, 5 planes, pipelined",
    "top": "bqu",
    "params": {
     "D": 128,
-    "BMAX": 4
+    "BMAX": 5
    },
-   "area_um2": 51929.77554,
-   "cells": 483383,
-   "wns_ps": -7159.43,
+   "area_um2": 48124.6434,
+   "cells": 515042,
+   "wns_ps": -7162.1,
    "power_w_estimate": {
-    "internal": 0.05686,
-    "switching": 0.020043,
-    "leakage": 4.4535e-05,
-    "total": 0.076947
+    "internal": 0.039411,
+    "switching": 0.024503,
+    "leakage": 4.2065e-05,
+    "total": 0.063957
    }
   },
   "fpe_pe": {
@@ -179,8 +179,8 @@
  "core": [
   {
    "part": "PE array (128 PEs x 32 RACs)",
-   "area_mm2": 0.72518540544,
-   "power_mw_estimate": 681.1648
+   "area_mm2": 0.7418583935999999,
+   "power_mw_estimate": 683.3152
   },
   {
    "part": "LGUs (32)",
@@ -189,13 +189,13 @@
   },
   {
    "part": "BQU",
-   "area_mm2": 0.05192977554,
-   "power_mw_estimate": 76.947
+   "area_mm2": 0.0481246434,
+   "power_mw_estimate": 63.957
   },
   {
-   "part": "Weight FIFOs (32)",
-   "area_mm2": 0.06973625664000001,
-   "power_mw_estimate": 122.2688
+   "part": "Weight FIFOs (32 rows)",
+   "area_mm2": 0.07230373631999999,
+   "power_mw_estimate": 110.49728
   },
   {
    "part": "Accumulator adders (4 x 32 FP32)",
@@ -203,5 +203,5 @@
    "power_mw_estimate": 12.6404
   }
  ],
- "core_total_mm2": 0.94790086866
+ "core_total_mm2": 0.9633362043599999
 }

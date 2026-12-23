@@ -10,8 +10,7 @@
 // No adder in the read: the zero point costs nothing here.
 // then one registered FP32 accumulate:
 //   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
-//   en+pass: acc <= psum_in               (no read: WS row without a step,
-//                                          or OS-V drain down the psum chain)
+//   en+pass: acc <= psum_in               (no read: WS row without a step)
 //   clr:     acc <= +0
 //
 // INT_LUT (extension E4, off by default = 0): the LUT holds EB-bit integer

@@ -9,7 +9,8 @@ Checks, against the golden model (software/omnilut/lut/fixed.py, vectors from
 hardware/scripts/export_e4_vectors.py):
   1. fp16_to_fix (EB) and fix_to_fp32 on random values (tb_fix)
   2. LGU, one PE row (LGU + 4 PEs, OS-V and WS) and the small core (4x2x8,
-     OS-V and WS) for every case, bit for bit (integers)
+     OS-V and WS) for every case, bit for bit (integers), and the small core
+     on weights with several scale sets
   3. the same with PREINV = 1 on pre-inverted vectors (EB 16)
   4. negative controls that must FAIL: the integer LGU on the EB=16 vectors
      with the lsb exponents ignored (FP LUT vectors), and PREINV RTL on
@@ -22,6 +23,7 @@ import glob
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -36,6 +38,7 @@ def main():
     ap.add_argument("--ab", type=int, default=32)
     ap.add_argument("--no-preinv", action="store_true")
     ap.add_argument("--full", action="store_true", help="also the full 32x4x32 array (slow)")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="simulations at the same time")
     args = ap.parse_args()
     os.makedirs(BUILD, exist_ok=True)
     tb = lambda f: os.path.join(RTL, "tb", f)
@@ -43,7 +46,7 @@ def main():
     jobs, expect_fail = [], set()
     for eb, pi in variants:
         d = os.path.join(VEC, f"e4_eb{eb}" + ("_pi" if pi else ""))
-        if not glob.glob(os.path.join(d, "*", "lsb.hex")):
+        if not glob.glob(os.path.join(d, "*", "lsb.hex")) or not (pi or os.path.isdir(os.path.join(d, "sets"))):
             subprocess.run([sys.executable, "hardware/scripts/export_e4_vectors.py", "--eb", str(eb),
                             "--ab", str(args.ab)] + (["--preinv"] if pi else []), cwd=ROOT, check=True)
         cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(d, "*", "lsb.hex")))
@@ -58,7 +61,7 @@ def main():
         jobs += [(f"pe_row {tag} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases
                  if int(open(os.path.join(c, "dims.txt")).read().split()[2]) <= 128]  # one row = 128 columns
         v = compile_tb(f"tb_core_small_e4_{tag}", tb("tb_core.v"), ARRAY + LUT + FP + FIX,
-                       params=dict(SMALL, **prm))
+                       params=dict(SMALL, ACC_DEPTH=512, **prm))       # 4096 outputs on 32 lanes in OS-V
         for c in cases:
             for mode in ("osv", "ws"):
                 jobs.append((f"core 4x2x8 {mode:3s} {tag} " + os.path.basename(c), v,
@@ -67,6 +70,12 @@ def main():
                        params=dict(SMALL, WS_OVERLAP=1, **prm))
         jobs += [(f"core 4x2x8 ws overlap {tag} " + os.path.basename(c), v, "+dir=" + rel(c), "+mode=ws")
                  for c in cases if int(open(os.path.join(c, "dims.txt")).read().split()[2]) <= 64]
+        if not pi:      # weights with their own scales per block of outputs: every row uses its own LGU in OS-V
+            for c, exe, modes in (("small_decode", f"small_e4_{tag}", ("osv", "ws")),
+                                  ("small_prefill", f"small_e4_{tag}", ("osv", "ws")), ("small_prefill", f"ovl_e4_{tag}", ("ws",))):
+                jobs += [(f"core 4x2x8 {m:3s} {tag} {'overlap ' if 'ovl' in exe else ''}sets/{c}",
+                          os.path.join(BUILD, f"tb_core_{exe}.vvp"), "+dir=" + rel(os.path.join(d, "sets", c)), "+mode=" + m)
+                         for m in modes]
         if args.full and not pi:
             v = compile_tb(f"tb_core_full_e4_{tag}", tb("tb_core.v"), ARRAY + LUT + FP + FIX,
                            params=dict(FULL, **prm))
@@ -88,8 +97,8 @@ def main():
                 expect_fail.add(name)
 
     fails = 0
-    for name, vvp, *simargs in jobs:
-        ok, lines, dt = sim(vvp, *simargs)
+    pool = ThreadPoolExecutor(args.jobs)
+    for (name, *_), (ok, lines, dt) in zip(jobs, pool.map(lambda j: sim(*j[1:]), jobs)):
         good = (not ok) if name in expect_fail else ok
         fails += not good
         print(f"{'PASS' if good else 'FAIL'}  {name:56s} {dt:5.1f}s  "

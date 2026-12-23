@@ -55,7 +55,8 @@ module tb_pe_row;
                 .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
                 .rac_en(d4), .rac_pass(1'b0), .acc_clr(acc_clr),
                 .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
-                .psum_out(psum_out[32*NRAC*p +: 32*NRAC]));
+                .psum_out(psum_out[32*NRAC*p +: 32*NRAC]),
+                .out_en(1'b0), .out_sel(8'd0), .row_out());
         end
     endgenerate
 

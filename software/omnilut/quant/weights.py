@@ -27,9 +27,9 @@ size or solver. Choices here (each one a config field):
                        axis) and block of w_group_size output channels: the
                        paper's "row-wise" direction (Fig. 7(b), Sec. IV-C),
                        the layout the LGU can fold into the table. A block of
-                       128 output columns is what one PE row serves in WS
-                       mode; None (one set per input channel over all outputs)
-                       is what the OS-V broadcast LUT also supports.
+                       128 output columns is what one PE row serves (in
+                       OS-V each row then uses its own LGU). None is one
+                       set per input channel over all outputs.
 
 Each weight row W[o, :] is cut into groups of w_group_size consecutive input
 channels; every group is one "row" for bcq_fit. Only nn.Linear layers inside

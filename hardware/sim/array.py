@@ -26,11 +26,22 @@ OS (conventional output-stationary, for comparison in Fig. 10).
   32 psums; they are read out at psum_drain_per_cycle outputs/cycle).
   With M = 1 (decode) only one row works.
 
-OS-V (decode). Row 0's LGU builds the LUT and broadcasts it to every
-  row; each row gets its own weights from its FIFO; each PE keeps its 32
-  psums locally. The array is one 1 x (rows*cols*32) = 1 x 4096 output
-  tile. Folds = M * ceil(N/4096), each takes
-  steps + LGU pipeline fill + psum drain cycles.
+OS-V (decode). Row 0's LGU builds the LUT and sends it to the first PE of
+  every row, from where it moves along the row; each row gets its own
+  weights from its FIFO; each PE keeps its 32 psums locally. The array is
+  one 1 x (rows*cols*32) = 1 x 4096 output tile. Folds = M * ceil(N/4096),
+  each takes steps + fill (LGU pipeline + the hops along the row) + psum
+  drain cycles.
+  4-bit weights have their own scales for every 128 outputs = one PE row
+  (op.scale_sets), and the scales are inside the LUT. So for the linear
+  layers every row builds its own LUTs in its own LGU, from the same
+  activations. This differs from the paper, which uses LGU 0 only.
+
+Partial sums between WS folds: a reduction longer than 32 steps needs
+  several folds. The accumulator then reads the sum of the earlier folds
+  from the buffer, adds, and writes it back: one FP32 read and one FP32
+  write per output and extra fold. The FP16 array of the baselines pays
+  the same for its folds.
 
 Two timing knobs are NOT in the paper and were calibrated against Fig. 10
 (see hardware/sim/README.md, "B2 calibration"): fold_pipelining and
@@ -61,6 +72,7 @@ class ArrayCost:
     sram_act_bits: float = 0.0     # activations + alphas + zero points read for LUT building
     sram_weight_bits: float = 0.0  # binary weights read from the weight buffer
     sram_out_bits: float = 0.0     # outputs written to the unified buffer
+    sram_psum_bits: float = 0.0    # partial sums between folds: bits read and, again, bits written
     lookup_slots: float = 0.0      # cycles * PEs * RACs: lookups the array could have done
     # --- baselines (B4) ---
     fp_macs: float = 0.0           # FP16 multiply-accumulates on the FP systolic array (FPE / FIGLUT backend)
@@ -82,15 +94,22 @@ class ArrayCost:
         return (self.lookups + self.fp_macs) / self.lookup_slots if self.lookup_slots else 0.0
 
 
-def _common(op, hw, cost):
-    """Events that every dataflow has in the same amount."""
+def _common(op, hw, cost, pes_per_lut, act_reads=None):
+    """Events that every dataflow counts in the same way."""
+    act_reads = cost.lut_builds if act_reads is None else act_reads
     g = hw.group_size
     cost.lookups = op.M * op.steps * op.N
     zp_frac = op.n_groups / op.steps
     cost.lut_builds_zp = cost.lut_builds * zp_frac
     # LGU input per LUT: 4 activations + 4 alphas (one per row/channel/token, Sec. IV-C).
     # The zero-point term reads 4 zero points once per group.
-    cost.sram_act_bits = cost.lut_builds * 2 * g * hw.act_bits + cost.lut_builds_zp * g * hw.weights_scale_bits
+    # act_reads: LUTs that are built from the same activations share one read of them.
+    cost.sram_act_bits = (act_reads * g * hw.act_bits + cost.lut_builds * g * hw.weights_scale_bits
+                          + cost.lut_builds_zp * g * hw.weights_scale_bits)
+    # Every PE on the LUT's way loads it: 8 entries, 16 on the first bit-plane (z added in the LGU).
+    cost.lut_entry_moves = pes_per_lut * (cost.lut_builds * hw.lut_entries
+                                          + cost.lut_builds_zp * (hw.lut_entries_zp - hw.lut_entries))
+    cost.sram_psum_bits = cost.accum_adds * hw.accum_bits
     cost.sram_out_bits = op.M * op.N * hw.psum_bits
     cost.lookup_slots = cost.cycles * hw.num_pes * hw.rac_per_pe
     return cost
@@ -129,12 +148,10 @@ def ws(op, hw):
     cost = ArrayCost(cycles=cycles)
     # A LUT is built for every (token, step) once per column tile, and moves through the row's PEs.
     cost.lut_builds = op.M * op.steps * col_tiles
-    active_cols = min(C, ceil(op.N / rac))
-    cost.lut_entry_moves = cost.lut_builds * hw.lut_entries * active_cols
     cost.weight_reg_bits = op.steps * g * op.N          # each weight bit loaded once
     cost.sram_weight_bits = cost.weight_reg_bits
     cost.accum_adds = op.M * op.N * max(red_folds - 1, 0)
-    return _common(op, hw, cost)
+    return _common(op, hw, cost, min(C, ceil(op.N / rac)))
 
 
 def os_(op, hw):
@@ -148,32 +165,32 @@ def os_(op, hw):
     cycles = _fold_time(row_tiles * col_tiles, op.steps, R + C - 2, drain, hw)
     cost = ArrayCost(cycles=cycles)
     cost.lut_builds = op.M * op.steps * col_tiles
-    active_cols = min(C, ceil(op.N / rac))
-    cost.lut_entry_moves = cost.lut_builds * hw.lut_entries * active_cols
     # weights stream down the columns, re-fetched for every row tile, one register hop per row
     active_rows = min(R, op.M)
     cost.sram_weight_bits = op.steps * g * op.N * row_tiles
     cost.weight_reg_bits = cost.sram_weight_bits * active_rows
-    return _common(op, hw, cost)
+    return _common(op, hw, cost, min(C, ceil(op.N / rac)))
 
 
 def osv(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     tile = R * C * rac
     col_tiles = ceil(op.N / tile)
-    # per fold: LGU pipeline fill, stream the reduction, read out the psums.
-    fill = hw.lgu_pipeline_stages + 1
+    # per fold: fill (LGU pipeline, then one cycle per PE of the row), stream the reduction, read out the psums.
+    fill = hw.lgu_pipeline_stages + C
     drain = ceil(min(op.N, tile) / hw.psum_drain_per_cycle)
     cycles = _fold_time(op.M * col_tiles, op.steps, fill, drain, hw)
     if _rtl(hw):
         cycles = rtl_timing.osv_cycles(op.M, op.steps, op.N, R, C, rac)
     cost = ArrayCost(cycles=cycles)
-    cost.lut_builds = op.M * op.steps * col_tiles      # only row 0's LGU works, the rest are gated
-    active_pes = min(R * C, ceil(op.N / rac))
-    cost.lut_entry_moves = cost.lut_builds * hw.lut_entries * active_pes  # broadcast
     cost.fifo_bits = op.M * op.steps * g * op.N
     cost.sram_weight_bits = cost.fifo_bits
-    return _common(op, hw, cost)
+    luts = op.M * op.steps * col_tiles
+    if op.scale_sets > 1:      # weights: every row with outputs builds its own LUT from the same activations
+        cost.lut_builds = op.M * op.steps * ceil(op.N / (C * rac))
+        return _common(op, hw, cost, min(C, ceil(op.N / rac)), act_reads=luts)
+    cost.lut_builds = luts     # only row 0's LGU works, the rest are gated; its LUT goes to every row
+    return _common(op, hw, cost, min(R * C, ceil(op.N / rac)))
 
 
 DATAFLOWS = {"ws": ws, "os": os_, "osv": osv}
@@ -190,7 +207,6 @@ def osv_per_row_heads(op, hw):
     waves = ceil(op.count / R)
     allc.cycles = waves * one.cycles
     allc.lookup_slots = allc.cycles * hw.num_pes * rac
-    allc.lut_entry_moves = allc.lut_builds * hw.lut_entries * ceil(op.N / rac)  # no broadcast
     return allc
 
 

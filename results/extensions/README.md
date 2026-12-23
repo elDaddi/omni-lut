@@ -12,11 +12,13 @@ top-level README).
 ```
 python results/extensions/make_ext_figures.py      # -> results/extensions/figures/
 python hardware/scripts/plot_e2_m5.py              # fig_e2_m5_*.png (batched decode, both models)
+python software/scripts/attention_by_position.py --plot-only      # attention/fig_attention_opt-1.3b.png
 ```
 
 | Figure | Shows | Data |
 |---|---|---|
 | `figures/fig_e1_elastic_planes.png` | E1 (hand-set and auto-tuned policy) vs static allocations, PPL vs bits, OPT-1.3B and OPT-6.7B | `e1_e7_opt1.3b.jsonl`, `s3_*.jsonl`, `s4_e1_opt1.3b.log`, `hpc7-9_*_prajna.log` |
+| `attention/fig_attention_opt-1.3b.png` | why E1 goes by position: attention share of the first, recent and old tokens | `attention/attention_opt-1.3b.json` |
 | `figures/fig_e2_bound.png` | how the bound drops tokens (illustration) | none |
 | `figures/fig_e2_value_skip.png` | E2 value rows skipped and PPL per τ | `e3_vskip_asbit50_opt1.3b.jsonl` |
 | `figures/fig_e1e2_energy.png` | E1 + E2 total energy vs KV4, 2K–32K context | `hardware/scripts/sim_extensions.py` |
@@ -29,6 +31,7 @@ python hardware/scripts/plot_e2_m5.py              # fig_e2_m5_*.png (batched de
 | Extension | Files |
 |---|---|
 | E1 elastic bit-planes | `e1_e7_opt1.3b.jsonl`, `e1e3_opt1.3b.jsonl`, `hpc7_e1e3_opt6.7b_prajna.log`; static baselines `s3_static_opt1.3b.jsonl`, `s3_heads_opt1.3b.jsonl`, `hpc8_s3_opt6.7b_prajna.log`, `hpc9_s3h_opt6.7b_prajna.log` |
+| E1, attention by token position (measurement behind the policy) | `attention/attention_by_position.md`, `attention/attention_opt-1.3b.json` |
 | E2 value-row skipping | `e3_vskip_asbit50_opt1.3b.jsonl`, `e3_exit_stats.jsonl`, `e3_log.txt`, `e1e3_opt1.3b.jsonl` |
 | E1 auto-tuned policy | `s4_e1_opt1.3b.log` |
 | E3 integer LUT | `e4_accuracy_opt1.3b.log`, `e4_sim.json`, `e4_sim_eb24.json` |

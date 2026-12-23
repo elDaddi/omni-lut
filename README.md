@@ -226,6 +226,30 @@ On OPT-6.7B the hand-set schedules give 11.04 / 11.02 / 10.95 (static: 11.28 / 1
 Code: `software/omnilut/elastic.py`, options `e1*`; configs `software/configs/e1_e7_opt1.3b.yaml`,
 `e1e3_opt1.3b.yaml`, static baselines `s3_static_opt1.3b.yaml`, `s3_heads_opt1.3b.yaml`.
 
+##### Why position: where attention goes
+
+Measured on full-precision OPT-1.3B (WikiText-2, 2,048-token windows, mean over all layers
+and heads):
+
+![Attention by token position](results/extensions/attention/fig_attention_opt-1.3b.png)
+
+| Tokens | Total share of attention | Share per token | vs an equal split |
+|---|---|---|---|
+| First token (sink) | 16.2 % | 16.2 % | 240× |
+| The query itself | 2.8 % | 2.8 % | 41× |
+| 1–16 back | 17.1 % | 1.07 % | 16× |
+| 17–64 back | 12.2 % | 0.25 % | 3.8× |
+| 65–512 back | 33.3 % | 0.074 % | 1.1× |
+| 513 or more back | 18.3 % | 0.018 % | 0.27× |
+
+Per token, attention falls with age in all 24 layers. The first token plus the newest 64,
+4 % of the cached tokens, get 48 % of the attention. Limits: the sink is weak in layer 0;
+only the very first token is a sink; and old tokens still matter as a group (52 % of
+attention goes more than 64 tokens back, much of it to a few of them), which age alone
+cannot see. Method, checks and details:
+[attention by position](results/extensions/attention/attention_by_position.md).
+Code: `software/scripts/attention_by_position.py`.
+
 ##### Auto-tuned policy
 
 E1's policy has knobs (sink planes, recent-window sizes and planes, ageing). Instead of
@@ -359,7 +383,8 @@ The code and logs keep the working names from the study:
 | wider key range | `e6_fixed` (prompt-adapted scales: `e6_*`) |
 | failed ideas | `E7` (weighted fit, value clip, zero-point drop), `E9` (outlier slots), `E10` (mantissa-limited scales) |
 
-Every figure is drawn by `python results/extensions/make_ext_figures.py`; the result
+Every figure is drawn by `python results/extensions/make_ext_figures.py` (the attention
+figure by `software/scripts/attention_by_position.py`); the result
 rows and logs behind each number are listed in
 [results/extensions/README.md](results/extensions/README.md).
 

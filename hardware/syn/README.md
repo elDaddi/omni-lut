@@ -34,15 +34,28 @@ third LGU stage), and the RACs only read.
 |---|---:|---:|---:|
 | PE array | 0.725 | 0.459 | 1.6× |
 | LGUs | 0.085 | 0.017 | 5.0× |
-| BQU | 0.047 | 0.014 | 3.3× |
+| BQU | 0.052 | 0.014 | 3.7× |
 | Weight FIFOs | 0.070 | 0.030 | 2.3× |
 | Accumulator adders | 0.016 | – | |
-| Total | 0.943 | 0.532 | 1.8× |
+| Total | 0.948 | 0.532 | 1.8× |
 
 Per unit: FP16 adder 52 µm², FP16 multiplier 102 µm², FP32 adder 107 µm², RAC 168 µm²
 (paper: 0.459 mm² / 4096 ≈ 112 µm² per RAC including its PE share). The PE's LUT
-register is 256 bits (16 entries). For comparison, adding z in every RAC instead of in
-the LGU gives 1.075 mm² in total.
+register is 256 bits (16 entries). Adding z in every RAC instead of in
+the LGU would cost about 0.13 mm² more.
+
+The BQU's min/max tree is a pipelined reduction tree, as in the paper (Sec. IV-B), with
+one register level per tree level:
+
+| BQU (D = 128, 4 planes) | Area (µm²) | Power est. (mW) | Slowest tree stage | Slowest stage overall |
+|---|---:|---:|---:|---:|
+| Tree in one cycle (before) | 46801 | 66.3 | 2.83 ns | 9.15 ns |
+| Pipelined tree (now) | 51930 | 76.9 | 0.40 ns | 9.15 ns |
+| Pipelined tree, Key constants carried through it too | 68398 | 107.9 | 0.40 ns | 9.15 ns |
+
+The added registers are the tree levels and the token waiting for its min and max. The
+Key constants are instead read from their buffer when the token leaves the tree
+(`key_req`), which avoids the cost in the last row.
 
 Sources of the remaining gap, largest first:
 
@@ -64,7 +77,9 @@ Sources of the remaining gap, largest first:
   after mapping (no placement, no `repair_design`), so high-fanout nets (FIFO read
   pointers, LUT select bits) show large negative slack (FIFO −21 ns, RAC −2.7 ns).
   Logic depth in this flow: FP16 add about 2.2 ns, FP32 add about 3.5 ns, FP16
-  multiply about 0.9 ns. The RAC (read + FP32 add in one cycle) therefore needs faster
+  multiply about 0.9 ns. The BQU's slowest path is in the encoder, not the min/max tree:
+  the Key/Value select bit of a plane stage drives about 2000 gates without buffers
+  (7.0 of the 9.15 ns), then one FP16 adder. The RAC (read + FP32 add in one cycle) therefore needs faster
   adders or a pipeline register to reach 500 MHz. Closing timing requires DC or
   OpenROAD.
 * **Power** is an estimate: OpenSTA `report_power` with an assumed 10 % toggle rate on

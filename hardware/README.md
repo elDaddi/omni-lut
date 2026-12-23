@@ -87,10 +87,10 @@ overlapped WS folds.
 |---|---|---|
 | PE array (128 PEs × 32 RACs) | 0.725 | 0.459 |
 | LGUs (32) | 0.085 | 0.017 |
-| BQU | 0.047 | 0.014 |
+| BQU | 0.052 | 0.014 |
 | Weight FIFOs (32) | 0.070 | 0.030 |
 | Accumulator adders | 0.016 | – |
-| Total | 0.943 | 0.532 (incl. control) |
+| Total | 0.948 | 0.532 (incl. control) |
 
 The open-source flow gives 1.8× the paper's area, mostly from unoptimized FP adders and a
 fully parallel BQU (see [hardware/syn/README.md](syn/README.md)). Timing is not closed (no gate

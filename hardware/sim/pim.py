@@ -63,9 +63,16 @@ from dataclasses import dataclass, replace
 from .energy import COMPONENTS, static_energy_pj
 from .simulate import simulate_op
 from .vpu import decode_layer as vpu_decode_layer, cycles as vpu_cycles, energy_pj as vpu_energy_pj
-from .workload import decode_layer_ops, key_bits_per_vector, key_static_bits, key_steps
+from .workload import decode_layer_ops, key_bits_per_vector, key_static_bits, key_steps, value_bits_per_vector
 
-VARIANTS = ("omni", "omni+e2", "pim", "pim+e2", "pimfull+e2")
+VARIANTS = ("omni", "omni+e2", "pim", "pim+e2", "pimfull", "pimfull+e2",
+            "pim-fp16", "pim-int4", "pim-int4+e2")
+# PIM baselines (Q.K^T and P.V both in the banks, multiply-accumulate units):
+#   pim-fp16     AttAcc-style (Park et al., ASPLOS'24): FP16 K/V cache, FP16 MACs per bank
+#   pim-int4     P3-LLM-style (arXiv 2511.06838): 4-bit K/V cache (here the SAME bits as
+#                ours, KV4 + AS-Bit 25%, so only the bank unit differs), FP8 query and
+#                probabilities sent to the banks, fixed-point MACs
+#   pim-int4+e2  the same with E2's skip rule applied in the bank, like pim+e2
 
 
 @dataclass
@@ -80,6 +87,16 @@ class PimConfig:
     id_bits: int = 16
     sync_ns: float = 100.0
     lut_copies: int = None        # LUT copies written per head; None = banks holding a head's tokens
+    # Bank-logic energy per event, in a DRAM process. MAC values: P3-LLM (arXiv 2511.06838,
+    # 20 nm DRAM process): 0.69 pJ per FP16 MAC, 0.18 pJ per MAC of its fixed-point PE.
+    # lookup_pj: one lookup + integer add of our bank unit, scaled to the same process by our
+    # own ASAP7 synthesis ratio: E4/E3 integer RAC lookup 0.0883 pJ / FP16 MAC PE 0.4943 pJ
+    # (hardware/configs/energy_synth_asap7_e4_eb24_ab32.yaml) x 0.69 = 0.123 pJ. One lookup
+    # covers 4 elements x 1 bit-plane, the same work as one 4-bit MAC.
+    lookup_pj: float = 0.123
+    mac_pj_fp16: float = 0.69
+    mac_pj_int: float = 0.18
+    act_bits_int: int = 8         # pim-int4: FP8 query and probabilities (P3-LLM)
 
 
 def _lut_copies(model, pim):
@@ -116,12 +133,11 @@ def pim_qk(model, quant, hw, etable, T, batch, pim, e2_skip=0.0, lgu_pj=0.0):
     sync_s = batch * pim.sync_ns * 1e-9 if e2_skip else 0.0
     latency_s = ext_s + max(int_s, logic_s) + sync_s             # bus phases and the bank phase do not overlap
 
-    lookup = etable.get("rac_lookup", etable["lut_read"] + etable["fp16_add"])
     e["lgu"] = lgu_pj
     e["dram"] = ext_bits * etable["dram_bit"]
     e["dram_internal"] = k_int_bits * etable["dram_bit"] * pim.internal_energy_x
     # LUT entries written into the bank unit's buffer + one lookup+add per step
-    e["pim_logic"] = (lut_bits * etable["sram_write_bit"] + lookups * lookup) * pim.logic_energy_x
+    e["pim_logic"] = lut_bits * etable["sram_write_bit"] * pim.logic_energy_x + lookups * pim.lookup_pj
     # accelerator side: LUTs and q leave through SRAM, alphas/q/scores come in through SRAM
     e["sram"] = (lut_bits + q_bits) * etable["sram_read_bit"] + (out_bits + alpha_bits + q_bits) * etable["sram_write_bit"]
     cycles = latency_s * hw.freq_mhz * 1e6
@@ -150,16 +166,61 @@ def pim_pv(model, quant, hw, etable, T, batch, pim, e2_skip=0.0):
     int_s = v_int_bits / 8 / (hw.dram_gbps * pim.internal_bw_x * 1e9)
     logic_s = lookups / (pim.banks * pim.lanes_per_bank * pim.pim_freq_mhz * 1e6)
     latency_s = ext_s + max(int_s, logic_s)
-    lookup = etable.get("rac_lookup", etable["lut_read"] + etable["fp16_add"])
     per_lut = etable.get("lgu_lut_build", g * etable["fp16_mul"] + 12 * etable["fp16_add"])
     e["lgu"] = lut_builds * per_lut
     e["accumulator"] = (groups * g * 2 + part_bits / 32) * etable.get("accum_add", etable["fp16_add"])  # zp term + merge partials
     e["dram"] = ext_bits * etable["dram_bit"]
     e["dram_internal"] = v_int_bits * etable["dram_bit"] * pim.internal_energy_x
-    e["pim_logic"] = (lut_bits * etable["sram_write_bit"] + lookups * lookup) * pim.logic_energy_x
+    e["pim_logic"] = lut_bits * etable["sram_write_bit"] * pim.logic_energy_x + lookups * pim.lookup_pj
     e["sram"] = (lut_bits + out_bits) * etable["sram_read_bit"] + (zp_bits + part_bits) * etable["sram_write_bit"]
     e["static"] = static_energy_pj(latency_s * hw.freq_mhz * 1e6, etable, hw)
     return latency_s, e, dict(ext_bytes=ext_bits / 8, int_bytes=v_int_bits / 8)
+
+
+def pim_mac_attention(model, quant, hw, etable, T, batch, pim, style, e2_skip=0.0):
+    """PIM baselines: Q.K^T and P.V both in the banks with MAC units (style
+    "fp16" or "int4"), one layer, all requests. Returns (qk_s, pv_s, energy pJ, info)."""
+    hd = model.head_dim
+    e = {k: 0.0 for k in COMPONENTS}
+    e.update(pim_logic=0.0, dram_internal=0.0)
+    if style == "fp16":
+        k_vec = v_vec = hd * 16
+        a_bits, mac_pj, lanes = 16, pim.mac_pj_fp16, pim.lanes_per_bank // 4   # 256-bit column = 16 FP16
+    elif style == "int4":
+        k_vec, v_vec = key_bits_per_vector(hd, quant), value_bits_per_vector(hd, quant, hw.weights_scale_bits)
+        a_bits, mac_pj, lanes = pim.act_bits_int, pim.mac_pj_int, pim.lanes_per_bank
+    else:
+        raise ValueError(style)
+    keep = 1.0 - e2_skip
+    copies = _lut_copies(model, pim)                       # banks that hold one head's tokens
+    nb = batch * model.n_kv_heads * T
+    # Q.K^T: query to every bank of its head, scores (or survivors) back
+    q_bits = batch * model.n_heads * hd * a_bits * copies
+    alpha_bits = 0 if style == "fp16" else model.n_kv_heads * key_static_bits(hd, quant, hw.weights_scale_bits)
+    s_bits = batch * model.n_heads * T * keep * (pim.score_bits + (pim.id_bits if e2_skip else 0))
+    if e2_skip:
+        s_bits += batch * model.n_heads * pim.banks * pim.score_bits * 2
+    qk_int = nb * k_vec
+    qk_macs = batch * model.n_heads * T * hd
+    # P.V: probabilities of the (surviving) tokens to the banks, partial outputs back
+    p_bits = batch * model.n_heads * T * keep * a_bits
+    part_bits = batch * model.n_heads * copies * hd * 32
+    o_bits = batch * model.n_heads * hd * hw.act_bits if hw.activations_in_dram else 0
+    pv_int = nb * keep * v_vec
+    pv_macs = batch * model.n_heads * T * keep * hd
+    bw_e, bw_i = hw.dram_gbps * 1e9, hw.dram_gbps * pim.internal_bw_x * 1e9
+    rate = pim.banks * lanes * pim.pim_freq_mhz * 1e6
+    qk_ext = q_bits + alpha_bits + s_bits
+    pv_ext = p_bits + part_bits + o_bits
+    qk_s = qk_ext / 8 / bw_e + max(qk_int / 8 / bw_i, qk_macs / rate) + (batch * pim.sync_ns * 1e-9 if e2_skip else 0)
+    pv_s = pv_ext / 8 / bw_e + max(pv_int / 8 / bw_i, pv_macs / rate)
+    e["dram"] = (qk_ext + pv_ext) * etable["dram_bit"]
+    e["dram_internal"] = (qk_int + pv_int) * etable["dram_bit"] * pim.internal_energy_x
+    e["pim_logic"] = (qk_macs + pv_macs) * mac_pj
+    e["sram"] = (q_bits / copies + p_bits + o_bits) * etable["sram_read_bit"] + (s_bits + part_bits + alpha_bits) * etable["sram_write_bit"]
+    e["accumulator"] = part_bits / 32 * etable.get("accum_add", etable["fp16_add"])
+    e["static"] = static_energy_pj((qk_s + pv_s) * hw.freq_mhz * 1e6, etable, hw)
+    return qk_s, pv_s, e, dict(ext_bytes=(qk_ext + pv_ext) / 8, int_bytes=(qk_int + pv_int) / 8)
 
 
 def decode_step(cfg, etable, T, variant, pim=None, e2=(0.33, 0.90)):
@@ -179,7 +240,19 @@ def decode_step(cfg, etable, T, variant, pim=None, e2=(0.33, 0.90)):
     en.update(pim_logic=0.0, dram_internal=0.0)
     by_op = {}
     ext_bytes = int_bytes = 0.0
+    mac_style = {"pim-fp16": "fp16", "pim-int4": "int4", "pim-int4+e2": "int4"}.get(variant)
     for op in decode_layer_ops(model, q, hw, T, B):
+        if mac_style and op.kind == "AA":
+            if op.name == "qk":
+                qs, ps, epj, info = pim_mac_attention(model, cfg.quant, hw, etable, T, B, pim, mac_style,
+                                                      e2_skip=e2[0] if use_e2 else 0.0)
+                ext_bytes += info["ext_bytes"]
+                int_bytes += info["int_bytes"]
+                lat_s += qs + ps
+                for k, v in epj.items():
+                    en[k] = en.get(k, 0.0) + v
+                by_op["qk"], by_op["av"] = qs, ps
+            continue
         r = simulate_op(op, model, cfg, etable)
         if op.name == "qk" and variant.startswith("pim"):
             if use_e2:   # in the bank every key plane is scored, so the LGU builds every LUT

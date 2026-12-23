@@ -49,3 +49,13 @@ def test_slower_memory_hurts_pim_only():
     assert slow["latency_s"] > fast["latency_s"]
     assert decode_step(cfg, et, 8192, "omni", PimConfig(internal_bw_x=2))["latency_s"] == \
         decode_step(cfg, et, 8192, "omni")["latency_s"]
+
+
+def test_baselines_same_kv_bits_and_order():
+    cfg, et = _cfg(B=16, T=8192), load_energy_table(ENERGY)
+    r = {v: decode_step(cfg, et, 8192, v) for v in ("pimfull", "pim-int4", "pim-fp16", "pim-int4+e2")}
+    # same KV4 bits in the banks; ours reads the per-token value scales on the accelerator side
+    assert 0.95 < r["pimfull"]["int_bytes"] / r["pim-int4"]["int_bytes"] <= 1.0
+    assert r["pim-fp16"]["int_bytes"] > 3.5 * r["pim-int4"]["int_bytes"]
+    assert r["pim-int4"]["ext_bytes"] < r["pimfull"]["ext_bytes"]               # q/p bytes < LUT bytes
+    assert r["pim-int4+e2"]["int_bytes"] < r["pim-int4"]["int_bytes"]

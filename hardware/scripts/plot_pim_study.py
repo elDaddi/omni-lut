@@ -15,6 +15,10 @@ SHOW = [("omni+e2", "Omni-LUT + E2", "#257de0"),
         ("pim", "Option 1: Q·Kᵀ in banks", "#f47230"),
         ("pim+e2", "Option 1 + E2 in banks", "#00b894"),
         ("pimfull+e2", "Q·Kᵀ and P·V in banks + E2", "#f2a600")]
+SHOW_BASELINES = [("pim-fp16", "PIM FP16 KV, MACs (AttAcc-style)", "#257de0"),
+                  ("pim-int4", "PIM 4-bit KV, MACs (P3-LLM-style)", "#f47230"),
+                  ("pim-int4+e2", "PIM 4-bit KV, MACs + E2", "#00b894"),
+                  ("pimfull+e2", "Ours: bit-plane LUTs in banks + E2", "#f2a600")]
 INK, INK2, GRID = "#1f1f1f", "#5f5f5f", "#e6e6e6"
 
 
@@ -24,17 +28,19 @@ def main():
     ap.add_argument("--model", default="opt-6.7b")
     ap.add_argument("--out", required=True)
     ap.add_argument("--title", default=None)
+    ap.add_argument("--baselines", action="store_true", help="compare with the PIM baselines")
     a = ap.parse_args()
     rows = [r for r in json.load(open(a.json))["rows"] if r["model"] == a.model]
     ctxs = sorted({r["ctx"] for r in rows})
     batches = sorted({r["batch"] for r in rows})
     fig, axes = plt.subplots(2, len(batches), figsize=(5.2 * len(batches), 7.2), sharey="row")
-    w = 0.8 / len(SHOW)
+    show = SHOW_BASELINES if a.baselines else SHOW
+    w = 0.8 / len(show)
     for ci, B in enumerate(batches):
         for ri, (key, ylab) in enumerate([("speedup", "Decode tokens/s vs Omni-LUT"),
                                           ("energy_gain", "Energy per token, Omni-LUT / this")]):
             ax = axes[ri][ci]
-            for vi, (v, lab, col) in enumerate(SHOW):
+            for vi, (v, lab, col) in enumerate(show):
                 xs, ys, fits = [], [], []
                 for i, T in enumerate(ctxs):
                     r = next(x for x in rows if x["batch"] == B and x["ctx"] == T and x["variant"] == v)

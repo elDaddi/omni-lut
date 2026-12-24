@@ -1,33 +1,26 @@
-// KV-cache write path (C3b): turns the BQU's per-token bit-planes into the
-// layout the LUT array reads (lut_core's w_mem / alpha_mem / zp_mem).
+// KV-cache write path: stores the BQU's bit-planes in the layout lut_core reads.
 //
-// Key path (path = 1). The Key GEMM is Q·Kᵀ with W = Kᵀ: rows = channels
-// (packed AS-Bit order), columns = tokens. Token t is column t. For every
-// step s = (group g, plane i) of the Key step list the pattern is
-//     {sign of channel perm[4g], perm[4g+1], perm[4g+2], perm[4g+3] at plane i}
-// (first row = MSB); the whole column is written in one cycle (kw_*).
-// Per-channel zp / alpha are calibration constants, loaded with the step list.
+// Key (path = 1). Q*K^T uses W = K^T: rows = channels, columns = tokens.
+//   Token t becomes column t, written in one cycle (kw_*). For step s = (group g,
+//   plane i) the pattern holds the signs of channels perm[4g] .. perm[4g+3] at
+//   plane i, first channel in the MSB. The Key zp and scales are calibration
+//   constants and are loaded together with the step list.
 //
-// Value path (path = 0). The Value GEMM is P·V with W = V: rows = tokens,
-// columns = channels; step s = (group g of 4 tokens, plane i) = g*bits + i.
-// Each token's zp and alphas are written at once (pw_*, row t); its signs
-// wait in a 4-token buffer; when the 4th token of a group arrives the group
-// goes to a second buffer and its bits planes are written, one row write per
-// cycle (vw_*), while the next group fills. When the pass ends inside a group,
-// the group is written with what it has: the missing tokens get sign +1 (and
-// zp = alpha = 0 from lut_core), the golden model's padding.
+// Value (path = 0). P*V uses W = V: rows = tokens, columns = channels.
+//   A token's zp and scales are written at once (pw_*). Its signs wait until the
+//   group of 4 tokens is complete; the group is then written one bit-plane per
+//   cycle (vw_*), as step g*v_bits + i, while the next group fills. If the pass
+//   ends inside a group, the group is written with sign +1 for the missing
+//   tokens (their zp and scales are 0 in lut_core).
 //
-// Tokens arrive in passes: tok_rst starts one, its tokens are tok_start ..
-// tok_end. Prefill is one pass 0 .. T-1; every decode step is a pass of one
-// token. A pass that starts inside a group writes only the pattern bits from its
-// own first token on (vw_mask), so the earlier tokens stay as they are in the
-// cache and nothing has to be kept here between passes (a decode step visits
-// every head and layer before it returns to the same group).
-// busy = 1 while value planes are still being written; start the next pass
-// after it. Values have at most 4 planes, so 4 tokens leave time for a group.
+// Passes: tok_rst starts a pass over tokens tok_start .. tok_end. Prefill is one
+//   pass over the prompt; every decode step is a pass of one token. A pass that
+//   starts inside a group writes only its own pattern bits (vw_mask), so earlier
+//   tokens keep theirs. Start the next pass when busy = 0.
 //
-// Config memories (loaded like lut_core's buffers): kstep_g / kstep_i (the
-// Key step list, same as lut_core's), perm (packed row -> channel).
+// Loaded before use: kstep_g / kstep_i (Key step list, as in lut_core) and perm
+// (packed row -> channel). Values have at most 4 planes, so a group is always
+// written before the next one is complete.
 `default_nettype none
 module kv_writer #(
     parameter D = 128,
@@ -37,12 +30,12 @@ module kv_writer #(
     input  wire                  clk,
     input  wire                  rst,
     input  wire                  tok_rst,
-    input  wire [15:0]           tok_start,     // first and last token of this pass
+    input  wire [15:0]           tok_start,     // first and last token of the pass
     input  wire [15:0]           tok_end,
     output wire                  busy,
     input  wire                  path,          // 1 = Key, 0 = Value
-    input  wire [15:0]           k_ns,          // Key steps
-    input  wire [2:0]            v_bits,
+    input  wire [15:0]           k_ns,          // number of Key steps
+    input  wire [2:0]            v_bits,        // Value bit-planes
     // from the BQU
     input  wire                  in_valid,
     input  wire [D*BMAX-1:0]     in_signs,
@@ -67,12 +60,12 @@ module kv_writer #(
 
     reg [15:0]        tok;
     reg [D*BMAX-1:0]  gbuf [0:2];      // tokens 0..2 of the group being filled
-    reg [1:0]         g0;              // first token of this pass in that group
-    reg               pend;            // the pass ended inside the group: write it as it is
-    reg [1:0]         pj;              // ... its last token
+    reg [1:0]         g0;              // first token of this pass within the group
+    reg               pend;            // an incomplete last group waits to be written
+    reg [1:0]         pj;              // last token of that group
     reg [D*BMAX-1:0]  wbuf [0:3];      // group being written
     reg [3:0]         wmask;
-    reg [15:0]        wgrp;            // its group index
+    reg [15:0]        wgrp;            // index of that group
     reg [2:0]         wpl;             // next plane to write
     reg               wbusy;
 
@@ -86,7 +79,7 @@ module kv_writer #(
             tok <= rst ? 16'd0 : tok_start; g0 <= rst ? 2'd0 : tok_start[1:0];
             wbusy <= 0; wpl <= 0; pend <= 0;
         end else begin
-            // ---------- Value: write planes of the buffered group ----------
+            // ---- Value: write one plane of the buffered group ----
             if (wbusy) begin
                 vw_en   <= 1;
                 vw_step <= wgrp * v_bits + wpl;
@@ -97,7 +90,7 @@ module kv_writer #(
                 if (wlast) wbusy <= 0;
                 wpl <= wpl + 1;
             end
-            // ---------- the pass ended inside a group: write it once the port is free ----------
+            // ---- Value: incomplete last group, copied once wbuf is free ----
             if (pend && (!wbusy || wlast)) begin
                 wbuf[0] <= gbuf[0];
                 wbuf[1] <= (pj >= 2'd1) ? gbuf[1] : {D*BMAX{1'b1}};
@@ -106,7 +99,7 @@ module kv_writer #(
                 wmask <= 4'b1111 >> g0;
                 wgrp <= (tok - 16'd1) >> 2; wpl <= 0; wbusy <= 1; pend <= 0;
             end
-            // ---------- a new token from the BQU ----------
+            // ---- new token from the BQU ----
             if (in_valid) begin
                 tok <= tok + 1;
                 if (path) begin

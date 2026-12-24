@@ -1,6 +1,6 @@
-// Synthesis-only wrapper: the arithmetic of one accumulator bank
-// (hardware/rtl/array/accumulator.v) without its storage, which is an SRAM.
-// NRAC FP32 adders: old (read from the bank, or +0) + din, registered.
+// Wrapper for synthesis only: the NRAC FP32 adders of one accumulator bank
+// (hardware/rtl/array/accumulator.v) without the storage, which would be an SRAM.
+//   sum_q <= (first ? +0 : old) + din
 `default_nettype none
 module acc_adders #(
     parameter NRAC = 32

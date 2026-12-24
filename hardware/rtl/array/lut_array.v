@@ -1,39 +1,30 @@
-// The ROWS x COLS LUT-based PE array with its LGUs, row Weight FIFOs and
-// output accumulator (paper Sec. IV-D, Fig. 9; 32 x 4 PEs x 32 RACs).
+// PE array (paper Sec. IV-D, Fig. 9): ROWS x COLS PEs with NRAC RACs each, one
+// LGU per row, one Weight FIFO per PE, and the output accumulator.
+// PE (r, c) is row r, column c. Its RAC j computes output c*NRAC + j of the row.
 //
-// Row r has LGU r on its left and PEs (r, 0..COLS-1). PE (r, c) RAC j owns
-// output lane c*NRAC + j of the array's tile.
+// WS (mode_ws = 1, prefill)
+//   - Each row holds one step (a group of 4 elements at one bit-plane). Its
+//     weights are shifted down the columns into the PEs (w_load, w_top).
+//   - LGU r builds the LUT for row r. The LUT moves one PE to the right per cycle,
+//     the partial sums move one PE down per cycle.
+//   - A token enters row r one cycle after row r-1, so its partial sum meets its
+//     next LUT. Row 0 starts from +0.
+//   - A row without a step (last fold) passes the partial sum on (ws_pass).
+//   - The bottom row feeds the accumulator, which adds the folds.
 //
-// WS (mode_ws = 1, prefill). Every row holds one reduction step (a 4-element
-// group at one bit-plane): its binary weights sit in the PEs' weight
-// registers, loaded by shifting down the columns (w_load, w_top enters row 0).
-// LGU r builds the LUT of (token, its step) and the LUT moves one PE to the
-// right per cycle; partial sums move one PE down per cycle; tokens enter row
-// r one cycle after row r-1, so a token's partial sum meets its next LUT.
-// Row 0 starts from +0. A row without a step (last fold) passes the partial
-// sum on (ws_pass). The bottom row's partial sums go to the accumulator,
-// which adds the folds of the reduction.
+// OS-V (mode_ws = 0, decode)
+//   - Only LGU 0 works. Its LUT enters the first PE of every row and moves one PE
+//     to the right per cycle, so PE (r, c) runs c cycles behind PE (r, 0).
+//   - Each PE takes its weights from its own part of the row's Weight FIFO when
+//     the LUT arrives, and every RAC accumulates in place.
+//   - Read-out: every row has its own output line, COLS FP32 lanes wide. With
+//     out_en = 1 each PE drives the result of RAC out_sel, so a tile leaves in NRAC
+//     cycles. The paper does not give the width of this line.
+//   - Option own_lgu = 1: row r uses LGU r, for weights with one scale set per
+//     COLS*NRAC outputs. Tested, but not used by the reported configurations.
 //
-// OS-V (mode_ws = 0, decode): only LGU 0 works and its LUT goes to the first PE
-// of every row, for the weight layers, Q·Kᵀ and P·V alike (paper Sec. IV-D).
-// Option own_lgu = 1, not used by our configurations: row r takes the LUT of its
-// own LGU r, for weights with one scale set per COLS*NRAC outputs.
-// From the first PE the LUT moves one PE to the right per cycle, as in WS (paper
-// Fig. 5 and 9), so PE (r, c) works on a step c cycles after PE (r, 0). Row r
-// takes its binary weights from its own Weight FIFO (fifo_push / fifo_din, one
-// entry = the COLS*NRAC patterns of the row per step). The FIFO is split by
-// column; each part is popped when the LUT is in that column's PE, so the
-// weights need no extra delay registers. Every RAC accumulates in place. The
-// sums then leave on the row output lines: every PE row has its own line to
-// the buffer (paper Fig. 5 and 9), COLS lanes of FP32 wide, and with out_en = 1
-// each PE puts the result of its RAC out_sel on its lane. All rows send at the
-// same time, so a tile leaves in NRAC cycles. The paper does not give the
-// width of the line; this one moves ROWS*COLS results per cycle in total.
-//
-// pe_en gates PEs that hold no output columns (no LUT load, no reads).
-// Timing: an LGU input in cycle t is in the PE (r, 0) LUT register in cycle
-// t+4 (LGU 3 stages + LUT register), RAC result visible in cycle t+5; c cycles
-// later in PE (r, c).
+// Timing: an LGU input in cycle t is in the LUT register of PE (r, 0) in t+4 and
+// the partial sum is visible in t+5; add c cycles for PE (r, c).
 `default_nettype none
 module lut_array #(
     parameter ROWS  = 32,
@@ -41,37 +32,36 @@ module lut_array #(
     parameter NRAC  = 32,
     parameter ACC_DEPTH = 256,
     parameter AW    = 16,
-    parameter WS_OVERLAP = 0      // WS folds overlap (0 = off), see lut_core.v
+    parameter WS_OVERLAP = 0      // 1 = overlapped WS folds, see lut_core.v
 ) (
     input  wire                      clk,
     input  wire                      rst,
     input  wire                      mode_ws,
-    input  wire                      own_lgu,      // OS-V: every row uses its own LGU
-    input  wire [ROWS*COLS-1:0]      pe_en,
-    // LGU inputs, one set per row (row r at [64r+63:64r] etc.)
+    input  wire                      own_lgu,      // OS-V: row r uses LGU r instead of LGU 0
+    input  wire [ROWS*COLS-1:0]      pe_en,        // 0 = PE holds no outputs: no LUT load, no reads
+    // LGU inputs, row r at bits [64r+63:64r]
     input  wire [ROWS-1:0]           lgu_valid,
     input  wire [ROWS-1:0]           lgu_first,
     input  wire [64*ROWS-1:0]        lgu_a,
     input  wire [64*ROWS-1:0]        lgu_alpha,
     input  wire [64*ROWS-1:0]        lgu_zp,
-    // WS weight load (shift down the columns)
+    // WS weights, shifted down the columns
     input  wire                      w_load,
     input  wire [4*NRAC*COLS-1:0]    w_top,
     input  wire [ROWS-1:0]           ws_pass,
-    // WS_OVERLAP (ignored when off): w_row_we writes w_top into one row's
-    // next-fold registers; lgu_fold / lgu_pass travel with the LUT
-    input  wire [ROWS-1:0]           w_row_we,
-    input  wire [ROWS-1:0]           lgu_fold,
-    input  wire [ROWS-1:0]           lgu_pass,
-    input  wire                      seq_on,
+    // WS_OVERLAP only
+    input  wire [ROWS-1:0]           w_row_we,     // write w_top into row r's next-fold register
+    input  wire [ROWS-1:0]           lgu_fold,     // LUT starts a new fold
+    input  wire [ROWS-1:0]           lgu_pass,     // row has no step in this fold
+    input  wire                      seq_on,       // accumulator counters, see accumulator.v
     input  wire [15:0]               seq_m,
     input  wire [15:0]               seq_f,
-    // OS-V row Weight FIFOs
+    // OS-V Weight FIFOs: one entry holds the patterns of one step for all PEs
     input  wire                      fifo_push,
     input  wire [4*NRAC*COLS*ROWS-1:0] fifo_din,
-    // partial sums
+    // clear the partial sums (OS-V)
     input  wire                      acc_clr,
-    // OS-V row output lines: lane r*COLS + c = PE (r, c)
+    // OS-V output lines, lane r*COLS + c = PE (r, c)
     input  wire                      out_en,
     input  wire [7:0]                out_sel,
     output wire [32*ROWS*COLS-1:0]   row_data,
@@ -83,10 +73,9 @@ module lut_array #(
     output wire [32*NRAC*COLS-1:0]   rd_data
 );
     localparam PW = 4 * NRAC;            // pattern bits per PE
-    localparam FD = (COLS > 4) ? 1 << $clog2(COLS + 4) : 8;   // Weight FIFO depth: 4 + c entries are in flight
+    localparam FD = (COLS > 4) ? 1 << $clog2(COLS + 4) : 8;   // Weight FIFO depth: PE column c holds up to 4 + c entries
 
-    // Per-PE / per-row nets are net arrays, not one wide bus, so a change in
-    // one PE does not wake up every reader of the bus in simulation.
+    // Nets between PEs are arrays, not one wide bus: this simulates much faster.
 
     // ---------------- LGUs ----------------
     wire         l_valid [0:ROWS-1];
@@ -104,7 +93,7 @@ module lut_array #(
         end
     endgenerate
 
-    // WS_OVERLAP: fold / pass flags delayed like the LUT (LGU latency = 3)
+    // WS_OVERLAP: delay the fold and pass flags by the LGU latency (3 cycles)
     wire l_fold [0:ROWS-1];
     wire l_pass [0:ROWS-1];
     generate
@@ -139,7 +128,7 @@ module lut_array #(
                 localparam integer P  = r * COLS + c;
                 localparam integer PL = (c == 0) ? P : P - 1;        // left neighbour
                 localparam integer PU = (r == 0) ? P : P - COLS;     // neighbour above
-                // LUT source: left neighbour; for c = 0 the row's LGU (WS, OS-V with own_lgu) or LGU 0
+                // LUT source: the PE on the left; for column 0 the row's own LGU (WS, own_lgu) or LGU 0
                 wire         src_valid = (c != 0) ? p_valid[PL] : (mode_ws | own_lgu) ? l_valid[r] : l_valid[0];
                 wire [255:0] src_lut   = (c != 0) ? p_lut[PL]   : (mode_ws | own_lgu) ? l_lut[r]   : l_lut[0];
                 wire         src_first = (c != 0) ? p_first[PL] : (mode_ws | own_lgu) ? l_first[r] : l_first[0];
@@ -148,7 +137,7 @@ module lut_array #(
                 wire         w_en     = (WS_OVERLAP != 0) ? w_row_we[r] : w_load;
                 wire [4*NRAC-1:0]  w_src  = (WS_OVERLAP != 0 || r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
-                // this PE's part of the row Weight FIFO (OS-V)
+                // this PE's part of the row's Weight FIFO
                 fifo #(.W(PW), .DEPTH(FD)) u_fifo (.clk(clk), .rst(rst),
                     .push(fifo_push & pe_en[P]), .din(fifo_din[PW*P +: PW]),
                     .pop(p_valid[P] & ~mode_ws), .dout(fifo_dout[P]), .empty(), .full());
@@ -172,7 +161,7 @@ module lut_array #(
     endgenerate
 
     // ---------------- bottom row -> accumulator ----------------
-    reg  [COLS-1:0]          bot_v;      // bottom PE updated in the previous cycle (WS)
+    reg  [COLS-1:0]          bot_v;      // bottom PE has a new partial sum (WS)
     wire [32*NRAC*COLS-1:0]  bot_psum;
     generate
         for (c = 0; c < COLS; c = c + 1) begin : g_bot

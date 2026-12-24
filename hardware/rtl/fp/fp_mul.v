@@ -1,14 +1,14 @@
-// IEEE-754 binary floating-point multiplier, round to nearest even.
+// Floating-point multiplier (IEEE 754, round to nearest even). Combinational.
 //
-//   EW = exponent bits, MW = stored fraction bits (FP16: 5, 10)
+//   EW = exponent bits, MW = stored fraction bits (FP16: EW = 5, MW = 10)
 //
-// Combinational. Handles signed zeros, subnormal inputs and outputs,
-// infinities (inf * 0 = NaN) and NaN (canonical quiet NaN, sign 0).
-// Matches one PyTorch float16 multiply on CPU (correctly rounded).
+// Method: multiply the significands exactly, move the leading one to the top,
+// shift right again if the result is subnormal (lost bits go into the sticky
+// bit), round, pack.
 //
-// Method: multiply the full significands exactly, move the leading one to
-// the top, shift right again if the result is subnormal (bits lost there go
-// into the sticky bit), round, pack.
+// Special cases: signed zeros; subnormal inputs and outputs are supported;
+// inf * 0 = NaN; every NaN result is the canonical quiet NaN.
+// Gives the same bits as a PyTorch float16 multiply on the CPU.
 `default_nettype none
 module fp_mul #(
     parameter EW = 5,
@@ -37,19 +37,19 @@ module fp_mul #(
     wire [MW:0]   ma = {ea != 0, fa},   mb = {eb != 0, fb};
     wire [PW-1:0] p  = ma * mb;         // value = p * 2^(ea1 + eb1 - 2*BIAS - 2*MW)
 
-    reg  [PW-1:0] n;                    // leading one at PW-1
+    reg  [PW-1:0] n;                    // product with its leading one at bit PW-1
     reg  [PW-1:0] t;
     reg  [MW+1:0] r;
     reg           g, rs, st, rup;
     reg  [EW-1:0] eo;
-    integer e, lz, sh, i;               // e: biased exponent of n's leading one
+    integer e, lz, sh, i;               // e = biased exponent of n
     always @* begin
         lz = 0;
         for (i = 0; i < PW; i = i + 1)
             if (p[i]) lz = PW - 1 - i;
         n = p << lz;
         e = (ea == 0 ? 1 : ea) + (eb == 0 ? 1 : eb) - BIAS + 1 - lz;
-        // subnormal result: shift right to the minimum exponent, keep a sticky bit
+        // subnormal result: shift right to the minimum exponent
         t = n;
         if (e < 1) begin
             sh = 1 - e;
@@ -62,7 +62,7 @@ module fp_mul #(
             end
             e = 1;
         end
-        // mantissa = top MW+1 bits, then guard, round, sticky
+        // top MW+1 bits = mantissa, below them guard, round and sticky
         g   = t[PW-MW-2];
         rs  = t[PW-MW-3];
         st  = 1'b0;

@@ -1,14 +1,13 @@
-// One row of the array against the golden model: the LGU feeding NPE PEs of
-// NRAC RACs each (default 4 x 32 = 128 columns, one row of the 32x4 array).
-// The LUT goes to all PEs at once (as in OS-V broadcast). Output column n is
-// RAC n % NRAC of PE n / NRAC; columns >= N are unused.
+// Testbench: one array row (LGU + NPE PEs of NRAC RACs) against the golden model.
 //
-// Two passes over every activation row m of the case:
-//   OS-V: patterns from w_stream, accumulate in place; after every step all N
-//         partial sums must equal acc.hex, and the end result out.hex.
-//   WS:   patterns loaded into the weight registers, psum_in = the golden
-//         partial sum of the previous step; after every step psum_out must
-//         equal acc.hex (checks the WS read-add path step by step).
+// Output column n is RAC n % NRAC of PE n / NRAC. All PEs get the LUT in the same
+// cycle here; in the array it moves from PE to PE.
+//
+// Every activation row of the case runs twice:
+//   OS-V   patterns from w_stream; all partial sums are compared with acc.hex
+//          after every step, and the final sums with out.hex
+//   WS     patterns from the weight registers, psum_in = golden partial sum of the
+//          previous step; psum_out is compared with acc.hex after every step
 //   vvp tb_pe_row +dir=results/test_vectors/<case>
 `timescale 1ns/1ps
 `default_nettype none
@@ -31,7 +30,7 @@ module tb_pe_row;
                .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
 
     reg              mode_ws = 0, acc_clr = 0;
-    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of the step in d4 / d3
+    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of steps s4 and s3
     reg  [32*NC-1:0] psum_in;
     wire [32*NC-1:0] psum_out;
     reg              d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0;   // step valid, delayed
@@ -76,7 +75,7 @@ module tb_pe_row;
         d4 <= d3;       s4 <= s3;
         d5 <= d4;       s5 <= s4;
     end
-    // (recomputed on every clock edge, after the tags move; own loop variable)
+    // patterns and incoming partial sums for the steps in flight
     integer q;
     always @(s3 or s4 or cur_m or d3 or d4) begin
         pat_now = 0; pat_next = 0; psum_in = 0;
@@ -87,7 +86,7 @@ module tb_pe_row;
         end
     end
 
-    // check the partial sums one cycle after each rac_en
+    // ---------------- checker: partial sums, one cycle after rac_en ----------------
     integer c;
     always @(negedge clk) if (!rst && d5) begin
         for (c = 0; c < N; c = c + 1) begin
@@ -144,7 +143,7 @@ module tb_pe_row;
                 end
                 in_valid <= 0;
                 repeat (7) @(posedge clk);
-                if (pass == 0)                                // OS-V end result
+                if (pass == 0)                                // OS-V: final sums
                     for (n = 0; n < N; n = n + 1) begin
                         checks = checks + 1;
                         if (psum_out[32*n +: 32] !== out_m[m*N + n]) begin

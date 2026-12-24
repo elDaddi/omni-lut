@@ -1,6 +1,7 @@
-// LGU against the golden model: every (step, activation row) of one test
-// vector case, one input per cycle, checking each 16-entry output word
-// (lut16.hex: full LUT with z folded in on plane 0, else half-LUT) bit for bit.
+// Testbench: LGU against the golden model.
+//
+// Feeds every (step, activation row) of one case, one per cycle, and compares
+// all 16 entries of each output table with lut16.hex.
 //   vvp tb_lgu +dir=results/test_vectors/<case>
 `timescale 1ns/1ps
 `default_nettype none
@@ -18,7 +19,7 @@ module tb_lgu;
              .in_a(in_a), .in_alpha(in_alpha), .in_zp(in_zp),
              .out_valid(out_valid), .out_first(out_first), .out_lut(out_lut));
 
-    // golden data
+    // ---------------- golden data ----------------
     reg [15:0] a_m [0:MAXW-1];      // M x Kp
     reg [15:0] alpha_m [0:MAXW-1];  // Kp x b
     reg [15:0] zp_m [0:MAXW-1];     // Kp
@@ -53,7 +54,7 @@ module tb_lgu;
         errors = 0; checks = 0; n_out = 0; n_z = 0;
         repeat (2) @(posedge clk);
         rst <= 0;
-        // one input per cycle: step-major, then activation row
+        // for each step, all activation rows
         for (s = 0; s < NS; s = s + 1)
             for (m = 0; m < M; m = m + 1) begin
                 @(posedge clk);
@@ -81,7 +82,7 @@ module tb_lgu;
         $finish;
     end
 
-    // checker: outputs come out in input order
+    // ---------------- checker: tables come out in input order ----------------
     integer k;
     always @(posedge clk) if (!rst && out_valid) begin
         for (k = 0; k < 16; k = k + 1) begin

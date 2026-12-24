@@ -1,55 +1,47 @@
-// LUT GEMM core: buffers + dataflow controller + lut_array.
+// LUT GEMM core: buffers, dataflow controller and PE array.
 //
-//   out[m, n] = sum_k a[m, k] W[k, n],   W as binary-coding bit-planes
+//   out[m, n] = sum_k a[m, k] * W[k, n]      W stored as binary-coding bit-planes
 //
-// Buffers (filled by the host / testbench before start; same layout as the
-// golden-model test vectors, see hardware/scripts/export_test_vectors.py):
-//   act_mem   [m*Kp + k]      FP16 activations (padded, AS-Bit packed K)
-//   alpha_mem [k*B + i]       FP16 scaling factor of row k, bit-plane i
-//   zp_mem    [k]             FP16 zero point of row k
-//   With sets = 1 (4-bit weights) every block of CN = COLS*NRAC outputs has its own
-//   alpha and zp: set e = n / CN is stored at alpha_mem[(e*Kp + k)*B + i] and
-//   zp_mem[e*Kp + k]. In WS a column tile is one set. In OS-V an array row is one
-//   set, so row r builds its own LUTs in LGU r. With sets = 0 (Q·Kᵀ, P·V) all
-//   outputs share set 0 and OS-V uses LGU 0 alone.
-//   step_mem  [s]             {group, plane} of LUT step s (skipped steps omitted)
-//   w_mem     [s*NST + n]     4-bit sign pattern s0s1s2s3 of column n at step s
-//                             (NST = columns reserved per step: N, or the maximum
-//                             number of tokens for a Key cache that still grows)
-// The KV-cache write path (kv_writer, C3b) fills w_mem, alpha_mem and zp_mem
-// through the write ports below (one write per port per cycle; w_mem is
-// modelled as banked so that a whole column or a row segment goes in at once):
-//   kw_en   Key column write:  w_mem[s*NST + kw_col] <= kw_pats[4s +: 4], all s < NS
-//   vw_en   Value row write:   w_mem[vw_step*NST + q] <= vw_pats[4q +: 4], all q < VW,
-//           only the pattern bits with vw_mask = 1 (bit 3 = first token of the group)
-//   pw_en   per-row params:    zp_mem[pw_row] <= pw_zp; alpha_mem[pw_row*B + i] <= pw_alpha[16i +: 16], i < B;
-//           the rows after pw_row in its group of 4 are set to 0 (padding until their token comes)
-// WS results land in the accumulator (read port rd_addr / rd_data):
-//   word ct*M + m                holds out[m, ct*CN + q] in lane q
-// OS-V results land in the output buffer (rd_addr / rd_row), written by the row lines:
-//   word (m*CTV + ct)*NRAC + j   holds out[m, (ct*ROWS + r)*CN + c*NRAC + j] in lane r*COLS + c
-//   with CN = COLS*NRAC, CTV = ceil(N / (ROWS*CN)).
+// Usage: fill the buffers, set the sizes, pulse start, wait for done, read the
+// results.
 //
-// mode_ws = 1, WS (prefill): for every column tile ct (CN outputs) and fold f
-// (ROWS steps): load the fold's weights (ROWS cycles), stream the M tokens
-// (M + ROWS - 1 cycles, row r one cycle behind row r-1), wait for the last
-// partial sums to reach the accumulator. Fold f = 0 stores, later folds add.
-// mode_ws = 0, OS-V (decode): for every token m and column tile ct
-// (ROWS*CN outputs): clear the partial sums, stream the NS steps through
-// LGU 0 (one per cycle) and the row FIFOs, wait for the last column, send the
-// results out on the row lines (NRAC cycles).
+// Sizes
+//   M    tokens (rows of a)            Kp   reduction length, padded to a multiple of 4
+//   N    outputs per token             B    bit-planes
+//   NS   LUT steps                     NST  columns reserved per step in w_mem
+//        (N, or the maximum number of tokens for a Key cache that still grows)
+//   sets 0: all outputs share one scale set (all reported configurations)
+//        1: every block of CN = COLS*NRAC outputs has its own set e = n / CN; in
+//           OS-V row r then uses LGU r
 //
-// WS_OVERLAP = 1 (off by default) lets the WS folds overlap: the PEs hold the
-// next fold's weights in a second register, written one row per cycle over a
-// column bus while the current fold streams; the swap travels with the first
-// LUT of the new fold. A new fold then starts every max(M, ROWS) cycles. This
-// is the simulator's fold_pipelining. OS-V is unchanged.
+// Buffers (same layout as hardware/scripts/export_test_vectors.py)
+//   act_mem   [m*Kp + k]               activations, FP16
+//   alpha_mem [(e*Kp + k)*B + i]       scale of row k, bit-plane i, FP16 (e = 0 if sets = 0)
+//   zp_mem    [e*Kp + k]               zero point of row k, FP16
+//   step_g/i  [s]                      group and bit-plane of step s
+//   w_mem     [s*NST + n]              sign pattern {s0,s1,s2,s3} of column n at step s
 //
-// Cycles from start to done (checked by hardware/scripts/run_latency_check.py,
-// same formulas in hardware/sim/rtl_timing.py):
-//   WS                 CTW*F*(2*ROWS + M + COLS + 8) + 3
-//   WS, WS_OVERLAP     (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 9      (ROWS > COLS + 2)
-//   OS-V               M*CTV*(NS + NRAC + COLS + 5) + 3
+// Results, with CTV = ceil(N / (ROWS*CN))
+//   WS     rd_data, word ct*M + m:               out[m, ct*CN + q] in lane q
+//   OS-V   rd_row,  word (m*CTV + ct)*NRAC + j:  out[m, (ct*ROWS + r)*CN + c*NRAC + j]
+//                                                in lane r*COLS + c
+//
+// Dataflows
+//   WS (mode_ws = 1, prefill): for every column tile ct (CN outputs) and fold f
+//     (ROWS steps), load the weights, stream the M tokens, wait for the last
+//     partial sums.
+//   OS-V (mode_ws = 0, decode): for every token m and column tile ct (ROWS*CN
+//     outputs), clear the partial sums, stream the NS steps, wait for the last
+//     PE column, send the results out.
+//   WS_OVERLAP = 1: the next fold's weights are written into a second register,
+//     one row per cycle, while the current fold streams. A new fold then starts
+//     every max(M, ROWS) cycles. OS-V is unchanged.
+//
+// Cycles from start to done, with F = ceil(NS / ROWS) and CTW = ceil(N / CN)
+// (hardware/sim/rtl_timing.py, checked by hardware/scripts/run_latency_check.py)
+//   WS                CTW*F*(2*ROWS + M + COLS + 8) + 3
+//   WS, WS_OVERLAP    (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 9      (ROWS > COLS + 2)
+//   OS-V              M*CTV*(NS + NRAC + COLS + 5) + 3
 `default_nettype none
 module lut_core #(
     parameter ROWS = 32,
@@ -62,10 +54,10 @@ module lut_core #(
     parameter W_D     = 1 << 19,
     parameter ACC_DEPTH = 256,
     parameter AW = 16,
-    parameter KW_STEPS = 160,     // steps per Key column write (max NS of a Key GEMM: D/4 groups x 5 planes)
-    parameter VW = 128,           // columns per Value row write (head dim)
-    parameter PW_B = 5,           // alphas per parameter write
-    parameter WS_OVERLAP = 0      // overlapped WS folds (0 = off)
+    parameter KW_STEPS = 160,     // steps per Key column write (D/4 groups x 5 planes)
+    parameter VW = 128,           // columns per Value row write (head dimension)
+    parameter PW_B = 5,           // scales per parameter write
+    parameter WS_OVERLAP = 0      // 1 = overlapped WS folds
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -79,14 +71,18 @@ module lut_core #(
     input  wire [AW-1:0]             rd_addr,
     output wire [32*NRAC*COLS-1:0]   rd_data,     // WS result word
     output wire [32*ROWS*COLS-1:0]   rd_row,      // OS-V result word
-    // KV-cache write ports (idle when not used)
+    // KV-cache write ports, driven by kv_writer; one write per port and cycle.
+    // kw: Key column kw_col, all NS steps
     input  wire                      kw_en,
     input  wire [15:0]               kw_col,
     input  wire [4*KW_STEPS-1:0]     kw_pats,
+    // vw: Value row segment of step vw_step; vw_mask selects the pattern bits
+    //     (bit 3 = first token of the group)
     input  wire                      vw_en,
     input  wire [15:0]               vw_step,
     input  wire [4*VW-1:0]           vw_pats,
     input  wire [3:0]                vw_mask,
+    // pw: zp and scales of row pw_row; the later rows of its group of 4 are set to 0
     input  wire                      pw_en,
     input  wire [15:0]               pw_row,
     input  wire [15:0]               pw_zp,
@@ -131,10 +127,10 @@ module lut_core #(
     // ---------------- controller state ----------------
     localparam S_IDLE = 0, S_WLOAD = 1, S_WSTREAM = 2, S_WWAIT = 3,
                S_OCLR = 4, S_OSTREAM = 5, S_OWAIT = 6, S_OSEND = 7,
-               S_VRUN = 8, S_VWAIT = 9, S_VPRE = 10;             // WS_OVERLAP
+               S_VRUN = 8, S_VWAIT = 9, S_VPRE = 10;             // WS with overlapped folds
     reg [3:0]  state;
-    reg        fsm_done, done_d;   // done = fsm_done + 2 cycles (control register + last write)
-    reg [15:0] k;          // cycle within a phase
+    reg        fsm_done, done_d;   // done comes 2 cycles after fsm_done (control register, last write)
+    reg [15:0] k;          // cycle within the current state
     reg [15:0] ct, f, m;   // column tile, fold, token
     reg        mode;       // latched mode_ws
     reg        own;        // latched sets
@@ -142,8 +138,8 @@ module lut_core #(
     wire [15:0] CTW = (N + CN - 1) / CN;               // WS column tiles
     wire [15:0] F   = (NS + ROWS - 1) / ROWS;          // WS folds
     wire [15:0] CTV = (N + ROWS*CN - 1) / (ROWS*CN);   // OS-V column tiles
-    wire [15:0] VP  = (M > ROWS) ? M : ROWS;           // WS_OVERLAP: cycles per fold
-    localparam integer VPRE = (ROWS > COLS + 2) ? ROWS - COLS - 2 : 0;  // first load's head start
+    wire [15:0] VP  = (M > ROWS) ? M : ROWS;           // cycles per overlapped fold
+    localparam integer VPRE = (ROWS > COLS + 2) ? ROWS - COLS - 2 : 0;  // cycles the first weight load starts early
     wire        vlast = (f + 1 >= F) && (ct + 1 >= CTW);
 
     always @(posedge clk) begin
@@ -157,7 +153,7 @@ module lut_core #(
                 mode <= mode_ws; own <= sets; k <= 0; ct <= 0; f <= 0; m <= 0;
                 state <= !mode_ws ? S_OCLR : (WS_OVERLAP == 0) ? S_WLOAD : (VPRE > 0) ? S_VPRE : S_VRUN;
             end
-            // ---- WS ----
+            // ---- WS: load weights, stream tokens, wait ----
             S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
             S_WSTREAM: if (k == M + ROWS - 2) begin k <= 0; state <= S_WWAIT; end else k <= k + 1;
             S_WWAIT:   if (k == COLS + 8) begin
@@ -166,7 +162,7 @@ module lut_core #(
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
                 else begin fsm_done <= 1; state <= S_IDLE; end
             end else k <= k + 1;
-            // ---- WS, overlapped folds: k = cycle within row 0's fold ----
+            // ---- WS with overlapped folds: k = cycle within row 0's fold ----
             S_VPRE: if (k == VPRE - 1) begin k <= 0; state <= S_VRUN; end else k <= k + 1;
             S_VRUN: if (k == VP - 1 || (vlast && k == M - 1)) begin
                 k <= 0;
@@ -177,7 +173,7 @@ module lut_core #(
             S_VWAIT:   if (k == ROWS + COLS + 7) begin
                 k <= 0; fsm_done <= 1; state <= S_IDLE;
             end else k <= k + 1;
-            // ---- OS-V ----
+            // ---- OS-V: clear, stream steps, wait, send results ----
             S_OCLR:    begin k <= 0; state <= S_OSTREAM; end
             S_OSTREAM: if (k == NS - 1) begin k <= 0; state <= S_OWAIT; end else k <= k + 1;
             S_OWAIT:   if (k == COLS + 3) begin k <= 0; state <= S_OSEND; end else k <= k + 1;
@@ -199,10 +195,8 @@ module lut_core #(
     end
 
     // ---------------- datapath control ----------------
-    // Registered: computed from the state in cycle t, seen by the array in
-    // t+1. Every control signal gets the same delay, so the relative timing
-    // above is unchanged. (Registered also keeps the simulator from making the
-    // logic sensitive to every word of the big buffers.)
+    // All control signals are registered: set from the state in cycle t, seen by
+    // the array in cycle t+1.
     reg  [ROWS*COLS-1:0]       pe_en;
     reg  [ROWS-1:0]            lgu_valid, lgu_first, ws_pass;
     reg  [64*ROWS-1:0]         lgu_a, lgu_alpha, lgu_zp;
@@ -213,16 +207,17 @@ module lut_core #(
     reg  [4*CN*ROWS-1:0]       fifo_din;
     reg  [AW-1:0]              acc_base, out_addr;
 
-    // WS_OVERLAP control. Row r repeats row 0's (token, fold) sequence r cycles
-    // later (vt / vf / vc / vv shift registers). Weight loads: fold x of the run is
-    // written one row per cycle, starting COLS + 2 cycles after the fold before
-    // it started, when row 0 has swapped in all columns. The first load keeps the
-    // same distance to its fold and so starts VPRE cycles before row 0's stream.
-    reg              vv [0:ROWS-1];
+    // WS_OVERLAP control.
+    // Tokens: row r repeats row 0's (token, fold, tile) sequence r cycles later,
+    //   using the shift registers vv, vt, vf, vc.
+    // Weights: a fold's weights are written one row per cycle, starting COLS + 2
+    //   cycles after the previous fold started (all PEs of row 0 have swapped by
+    //   then). The first load starts VPRE cycles before row 0's stream.
+    reg              vv [0:ROWS-1];            // row r has a token in this cycle
     reg [15:0]       vt [0:ROWS-1], vf [0:ROWS-1], vc [0:ROWS-1];
     reg [COLS:0]     vld_d;                    // delayed "fold started" pulses
     reg              vl_on;                    // weight load running
-    reg [15:0]       vl_r, vl_f, vl_ct;        // ... row, fold, column tile
+    reg [15:0]       vl_r, vl_f, vl_ct;        // row, fold and column tile being loaded
     reg [ROWS-1:0]   w_row_we, lgu_fold, lgu_pass;
     wire             v0     = (state == S_VRUN) && (k < M);
     wire             vstart = (state == S_VRUN) && (k == 0);
@@ -256,9 +251,9 @@ module lut_core #(
         w_top <= 0; fifo_din <= 0; acc_base <= 0;
         w_row_we <= 0; lgu_fold <= 0; lgu_pass <= 0;
         if (mode && WS_OVERLAP != 0) begin
-            pe_en <= {ROWS*COLS{1'b1}};      // tiles overlap in time: no column gating
+            pe_en <= {ROWS*COLS{1'b1}};      // tiles overlap in time, so no PE is gated
         end else if (mode) begin
-            // WS: columns of this tile that hold outputs; rows without a step pass
+            // WS: enable the columns that hold outputs; rows without a step pass
             for (r = 0; r < ROWS; r = r + 1) begin
                 ws_pass[r] <= (f*ROWS + r >= NS);
                 for (c = 0; c < COLS; c = c + 1)
@@ -273,7 +268,7 @@ module lut_core #(
         end
         case (state)
         S_WLOAD: begin
-            // row r ends up with step f*ROWS + r: feed row ROWS-1's weights first
+            // weights shift down, so the bottom row's step goes in first
             w_load <= 1;
             acc_cnt_rst <= (k == 0);
             s = f*ROWS + (ROWS - 1 - k);
@@ -376,7 +371,7 @@ module lut_core #(
         .acc_cnt_rst(acc_cnt_rst), .acc_base(acc_base), .acc_first(acc_first),
         .rd_addr(rd_addr), .rd_data(rd_data));
 
-    // ---------------- OS-V output buffer, filled by the row output lines ----------------
+    // ---------------- OS-V output buffer ----------------
     reg [32*ROWS*COLS-1:0] out_mem [0:ACC_DEPTH-1];
     always @(posedge clk) if (out_en) out_mem[out_addr] <= row_data;
     assign rd_row = out_mem[rd_addr];

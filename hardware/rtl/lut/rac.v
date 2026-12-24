@@ -1,27 +1,24 @@
-// Read-and-Accumulate (RAC) unit, paper Sec. IV-D, Fig. 9.
-// RTL of software/omnilut/lut/pe_rac/pe_rac.py (lut_read + rac_accumulate).
+// Read-and-Accumulate unit (RAC), paper Sec. IV-D, Fig. 9.
+// Bit-exact with software/omnilut/lut/pe_rac/pe_rac.py.
 //
-// Combinational read of the shared LUT with this column's 4 sign bits
-// pattern = s0 s1 s2 s3 (s0 = MSB = first row of the group, 1 = +1):
-//   first (plane 0): v = f[pattern]   full 16-entry LUT, z already folded
-//                                     in by the LGU (lgu.v stage 3)
-//   else, half-LUT:  s0 = 1: v = e[k]          k = pattern[2:0]
-//                    s0 = 0: v = -e[~k & 7]    (sign flip, exact)
-// No adder in the read: the zero point costs nothing here.
-// then one registered FP32 accumulate:
-//   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
-//   en+pass: acc <= psum_in               (no read: WS row without a step)
-//   clr:     acc <= +0
+// Reads one LUT entry with 4 sign bits and adds it to a partial sum, in one cycle.
+//
+//   read         first = 1 (plane 0): v = lut[pattern]   (z is already in the entry)
+//                first = 0, s0 = 1:   v =  lut[k]        k = pattern[2:0]
+//                first = 0, s0 = 0:   v = -lut[~k]       (sign flip)
+//   accumulate   en:          acc <= base + v   base = psum_in (WS) or acc (OS-V)
+//                en and pass: acc <= psum_in    (WS row without a step)
+//                clr:         acc <= +0
 `default_nettype none
 module rac (
     input  wire         clk,
-    input  wire         clr,        // acc <= +0 (takes priority over en)
-    input  wire         en,         // do one read-and-accumulate
-    input  wire         pass,       // with en: acc <= psum_in
-    input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
-    input  wire [255:0] lut,        // entry k at [16k+15:16k], see lgu.v
-    input  wire         first,
-    input  wire [3:0]   pattern,
+    input  wire         clr,        // set acc to +0 (wins over en)
+    input  wire         en,         // read and accumulate
+    input  wire         pass,       // with en: copy psum_in, no read
+    input  wire         mode_ws,    // 1 = WS, 0 = OS-V
+    input  wire [255:0] lut,        // 16 FP16 entries, see lgu.v
+    input  wire         first,      // LUT of plane 0
+    input  wire [3:0]   pattern,    // {s0, s1, s2, s3}, 1 = +1
     input  wire [31:0]  psum_in,
     output reg  [31:0]  acc
 );

@@ -1,10 +1,10 @@
-// Small synchronous FIFO with show-ahead output (dout = oldest entry).
-// Used as the per-row Weight FIFO of the OS-V dataflow (paper Sec. IV-D).
-// Push when full or pop when empty is a usage error: flagged in simulation.
+// Synchronous FIFO. dout always shows the oldest entry.
+// Used as the Weight FIFO of the OS-V dataflow (paper Sec. IV-D), one per PE.
+// A push when full or a pop when empty is an error and is reported in simulation.
 `default_nettype none
 module fifo #(
     parameter W     = 512,
-    parameter DEPTH = 8           // power of two
+    parameter DEPTH = 8           // a power of two
 ) (
     input  wire         clk,
     input  wire         rst,

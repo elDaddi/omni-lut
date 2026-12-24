@@ -1,17 +1,16 @@
-// The whole LUT GEMM core (32x4 array, LGUs, FIFOs, accumulator, controller)
-// against the golden model, in one dataflow:
-//   vvp tb_core +dir=results/test_vectors/<case> +mode=ws     (prefill, WS)
-//   vvp tb_core +dir=results/test_vectors/<case> +mode=osv    (decode, OS-V)
-// WS results are compared with out_ws_r<ROWS>.hex (folded reduction order,
-// golden.lut_gemm_folded with rows = ROWS), OS-V results with out.hex
-// (sequential order, golden.lut_gemm). Prints the cycle count.
-// A 7th number in dims.txt is the number of scale sets (one per COLS*NRAC
-// outputs, results/test_vectors/sets/); without it all outputs share one set.
+// Testbench: the whole core on one golden case, in one dataflow.
+//   vvp tb_core +dir=results/test_vectors/<case> +mode=ws      prefill
+//   vvp tb_core +dir=results/test_vectors/<case> +mode=osv     decode
+//
+// Compares every output and prints the cycle count. WS is compared with
+// out_ws_r<ROWS>.hex (folds of ROWS steps added up), OS-V with out.hex (steps
+// added in order); the two round differently.
+// dims.txt: M Kp N B NS NG [number of scale sets, 1 if missing].
 `timescale 1ns/1ps
 `default_nettype none
 module tb_core;
     parameter ROWS = 32, COLS = 4, NRAC = 32;
-    parameter WS_OVERLAP = 0;     // overlapped WS folds, see lut_core.v
+    parameter WS_OVERLAP = 0;     // 1 = overlapped WS folds, see lut_core.v
     parameter ACT_D = 4096, ALPHA_D = 2048, K_D = 512, STEP_D = 512, W_D = 1 << 19, ACC_DEPTH = 256;
     localparam CN = COLS * NRAC;
     localparam MAXW = 1 << 20;
@@ -33,8 +32,7 @@ module tb_core;
         .vw_en(1'b0), .vw_step(16'd0), .vw_pats({4*128{1'b0}}), .vw_mask(4'd0),
         .pw_en(1'b0), .pw_row(16'd0), .pw_zp(16'd0), .pw_alpha(80'd0));
 
-    // Latency = clock edges from the one that samples start to the one that
-    // samples done (a register, so every simulator counts the same).
+    // cycle count: from the clock edge that samples start to the one that samples done
     reg  [31:0] cyc = 0;
     always @(posedge clk) if (start) cyc <= 0; else if (busy && !done) cyc <= cyc + 1;
 

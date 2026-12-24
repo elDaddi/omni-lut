@@ -201,7 +201,7 @@ Verilog, and the simulator does not count its cycles, area or energy.
 |---|---|---|
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B) and **11.04** (OPT-6.7B), closing **55 % / 70 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read**, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). No extra loss on top of E1. |
-| E1 + E2 | Together (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.80×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.96× / 0.91× / 0.83× with synthesis energies, at PPL 11.04 (KV4 10.92). Decode reads 0.58× the KV-cache bytes of KV4. |
+| E1 + E2 | Together (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.81×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.91× / 0.84× with synthesis energies, at PPL 11.04 (KV4 10.92). Decode reads 0.60× the KV-cache bytes of KV4. |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −14 % with synthesis energies, −3 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.1× / 12.7× less energy per token** (OPT-6.7B, 1K context, assumed energies). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -217,10 +217,10 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 | E2 | 1.03× / 1.14× / 1.33× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
 | E3 | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.03× / 1.15× / 1.40× | −2 % / −9 % / −17 % | −2 % / −10 % / −20 % |
-| E1 + E2 + E3 | 1.03× / 1.15× / 1.40× | −6 % / −23 % / −42 % | −3 % / −14 % / −27 % |
-| E1 + E2 + E4 | 7.57× / 4.03× / 2.56× | −85 % / −59 % / −34 % | −88 % / −68 % / −44 % |
-| E1 + E2 + E3 + E4 | 7.57× / 4.03× / 2.56× | −88 % / −72 % / −59 % | −89 % / −72 % / −51 % |
+| E1 + E2 | 1.03× / 1.15× / 1.37× | −2 % / −9 % / −16 % | −2 % / −10 % / −19 % |
+| E1 + E2 + E3 | 1.03× / 1.15× / 1.37× | −6 % / −23 % / −41 % | −3 % / −13 % / −26 % |
+| E1 + E2 + E4 | 7.49× / 3.93× / 2.47× | −84 % / −58 % / −34 % | −88 % / −68 % / −43 % |
+| E1 + E2 + E3 + E4 | 7.49× / 3.93× / 2.47× | −88 % / −72 % / −58 % | −89 % / −71 % / −50 % |
 
 * **E1 and E2** read less of the KV cache, so they help more as the context grows. At short
   contexts decode time is mostly reading the weights, which they do not change.
@@ -229,9 +229,11 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 * **E3** never changes the speed. It saves energy and area.
 * **E4** gives the largest gain, and only when several requests run together. At 8K context the
   KV cache of 16 KV4 requests takes 19.4 GB, more than a 16 GB memory holds. With 8 requests E4 gives
-  2.22× and all four together 3.16× the decode speed.
-* These are simulator estimates. The share of rows that E2 skips was measured on OPT-1.3B with
-  2K tokens and applied to OPT-6.7B at every context length.
+  2.22× and all four together 3.10× the decode speed.
+* These are simulator estimates. The share of rows that E2 skips was measured with 2K tokens and applied
+  at every context length: on OPT-6.7B for the rows with E1 and E2 together (33.3 %), on OPT-1.3B for
+  the rows with E2 but without E1 (54.1 %). KV4 with E2 alone was not run on OPT-6.7B, so do not
+  read the difference between these two groups as the effect of E1.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.

@@ -59,7 +59,7 @@ apply the verified OS-V formula to the 32 heads.
 | E4 DRAM time and weight re-reads | Modelled |
 | E3 integer LUT, latency unchanged | Verified: same controller and same cycle counts, on the small RTL array |
 | Head-parallel P·V | Simulator |
-| E1 and E2 | Simulator estimate: E1 + E2 decode 1.03× / 1.15× / 1.40× at 1K / 8K / 32K input, batch 1 |
+| E1 and E2 | Simulator estimate: E1 + E2 decode 1.03× / 1.15× / 1.37× at 1K / 8K / 32K input, batch 1 |
 | PIM study, 1.07–3.86× | Simulator, with internal bandwidth from published designs. Unchanged when the RTL formulas are used |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core |
 

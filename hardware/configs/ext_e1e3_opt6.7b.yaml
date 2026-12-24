@@ -5,6 +5,7 @@
 # 2048-token chunks (results/extensions/e3_vskip_asbit50_opt1.3b.jsonl, e1e3_opt1.3b.jsonl)
 # and applied unchanged to OPT-6.7B at 8K context: ASSUMPTION (longer contexts
 # usually make attention sparser, so this is likely conservative for E3).
+# Exception: the KV3 + E1 + E3 scenario uses the shares measured on OPT-6.7B itself.
 # e3_k_read_frac = e3_avg_k_planes / planes of the tier (5 for K4 AS25, 4 for K3).
 base:
   model: opt-6.7b
@@ -22,6 +23,7 @@ scenarios:
       e3_v_skip: 0.3655, e3_k_read_frac: 0.8964}}
   - {name: "KV3 + E3 tau8 cap1%", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
       e3_v_skip: 0.3389, e3_k_read_frac: 0.9016}}
-  # E1 + E3 measured together (results/extensions/e1e3_opt1.3b.jsonl, 2026-12-13): ppl 14.97
+  # E1 + E3 measured together on OPT-6.7B (results/extensions/hpc7_e1e3_opt6.7b_prajna.log): 33.27 % of
+  # the value rows skipped, 3.663 of 4.066 key planes read, ppl 11.035
   - {name: "KV3 + E1 r64 + E3 tau8", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
-      e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_v_skip: 0.378, e3_k_read_frac: 0.8929}}
+      e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_v_skip: 0.3327, e3_k_read_frac: 0.9009}}

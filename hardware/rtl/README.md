@@ -219,8 +219,8 @@ counts are the same as with FP16 entries.
 
 | Command | What is compared with the golden model | Result |
 |---|---|---|
-| `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | @@E4@@ |
-| `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | @@BFP@@ |
-| `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | @@E10@@ |
+| `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | 122 of 122 pass |
+| `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | 7 of 7 pass |
+| `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | 68 of 68 pass |
 
 The scripts also run negative controls: cases with wrong settings that must fail.

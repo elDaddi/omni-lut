@@ -355,7 +355,7 @@ that E1 and E2 run on.
 The LGU turns its scaled activations into 24-bit integers on a per-row grid, so every
 RAC becomes a plain integer adder (32-bit accumulator) and each output needs one
 integer-to-FP32 conversion. Integer sums do not depend on order, so WS and OS-V give
-identical bits. RTL is bit-exact against the golden model (121 of 121 checks).
+identical bits. RTL is bit-exact against the golden model (122 of 122 checks).
 
 ![E3 integer LUT vs FP16 LUT](results/extensions/figures/fig_e3_integer_lut.png)
 

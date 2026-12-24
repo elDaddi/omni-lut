@@ -36,7 +36,7 @@ from omnilut.runner import (default_device_dtype, get_calib_stats, group_by_weig
 
 def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
         max_chunks=None, data_file=None, out=None, log_every=0,
-        calib_cfg=None, calib_cache=None, save_params_dir=None):
+        calib_cfg=None, calib_cache=None, save_params_dir=None, split="test"):
     """pairs: list of (WeightQuantConfig, KVQuantConfig)."""
     device, dtype = default_device_dtype(device, dtype)
     print(f"model={model_name} device={device} dtype={dtype} seqlen={seqlen}", flush=True)
@@ -46,7 +46,7 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
         model, tok, wsum = prepare_model(model_name, wcfg, dtype, device,
                                          calib_cfg.data_file if calib_cfg else None)
         if ids is None:
-            ids = tokenize_corpus(tok, load_wikitext2_test(data_file))
+            ids = tokenize_corpus(tok, load_wikitext2_test(data_file, split))
             print(f"corpus tokens: {ids.shape[1]}  chunks: {ids.shape[1] // seqlen}", flush=True)
         calib = {}
         for cfg in kv_cfgs:
@@ -62,14 +62,19 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
             row = dict(model=model_name, config=wtag + cfg.label(), mode=cfg.mode,
                        k_bits=cfg.k_bits, v_bits=cfg.v_bits,
                        k_group_size=cfg.k_group_size, v_group_size=cfg.v_group_size,
-                       ppl=round(ppl, 4), chunks=n, seqlen=seqlen, dtype=dtype,
+                       ppl=round(ppl, 4), split=split, chunks=n, seqlen=seqlen, dtype=dtype,
                        device=device, hooked_blocks=h.n_blocks,
                        fp_first_tokens=cfg.fp_first_tokens,
                        seconds=round(time.time() - t0, 1))
             if wcfg.enabled:
                 row.update(w_bits=wcfg.w_bits, w_quant=wcfg.w_quant,
                            w_group_size=wcfg.w_group_size, w_scale_dir=wcfg.w_scale_dir, w_fit=wcfg.w_fit,
-                           w_rel_mse=wsum["rel_mse"])
+                           w_bcq_init=wcfg.w_bcq_init, w_rel_mse=wsum["rel_mse"])
+                if wcfg.w_fit == "comp":
+                    row.update(w_nsamples=wcfg.w_nsamples, w_damp=wcfg.w_damp, w_refine=wcfg.w_refine,
+                               w_tune=wcfg.w_tune, w_tune_lr=wcfg.w_tune_lr,
+                               kl_first=wsum.get("kl_first"), kl_last=wsum.get("kl_last"),
+                               w_rel_out_mse=wsum["rel_out_mse"], w_fit_seconds=wsum["seconds"])
             if cfg.mode == "omni":
                 row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,
                            bcq_offset=cfg.bcq_offset, bcq_rounds=cfg.bcq_rounds,
@@ -139,6 +144,10 @@ def main():
     p.add_argument("--dtype", choices=["fp16", "bf16", "fp32"], default=None)
     p.add_argument("--device", default=None)
     p.add_argument("--max-chunks", type=int, default=None, help="debug: stop early")
+    p.add_argument("--split", default="test", choices=["test", "validation"],
+                   help="WikiText-2 split; validation is for choosing settings, never for reported rows")
+    p.add_argument("--entry", type=int, default=None,
+                   help="run only this entry (from 0) of the YAML's kv_configs")
     p.add_argument("--data-file", default=None, help="local wiki.test.raw instead of HF datasets")
     p.add_argument("--out", default=None, help="append JSON lines here")
     p.add_argument("--log-every", type=int, default=0)
@@ -147,6 +156,8 @@ def main():
     y = {}
     if a.config:
         y, cfgs = cfgs_from_yaml(a.config)
+        if a.entry is not None:
+            cfgs = [cfgs[a.entry]]
         models = y.get("models", [a.model])
         seqlen, out = y.get("seqlen", a.seqlen), a.out or y.get("out")
     else:
@@ -171,7 +182,7 @@ def main():
         calib.data_file = a.calib_data_file
     for m in models:
         run(m, cfgs, seqlen, a.dtype, a.device, a.max_chunks, a.data_file, out,
-            a.log_every, calib, a.calib_cache or None, a.save_params)
+            a.log_every, calib, a.calib_cache or None, a.save_params, a.split)
 
 
 if __name__ == "__main__":

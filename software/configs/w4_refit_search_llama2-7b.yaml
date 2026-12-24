@@ -1,0 +1,32 @@
+# LLaMA2-7B: which W4 weight fit to use, chosen on the WikiText-2 VALIDATION
+# split. The layout stays the paper's (one scale set per input channel for all
+# outputs), so the hardware is the same for every entry; only how the values
+# are fitted changes (omnilut/quant/compensate.py):
+#   w_bcq_init  start of Algorithm 1 for each channel
+#   w_nsamples  calibration windows of 2048 tokens (WikiText-2 train)
+#   w_damp      Hessian damping
+#   w_refine    extra passes that refit every channel given all the others
+#   w_tune      windows for the last step: codes fixed, only the scales move, so
+#               that the output distribution comes closer to the FP16 model's
+#               (omnilut/quant/scale_tune.py); w_tune_lr is its step size
+# One entry at a time, W4 weights only (KV in FP16):
+#   python software/scripts/ppl.py --config software/configs/w4_refit_search_llama2-7b.yaml \
+#       --split validation --entry 0 --out results/search/0.jsonl
+# then scripts/pick_weight_fit.py; the test split is measured for its pick only.
+# Entry 0 is the FP16 model, entry 1 the fit of w4_comp_ppl_llama2-7b.yaml.
+models:
+  - meta-llama/Llama-2-7b-hf
+seqlen: 2048
+defaults: {mode: none, w_bits: 4, w_quant: bcq, w_scale_dir: in, w_group_size: null,
+           w_fit: comp, w_bcq_init: best, w_nsamples: 128, w_damp: 0.01, w_refine: 0,
+           w_tune: 0, w_tune_lr: 0.001}
+kv_configs:
+  - {w_bits: 16}
+  - {}
+  - {w_bcq_init: uniform}
+  - {w_nsamples: 512}
+  - {w_nsamples: 512, w_refine: 3}
+  - {w_nsamples: 512, w_refine: 3, w_damp: 0.05}
+  - {w_nsamples: 512, w_refine: 3, w_tune: 1024}
+  - {w_nsamples: 512, w_refine: 3, w_tune: 1024, w_tune_lr: 0.0003}
+  - {w_nsamples: 512, w_refine: 3, w_tune: 1024, w_tune_lr: 0.003}

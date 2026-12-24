@@ -37,9 +37,11 @@ distinct plane count, and per (query, key) pair uses the tier's copy:
     S[t, s] = q_t . K_hat_{p(t,s)}[s]          (causal)
     O[t]    = sum_s softmax(S)[t, s] V_hat_{p(t,s)}[s]
 
-This is exact for OPT (no RoPE, no GQA, batch 1 without padding, as in the
-perplexity script). It is what a decode loop over a cache with these tiers
-would compute for each query position.
+This is exact for OPT and for the Llama family without grouped K/V heads
+(LLaMA2-7B/13B), batch 1 without padding, as in the perplexity script. It is
+what a decode loop over a cache with these tiers would compute for each query
+position. RoPE models need key_rope "post": the cache holds rotated keys, so the
+planes are planes of the rotated key and dropping one never needs a new rotation.
 
 E3 as V-row skipping (e3_tau set; native planes only, no E1 tiers): the same
 hook scores the keys plane by plane, drops a token after plane j when
@@ -52,12 +54,15 @@ taken over the whole causal context (not per FlashAttention tile).
 """
 from __future__ import annotations
 
+import sys
+
 import torch
 import torch.nn as nn
 
 from omnilut.quant.bcuq import bcuq_encode
 from omnilut.quant.binary_coding import decode, greedy_encode
 from omnilut.quant.uniform import _reshape_groups
+from omnilut.rope_tap import btc
 
 
 # ---------------------------------------------------------------- policy
@@ -186,10 +191,50 @@ def decode_values(x: torch.Tensor, bits: int, group_size, extra: int, offsets) -
     return out
 
 
+# ---------------------------------------------------------------- attention blocks
+
+def heads_of(mod) -> int:
+    """Attention heads of a block (OPT keeps them on the module, Llama in its config)."""
+    return getattr(mod, "num_heads", None) or mod.config.num_attention_heads
+
+
+def out_projection(mod) -> nn.Module:
+    return mod.out_proj if hasattr(mod, "out_proj") else mod.o_proj
+
+
+def check_block(name: str, mod, key_rope: str):
+    """Raise unless project_qkv below reproduces this block's attention."""
+    if not all(hasattr(mod, a) for a in ("q_proj", "k_proj", "v_proj", "head_dim")) \
+            or not (hasattr(mod, "out_proj") or hasattr(mod, "o_proj")):
+        raise ValueError(f"E1/E2 emulation supports OPT- and Llama-style attention only ({name})")
+    rope = hasattr(sys.modules[type(mod).__module__], "apply_rotary_pos_emb")
+    if rope and key_rope != "post":
+        raise ValueError(f"E1/E2 on a RoPE model needs key_rope 'post' ({name})")
+    if not rope and key_rope == "post":
+        raise ValueError(f"key_rope 'post' needs a RoPE model ({name})")
+    if mod.k_proj.out_features != heads_of(mod) * mod.head_dim:
+        raise ValueError(f"E1/E2 emulation has no grouped K/V heads ({name})")
+
+
+def project_qkv(mod, h: torch.Tensor, kwargs: dict):
+    """q (B, H, T, D) float and scaled; k, v (B, T, H*D) as the KV cache holds
+    them (Llama: k after RoPE, rotated in the model's dtype like the model does)."""
+    B, T, _ = h.shape
+    H, D = heads_of(mod), mod.head_dim
+    q, k, v = mod.q_proj(h), mod.k_proj(h), mod.v_proj(h)
+    q = q.view(B, T, H, D).transpose(1, 2)
+    apply = getattr(sys.modules[type(mod).__module__], "apply_rotary_pos_emb", None)
+    if apply is not None:
+        cos, sin = kwargs["position_embeddings"]
+        q, k = apply(q, k.view(B, T, H, D).transpose(1, 2), cos, sin)
+        k = btc(k)
+    return q.float() * getattr(mod, "scaling", D ** -0.5), k, v
+
+
 # ---------------------------------------------------------------- attention hook
 
 class ElasticAttention:
-    """Installs the E1 attention emulation on every OPT attention block."""
+    """Installs the E1 attention emulation on every attention block (OPT, Llama)."""
 
     def __init__(self, model: nn.Module, cfg, key_quantizers: dict, key_ext: dict,
                  head_chunk: int = 8):
@@ -213,17 +258,16 @@ class ElasticAttention:
         def hook(mod, args, kwargs, output):
             h = kwargs.get("hidden_states", args[0] if args else None)
             B, T, _ = h.shape
-            H, D = mod.num_heads, mod.head_dim
-            scaling = getattr(mod, "scaling", D ** -0.5)
+            H, D = heads_of(mod), mod.head_dim
             if cfg.e3_tau is not None:
-                return self._e3(mod, name, h, output)
+                return self._e3(mod, name, h, kwargs, output)
             d_tab = self._tier(T, h.device)
             offs = sorted(set(d_tab.unique().tolist()))
             extra = max(0, max(offs))
-            q = (mod.q_proj(h).float() * scaling).view(B, T, H, D).transpose(1, 2)
-            kh = decode_keys(mod.k_proj(h), self.kq[name], self.ext[name], offs,
+            q, k, v = project_qkv(mod, h, kwargs)
+            kh = decode_keys(k, self.kq[name], self.ext[name], offs,
                              drop_zp=cfg.k_drop_zp)
-            vh = decode_values(mod.v_proj(h), cfg.v_bits, cfg.v_group_size, extra, offs)
+            vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
             kh = {d: x.view(B, T, H, D).transpose(1, 2) for d, x in kh.items()}
             vh = {d: x.float().view(B, T, H, D).transpose(1, 2) for d, x in vh.items()}
             causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=h.device))
@@ -241,14 +285,14 @@ class ElasticAttention:
                     o = o + (p * masks[d]) @ vh[d][:, sl]
                 out[:, sl] = o
             attn = out.transpose(1, 2).reshape(B, T, H * D).to(h.dtype)
-            new = mod.out_proj(attn)
+            new = out_projection(mod)(attn)
             if isinstance(output, tuple):
                 return (new,) + tuple(output[1:])
             return new
         return hook
 
     @torch.no_grad()
-    def _e3(self, mod, name, h, output):
+    def _e3(self, mod, name, h, kwargs, output):
         """E3 V-row skipping, on the native planes or on E1's plane tiers.
 
         Plane-major scoring: plane j adds q . (s_j alpha_j) for every pair whose
@@ -257,10 +301,9 @@ class ElasticAttention:
         while it has planes left; dropped pairs leave the softmax and P.V."""
         cfg, kq = self.cfg, self.kq[name]
         B, T, _ = h.shape
-        H, D = mod.num_heads, mod.head_dim
-        scaling = getattr(mod, "scaling", D ** -0.5)
+        H, D = heads_of(mod), mod.head_dim
         dev = h.device
-        q = (mod.q_proj(h).float() * scaling).view(B, T, H, D).transpose(1, 2)
+        q, k, v = project_qkv(mod, h, kwargs)
         d_tab = self._tier(T, dev) if cfg.e1 else torch.zeros(T, T, dtype=torch.long, device=dev)
         offs = sorted(set(d_tab.unique().tolist()))
         extra = max(0, max(offs))
@@ -271,8 +314,8 @@ class ElasticAttention:
         full, bits = full.to(dev), bits.to(dev)
         W = full.shape[1]
         zp = kq.zp.to(dev).float()
-        signs = greedy_encode(mod.k_proj(h).float(), zp, full)          # (B, T, C, W)
-        vh = decode_values(mod.v_proj(h), cfg.v_bits, cfg.v_group_size, extra, offs)
+        signs = greedy_encode(k.float(), zp, full)          # (B, T, C, W)
+        vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
         vh = {d: x.float().view(B, T, H, D).transpose(1, 2) for d, x in vh.items()}
         causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=dev))
         masks = {d: (d_tab == d) & causal for d in offs}
@@ -334,7 +377,7 @@ class ElasticAttention:
             cnt["full_planes"] += int((pair_planes * causal).sum().item()) * B * nh
         cnt["max_planes"] = max(cnt["max_planes"], n_planes)
         attn = out.transpose(1, 2).reshape(B, T, H * D).to(h.dtype)
-        new = mod.out_proj(attn)
+        new = out_projection(mod)(attn)
         if isinstance(output, tuple):
             return (new,) + tuple(output[1:])
         return new
@@ -353,10 +396,7 @@ class ElasticAttention:
         mods = dict(self.model.named_modules())
         for name in self.kq:
             attn = mods[name]
-            if not all(hasattr(attn, a) for a in ("q_proj", "out_proj", "num_heads", "head_dim")):
-                raise ValueError(f"E1 emulation supports OPT-style attention only ({name})")
-            if hasattr(attn, "rotary_emb") or "llama" in type(attn).__name__.lower():
-                raise ValueError("E1 emulation is written for OPT (no RoPE)")
+            check_block(name, attn, self.cfg.key_rope)
             self.handles.append(attn.register_forward_hook(self.hook_fn(name), with_kwargs=True))
         return self
 

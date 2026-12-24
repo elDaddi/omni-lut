@@ -1,0 +1,26 @@
+# E1 (elastic bit-planes) on LLaMA2-7B, WikiText-2 test, BCQ keys after RoPE,
+# BC-UQ values per head vector (g128), AS-Bit 25%, FP16 weights: the settings of
+# the KV rows in hpc5_ppl_llama2-7b_kv.yaml (KV4 5.628, KV3 5.875 there).
+# Rows: FP16, KV4, KV3; static ways to spend the extra bits (AS-Bit 50%, 4 of 32
+# layers, 32 and 128 of 1024 heads); the hand-set E1 schedules run on OPT-6.7B; the two
+# schedules the search picked on OPT-1.3B, unchanged (does the policy transfer?).
+# The search on LLaMA2-7B itself is s4_e1_llama2-7b.yaml.
+models:
+  - meta-llama/Llama-2-7b-hf
+seqlen: 2048
+out: results/extensions/e1_llama2-7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, as_bit_frac: 0.5}
+  - {k_bits: 3, v_bits: 3, s3_hi_layers: 4}
+  - {k_bits: 3, v_bits: 3, s3_unit: head, head_dim: 128, s3_hi_layers: 32}
+  - {k_bits: 3, v_bits: 3, s3_unit: head, head_dim: 128, s3_hi_layers: 128}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]]}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[512, 4]], e1_old_planes: 3}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 4, e1_sink_planes: 5, e1_recent: [[16, 6]], e1_old_planes: 3}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[16, 6], [64, 5]], e1_old_planes: 3}

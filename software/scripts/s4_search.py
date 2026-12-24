@@ -16,7 +16,7 @@ Stages (omnilut/s4.py has the method):
      decode energy with dNLL <= eps. Only the picks run on the test split.
 
 Lines to paste back start with "S4 " (grep "^S4 " in the log). Run from the
-repository root. OPT only (the E1 emulation has no RoPE).
+repository root. OPT and LLaMA2 (set key_rope: post in the defaults).
 """
 from __future__ import annotations
 
@@ -116,7 +116,8 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
             with open(out, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row) + "\n")
 
-    calib_cfg = CalibConfig(**y.get("calib", {}))
+    # calibration keys where the cache holds them: after RoPE with key_rope post
+    calib_cfg = CalibConfig(**{"key_rope": defaults.get("key_rope", "pre"), **y.get("calib", {})})
     t0 = time.time()
     stats, fit_cache = None, {}
     probe = Candidate(3).kv_config(defaults)

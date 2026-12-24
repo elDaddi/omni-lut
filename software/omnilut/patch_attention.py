@@ -177,9 +177,8 @@ class KVQuantConfig:
                 raise ValueError("e1/e3 need mode omni, calibrated keys and v_quant bcuq")
             if self.k_bits != self.v_bits:
                 raise ValueError("e1 needs k_bits == v_bits")
-            if self.fp_first_tokens or self.key_rope != "pre" or self.v_rotate != "none":
-                raise ValueError("e1 does not combine with fp_first_tokens, post-RoPE keys "
-                                 "or rotation")
+            if self.fp_first_tokens or self.v_rotate != "none":
+                raise ValueError("e1 does not combine with fp_first_tokens or rotation")
             self.e1_recent = [list(map(int, x)) for x in (self.e1_recent or [])]
         if self.e9_v_slots or self.v_scale_mant is not None:
             if self.mode != "omni" or self.v_quant != "bcuq":

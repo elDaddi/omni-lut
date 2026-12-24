@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from omnilut.calib.collect import CalibConfig, collect_calibration
-from omnilut.elastic import decode_keys, decode_values, tier_matrix
+from omnilut.elastic import decode_keys, decode_values, heads_of, project_qkv, tier_matrix
 from omnilut.runner import key_quantizers_for
 from omnilut.s4 import (Candidate, age_offsets, avg_kv_bits, collect_tables, grid, pareto,
                         shortlist, spearman, within)
@@ -40,6 +40,20 @@ def tiny():
     ids = torch.randint(4, 256, (1, 2000), generator=g)
     stats = collect_calibration(m, None, CalibConfig(nsamples=3, seqlen=T, tokens_per_sample=24),
                                 "cpu", ids=ids)
+    return m, ids, stats
+
+
+@pytest.fixture(scope="module")
+def tiny_llama():
+    from transformers import LlamaConfig, LlamaForCausalLM
+    torch.manual_seed(0)
+    m = LlamaForCausalLM(LlamaConfig(vocab_size=256, hidden_size=64, intermediate_size=128,
+                                     num_hidden_layers=2, num_attention_heads=4,
+                                     num_key_value_heads=4, max_position_embeddings=256)).eval()
+    g = torch.Generator().manual_seed(1)
+    ids = torch.randint(4, 256, (1, 2000), generator=g)
+    stats = collect_calibration(m, None, CalibConfig(nsamples=3, seqlen=T, tokens_per_sample=24,
+                                                     key_rope="post"), "cpu", ids=ids)
     return m, ids, stats
 
 
@@ -103,7 +117,8 @@ def _brute_proxy(model, windows, c, kqs):
     for name in kqs:
         def mk(name):
             def h(mod, args, kwargs, out):
-                caps.setdefault(name, []).append(kwargs.get("hidden_states", args[0] if args else None))
+                caps.setdefault(name, []).append(
+                    (kwargs.get("hidden_states", args[0] if args else None), kwargs))
             return h
         hooks.append(mods[name].register_forward_hook(mk(name), with_kwargs=True))
     with torch.no_grad():
@@ -113,18 +128,17 @@ def _brute_proxy(model, windows, c, kqs):
         hd.remove()
     for name, hs in caps.items():
         mod = mods[name]
-        H, D = mod.num_heads, mod.head_dim
+        H, D = heads_of(mod), mod.head_dim
         num, den = 0.0, 0.0
-        for h in hs:
+        for h, kwargs in hs:
             B, L, _ = h.shape
             dt = tier_matrix(cfg, L) if not c.plain else torch.zeros(L, L, dtype=torch.long)
             offs = sorted(set(dt.unique().tolist()))
             kq = kqs[name]
-            kf = mod.k_proj(h).float()
-            vf = mod.v_proj(h).float()
+            q, kf, vf = project_qkv(mod, h, kwargs)
+            q, kf, vf = q.transpose(1, 2).reshape(B, L, H * D), kf.float(), vf.float()
             kh = decode_keys(kf, kq, kq.ext, offs)
             vh = decode_values(vf, 3, 64, max(0, max(offs)), offs)
-            q = (mod.q_proj(h).float() * mod.scaling)
             for hh in range(H):
                 sl = slice(hh * D, (hh + 1) * D)
                 qh, kk, vv = q[0, :, sl], kf[0, :, sl], vf[0, :, sl]
@@ -145,11 +159,13 @@ def _brute_proxy(model, windows, c, kqs):
     return sum(tot.values())
 
 
-def test_proxy_tables_exact_and_monotone(tiny):
-    m, ids, stats = tiny
+@pytest.mark.parametrize("which", ["tiny", "tiny_llama"])
+def test_proxy_tables_exact_and_monotone(which, request):
+    m, ids, stats = request.getfixturevalue(which)
     kqs, _ = _kqs(stats)
     windows = [ids[:, 100:100 + 20], ids[:, 700:700 + 20]]
-    cfg = Candidate(3, 0.25, 1, 8).kv_config()
+    cfg = Candidate(3, 0.25, 1, 8).kv_config(
+        {"key_rope": "post"} if which == "tiny_llama" else None)
     tabs = collect_tables(m, windows, cfg, kqs, range(-1, 6), S=2, head_chunk=2, log=None)
     for c in (Candidate(3), Candidate(3, 0.25, 1, 8, ((4, 4),)),
               Candidate(3, 0.25, 2, 5, ((3, 5), (8, 4)), 2)):
@@ -184,8 +200,9 @@ def test_sim_cost_orders_candidates():
     assert kv3["sim_dec_j"] < kv4["sim_dec_j"]
 
 
-def test_search_end_to_end(tiny, tmp_path):
-    m, ids, _ = tiny
+@pytest.mark.parametrize("which", ["tiny", "tiny_llama"])
+def test_search_end_to_end(which, request, tmp_path):
+    m, ids, _ = request.getfixturevalue(which)
     s4 = _script()
     g = torch.Generator().manual_seed(5)
     val = torch.randint(4, 256, (1, T * 3), generator=g)
@@ -193,6 +210,7 @@ def test_search_end_to_end(tiny, tmp_path):
     out = tmp_path / "s4.jsonl"
     y = dict(model="tiny", seqlen=T, out=str(out),
              calib=dict(nsamples=3, seqlen=T, tokens_per_sample=24),
+             defaults=dict(key_rope="post" if which == "tiny_llama" else "pre"),
              proxy=dict(windows=2, seed=3, sink_cols=1, head_chunk=2),
              grid=dict(bases=[3], sink_tokens=[0, 1], sink_planes=["8"], windows=[4, 16],
                        recent_planes=[1], two_tier=False, old=[0, -1]),

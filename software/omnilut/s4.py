@@ -42,7 +42,8 @@ from dataclasses import dataclass, field
 import torch
 import torch.nn as nn
 
-from omnilut.elastic import avg_planes, decode_keys, decode_values
+from omnilut.elastic import (avg_planes, check_block, decode_keys, decode_values,
+                             heads_of, project_qkv)
 from omnilut.patch_attention import KVQuantConfig
 
 
@@ -245,22 +246,20 @@ class _TableCollector:
         def hook(mod, args, kwargs, output):
             h = kwargs.get("hidden_states", args[0] if args else None)
             B, T, _ = h.shape
-            H, D = mod.num_heads, mod.head_dim
+            H, D = heads_of(mod), mod.head_dim
             dev = h.device
             acc = self._acc(name, T, dev)
-            scaling = getattr(mod, "scaling", D ** -0.5)
             extra = max(0, max(self.offs))
             ext = getattr(kq, "ext", None)
             if ext is None:
                 ext = torch.zeros(kq.channels, 0)
             if ext.shape[1] < extra:
                 raise ValueError(f"key extension has {ext.shape[1]} planes, need {extra}")
-            k_fp = mod.k_proj(h).float()
-            v_fp = mod.v_proj(h).float()
+            q, k_fp, v_fp = project_qkv(mod, h, kwargs)
+            k_fp, v_fp = k_fp.float(), v_fp.float()
             kh = decode_keys(k_fp, kq, ext, self.offs)
             vh = decode_values(v_fp, cfg.v_bits, cfg.v_group_size, extra, self.offs)
             hd = lambda x: x.float().view(B, T, H, D).transpose(1, 2)        # noqa: E731
-            q = hd(mod.q_proj(h).float() * scaling)
             k, v = hd(k_fp), hd(v_fp)
             dk = {d: k - hd(x) for d, x in kh.items()}
             dv2 = {d: (v - hd(x)).pow(2).sum(-1) for d, x in vh.items()}          # (B, H, T)
@@ -298,10 +297,7 @@ class _TableCollector:
         mods = dict(self.model.named_modules())
         for name in self.kqs:
             attn = mods[name]
-            if not all(hasattr(attn, a) for a in ("q_proj", "out_proj", "num_heads", "head_dim")):
-                raise ValueError(f"S4 tables support OPT-style attention only ({name})")
-            if hasattr(attn, "rotary_emb") or "llama" in type(attn).__name__.lower():
-                raise ValueError("S4 tables are written for OPT (no RoPE)")
+            check_block(name, attn, self.cfg.key_rope)
             self.handles.append(attn.register_forward_hook(self.hook_fn(name), with_kwargs=True))
         return self
 

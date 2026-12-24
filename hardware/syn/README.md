@@ -86,6 +86,6 @@ Sources of the remaining gap, largest first:
 `python hardware/scripts/run_synth.py --emit-dc` writes, per block, `hardware/syn/dc/<block>.tcl`
 (DC: analyze, elaborate with the same parameters, 500 MHz clock, `compile_ultra`,
 area / timing / power reports, netlist, SDC, SDF) and `hardware/syn/dc/<block>_pt.tcl`
-(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/rtl` and `TARGET_DB=<your .db>`.
+(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/hardware/rtl` and `TARGET_DB=<your .db>`.
 The gate-level VCD can be produced by running the existing testbenches on the DC
 netlist with the SDF.

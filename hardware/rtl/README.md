@@ -17,12 +17,12 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `lut/lgu.v` | LGU, three-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: the 8 half-LUT entries with 6 adders and 6 subtractors, as in the paper, plus `z = (t0+t1)+(t2+t3)` on plane 0. Stage 3 (plane 0): z folded into the full 16-entry LUT (16 FP16 adders). Output: 16 entries; the full LUT with z on plane 0, otherwise the half-LUT in entries 0..7. |
 | `lut/rac.v` | One RAC: reads the LUT with its 4 sign bits (plane 0: full LUT entry directly; other planes: half-LUT with sign flip), converts to FP32 and accumulates. The base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
 | `lut/pe.v` | One PE: a 16-entry FP16 LUT register shared by `NRAC` RACs (default 32), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` to the next PE. |
-| `array/lut_array.v` | The ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU and one Weight FIFO per row, and the output accumulator. |
-| `array/lut_core.v` | Buffers (activations, α, zp, step list, binary weights), the dataflow controller (FSM) `lut_array` and the OS-V output buffer. Start it, wait for `done`, read the results from the accumulator (WS) or the output buffer (OS-V). |
+| `array/lut_array.v` | The ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row (split into one part per PE), and the output accumulator. |
+| `array/lut_core.v` | The top module: buffers (activations, α, zp, step list, binary weights), the dataflow controller (FSM), `lut_array` and the OS-V output buffer. Start it, wait for `done`, read the results from the accumulator (WS) or the output buffer (OS-V). |
 | `array/accumulator.v` | Output accumulator for WS: one bank per array column, 32 FP32 adders per bank. Adds the folds. |
 | `array/kv_writer.v` | KV-cache write path. Places the BQU's bit-planes into `lut_core`'s buffers in the layout the array reads: a key token becomes a column of the key matrix (one column write per token, AS-Bit rows packed via a permutation table); value tokens become rows (4-token groups, one row write per bit-plane) plus their per-token zp and α. Any number of tokens can be written at a time: in decode one token is added, and a bit mask leaves the earlier tokens of its group unchanged. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V Weight FIFOs: one per row, split into one part per PE). |
-| `bqu/bqu.v` | Binary Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
+| `bqu/bqu.v` | Binary-coding Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
 | `baseline/fpe_pe.v` | One PE of the 64×64 FP16 baseline array (FP16 multiply + FP32 accumulate). Synthesis only. |
 | `baseline/figlut_lgu.v` | FIGLUT's adder-only LUT generator (14 FP16 adds, 3 stages). Synthesis only. |
 | `tb/tb_fp.v` | Checks each FP unit on about 240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
@@ -31,6 +31,9 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `tb/tb_bqu.v` | BQU on one golden case: every token's bit-planes, zp and α, and its latency; tokens back to back and with gaps. |
 | `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked. |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`); checks every output and prints the cycle count. Array size set by parameters (`-Ptb_core.ROWS=4`, ...). |
+
+Every file starts with a comment that says what the module does, its inputs and outputs, and its
+timing. The comments use the same names as the paper and this README.
 
 ## Array dataflows
 
@@ -144,6 +147,7 @@ Buffers are modelled as banked memories (a whole key column or value row segment
 ## Installation
 
 * **Linux / WSL:** `sudo apt install iverilog`
+* **Latency validation only:** Verilator 5 (`sudo apt install verilator`)
 * **Windows:** install Icarus Verilog 12 from <https://bleyer.org/icarus/> and tick
   "Add executable folder(s) to the user PATH" (GTKWave is included). Check with
   `iverilog -V` and `vvp -V` in a new terminal.

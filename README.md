@@ -13,13 +13,20 @@ two tracks:
 | **A** Software | KV-cache and W4 weight quantizers (BC-UQ, BCQ, AS-Bit), perplexity and zero-shot evaluation, bit-exact golden model of the LUT datapath | `software/` | [software/README.md](software/README.md) |
 | **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), Yosys + ASAP7 synthesis, cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
 
-**Results at a glance.** OPT-1.3B perplexities match the paper's Tables II and III to
-within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
-points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
-paper's peak throughput, and the latency of Omni-LUT KV4 relative to the FPE baseline to
-within 0.02 (Fig. 14). OPT-6.7B with 8192 input tokens takes 78.1 s, against about 84 s
-in the paper ([all values, with their place in the paper](hardware/README.md#results)).
-The RTL passes 64 of 64 bit-exact checks against the golden model.
+**Results at a glance**
+
+* **OPT-1.3B perplexity** (paper Tables II and III): every row is within 0.05 of the paper,
+  except KV3 with BC-UQ keys, which is 0.20 better.
+* **LLaMA2-7B perplexity**: the KV-only rows are at or below the paper's values, and the
+  rows with 4-bit weights are within 0.04. The 4-bit-weight rows of the two 7B models
+  still use an earlier weight fit ([details](#differences-from-the-paper)).
+* **Zero-shot accuracy** (three-task average): within 0.55 points on OPT-6.7B and within
+  0.5 points on LLaMA2-7B.
+* **Simulator**: same peak throughput as the paper. The latency of Omni-LUT KV4 relative
+  to the FPE baseline (a 64×64 FP16 array) is within 0.02 of Fig. 14. OPT-6.7B with 8192
+  input and 512 output tokens takes 78.1 s, against about 84 s in the paper
+  ([all values, with their place in the paper](hardware/README.md#results)).
+* **RTL**: 64 of 64 checks are bit-exact against the golden model.
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)
 
@@ -48,9 +55,10 @@ usage and full results; `software/omnilut/quant/`, `software/omnilut/lut/`,
 ### Branches
 
 * `main`: the complete reproduction (both tracks). Start here.
-* `track-a`: the software track alone (`software/` and its results).
-* `track-b`: the hardware track alone (`hardware/` and its results, plus the
-  `software/omnilut` package, whose golden model generates the RTL test vectors).
+* `extensions`: `main` plus our own ideas beyond the paper, each behind an option that is
+  off by default. Its README has the results.
+* `track-a`, `track-b`: snapshots of 14 December 2026 with only the software track or only
+  the hardware track. `main` is newer; use it for current code and numbers.
 
 ## What Omni-LUT is
 
@@ -72,7 +80,7 @@ activation × weight (AW-GEMM) and activation × activation in attention
 (read-accumulate) units. The **LGU** (LUT Generation Unit) scales 4 activations
 by their α *before* building the table, so each row can have its own scale. The
 table is an 8-entry half-LUT that also covers the other 8 entries by flipping the
-sign. The **BQU** (Binary Quantization Unit) encodes new K/V tokens into bit-planes
+sign. The **BQU** (Binary-coding Quantization Unit) encodes new K/V tokens into bit-planes
 online. The array uses a weight-stationary (WS) dataflow in prefill and OS-V
 (outputs stay in the array, weights come from FIFOs) in decode.
 
@@ -100,6 +108,7 @@ OPT-1.3B; OPT-6.7B and LLaMA2-7B need at least 16 GB.
 Hardware tools, needed only for Track B:
 
 * RTL simulation: **Icarus Verilog** 12. See [hardware/rtl/README.md](hardware/rtl/README.md).
+* Latency validation: **Verilator** 5 on Linux or WSL.
 * Synthesis: **Yosys**, **OpenSTA** and **7z** on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
 
 ## Quick start
@@ -157,8 +166,6 @@ The choices that affect reported numbers:
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
 and route and no power from simulated switching activity.
 
-Possible extensions beyond the paper (not implemented): elastic bit-planes per token,
-head-parallel OS-V mapping for P·V in decode, bit-plane early exit in Q·Kᵀ, fixed-point
-LUT entries with an integer RAC, RoPE-aware channel permutation for LUT groups and
-AS-Bit, prompt-adapted key scales, rotation-based outlier removal combined with BC-UQ,
-and latent-space KV compression combined with BC-UQ.
+Ideas beyond the paper are implemented and measured on the `extensions` branch: elastic
+bit-planes per token, value-row skipping, integer LUT entries and batched decode. This
+branch contains only the reproduction.

@@ -1,4 +1,4 @@
-"""Bit-exact golden model of the BCQ Quantization Unit (BQU), paper Sec. IV-B.
+"""Bit-exact golden model of the Binary-coding Quantization Unit (BQU), paper Sec. IV-B.
 
 The BQU turns one full-precision Key or Value head vector x (D channels,
 FP16) into b bit-planes s_i in {-1, +1}^D, so that

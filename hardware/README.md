@@ -18,8 +18,9 @@ hardware/
 READMEs. The RTL is checked bit for bit against the Python golden model in
 `software/omnilut/lut/`, so the test-vector scripts import the `software/` package.
 
-Tools: **Icarus Verilog** 12 for RTL simulation; **Yosys**, **OpenSTA** and **7z** on
-Linux or WSL for synthesis. The simulator needs only `pyyaml`.
+Tools: **Icarus Verilog** 12 for RTL simulation; **Verilator** 5 for the latency
+validation; **Yosys**, **OpenSTA** and **7z** on Linux or WSL for synthesis. The simulator
+needs only `pyyaml`.
 
 ```
 python -m pytest -q hardware/tests
@@ -45,6 +46,15 @@ python hardware/scripts/run_rtl_tests.py --regen    # regenerate the test vector
 ```
 
 Every line should report PASS. See [hardware/rtl/README.md](rtl/README.md).
+
+### Latency validation (RTL cycles against the simulator)
+
+```
+python hardware/scripts/run_latency_check.py            # full 32x4x32 array in Verilator, about 12 min on 4 cores
+python hardware/scripts/run_latency_check.py --quick    # small cases and attention tiles only
+```
+
+See [results/latency/latency_check.md](../results/latency/latency_check.md).
 
 ### Synthesis (Linux or WSL)
 
@@ -125,9 +135,10 @@ Energy:
 | Total energy, Omni-KV4 vs FIGLUT | −44 % | −35 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
 | TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.85× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
-The energy includes the SRAM traffic of the partial sums between WS folds and the DRAM traffic of
-the weight scales (one set per input channel for all outputs, in every design one set per weight
-matrix). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
+The two energy columns use the two energy tables described under Usage: values assumed from the
+literature, and values derived from our own synthesis. The energy includes the SRAM traffic of the
+partial sums between WS folds and the DRAM traffic of the weight scales (one set per input channel,
+shared by all outputs; the baselines are charged the same). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).

@@ -42,7 +42,8 @@ python software/scripts/ppl.py --config software/configs/w4_comp_opt1.3b.yaml   
 python software/scripts/ppl.py --config software/configs/a3_sink_opt125m.yaml    # attention-sink study (beyond the paper)
 python software/scripts/ppl.py --config software/configs/hpc2_ppl_llama2-7b.yaml     # LLaMA2-7B FP16 row
 python software/scripts/ppl.py --config software/configs/hpc5_ppl_llama2-7b_kv.yaml  # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows
+python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows (earlier weight fit)
+python software/scripts/ppl.py --config software/configs/w4_comp_ppl_llama2-7b.yaml  # the same rows with the compensated fit
 
 # a single configuration from flags
 python software/scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
@@ -92,7 +93,9 @@ python software/scripts/zeroshot.py --model facebook/opt-125m --limit 100       
 python software/scripts/zeroshot.py --config software/configs/a6_zeroshot_opt6.7b.yaml     # OPT-6.7B paper rows
 python software/scripts/zeroshot.py --config software/configs/hpc2_zeroshot_llama2-7b.yaml # LLaMA2-7B FP16 row
 python software/scripts/zeroshot.py --config software/configs/hpc5_zs_llama2-7b_kv.yaml     # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows
+python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows (earlier weight fit)
+python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_opt6.7b.yaml      # OPT-6.7B W4 rows, compensated fit
+python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_llama2-7b.yaml    # LLaMA2-7B W4 rows, compensated fit
 ```
 
 PIQA (acc_norm), WinoGrande (acc) and HellaSwag (acc_norm), 0-shot, with lm-eval on
@@ -138,8 +141,8 @@ not rerun. Unless noted, AS-Bit is 25 % of key channels at b+1 bits.
 
 Every row is within 0.05 of the paper, except KV3 BC-UQ, which is 0.20 better. W4 is BCQ
 with one (zp, α) set per input channel for all outputs (`w_scale_dir: in`,
-`w_group_size: null`, `w_fit: comp`). Raw output: `results/a3_omni_opt1.3b.jsonl`,
-`results/bcq_gap_opt1.3b.jsonl` and `results/w4_comp_opt1.3b.log` (W4 rows). The paper leaves two details of BCQ key
+`w_group_size: null`, `w_fit: comp`). Raw output of the W4 rows: `results/w4_comp_opt1.3b.log`.
+The KV-only rows come from `a3_omni_opt1.3b.yaml`. The paper leaves two details of BCQ key
 calibration open; our defaults are to always keep the first token of each calibration
 window (`keep_first: 1`) and to fix the key offset at the BC-UQ midpoint while
 Algorithm 1 fits the scales α (`bcq_offset: mid`).

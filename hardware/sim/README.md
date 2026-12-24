@@ -47,6 +47,7 @@ hardware/scripts/run_sim.py tables, totals, Table VII-style breakdown, JSON
 | `models.py` | Model shapes (OPT-125m to 30B, LLaMA2/3, Mistral, Qwen3-8B, Qwen3-30B-A3B MoE). Add a model here or pass a dict in the YAML. | |
 | `workload.py` | The GEMMs of one decoder layer: 6–7 weight GEMMs (AW) and the two attention GEMMs (AA: `qk` = Q·Kᵀ, `av` = P·V). Prefill attention is tiled FlashAttention-style with tiles of 256; causal tiles above the diagonal are skipped. Also the DRAM traffic. | Sec. V-C |
 | `array.py` | Cycles and events for the three dataflows. | Sec. IV-D, Fig. 9–10 |
+| `rtl_timing.py` | Cycle formulas of our Verilog design, used with `timing: rtl` (see "RTL timing mode"). | |
 | `bqu.py` | BQU events: TSE min/max tree and BEA additions / subtractions. | Sec. IV-B, Eq. 6–9 |
 | `energy.py` | Prices the events. Components follow Table VII (PE array, LGU, BQU, FIFOs) plus accumulator, SRAM, DRAM and leakage. | Table VII, Fig. 11 |
 | `fp_array.py` | The 64×64 FP16 systolic array (FPE, and FIGLUT's FP backend for attention) and FIGLUT's LUT path. | Sec. V-D, Table I |

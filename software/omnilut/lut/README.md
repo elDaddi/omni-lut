@@ -56,6 +56,20 @@ correctly rounded IEEE result, the same as a standard FP16 adder, so RTL that
 performs the same operations in the same order produces the same bits. The
 reduction order (groups in order, planes in order within a group) matches the RTL.
 
+## Extension E3: integer LUT entries (this branch, off by default)
+
+`fixed.py` is the golden model of the integer datapath (code name E4). The scaled activations become
+integers on one grid per activation row, 2^lsb. The table, the zero-point fold and the accumulation are
+then integer additions, and the final sum is rounded to FP32 once. `choose_lsb` picks the grid so that
+nothing overflows. With 24-bit entries the error on OPT-1.3B tensors is 0.56–1.17× that of the FP16
+entries. The RTL (`INT_LUT = 1`) must match this model bit for bit
+([hardware/rtl/README.md](../../../hardware/rtl/README.md#e3-integer-lut-entries-int_lut--1)).
+
+`lut_formats.py` models other formats for the entries, for accuracy only; none was adopted
+([results](../../../results/extensions/E3_lut_formats.md)).
+
+Tests: `software/tests/test_e4_fixed.py`, `software/tests/test_lut_formats.py`.
+
 ## Tests (`software/tests/test_golden_model.py`, `software/tests/test_bqu.py`)
 
 1. In float64 the LUT path equals dequantize-then-matmul to about 1e-12, for every

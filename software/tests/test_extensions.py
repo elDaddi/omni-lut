@@ -281,3 +281,112 @@ def test_e3_drop_emulation(tiny):
     with KVHook(sharp, both, k1) as h:
         assert math.isfinite(perplexity(sharp, ids, seqlen=128)[0])
     assert h.e3["e3_v_rows_skipped"] > 0
+
+
+# ------------------------------------------------------------------ E1 / E3 on Llama (post-RoPE keys)
+
+def _tiny_llama(kv_heads=4):
+    from transformers import LlamaConfig, LlamaForCausalLM
+    torch.manual_seed(0)
+    return LlamaForCausalLM(LlamaConfig(
+        vocab_size=512, hidden_size=64, intermediate_size=128, num_hidden_layers=2,
+        num_attention_heads=4, num_key_value_heads=kv_heads, max_position_embeddings=256)).eval()
+
+
+@pytest.fixture(scope="module")
+def tiny_llama():
+    from omnilut.calib.collect import CalibConfig, collect_calibration
+    model = _tiny_llama()
+    for m in model.modules():                       # peaked attention, so E3 can drop tokens
+        if hasattr(m, "q_proj"):
+            m.q_proj.weight.data *= 40
+    torch.manual_seed(1)
+    ids = torch.randint(0, 512, (1, 4 * 128))
+    torch.manual_seed(2)
+    cal = torch.randint(0, 512, (1, 2000))
+    stats = collect_calibration(model, None, CalibConfig(nsamples=4, seqlen=128,
+                                tokens_per_sample=64, key_rope="post"), ids=cal)
+    return model, ids, stats
+
+
+def test_llama_no_tiers_matches_post_rope_hook(tiny_llama):
+    model, ids, stats = tiny_llama
+    for kq in ("bcq", "bcuq"):
+        kw = dict(k_quant=kq, v_group_size=16, as_bit_frac=0.25, key_rope="post")
+        base = KVQuantConfig("omni", 3, 3, v_quant="bcuq", **kw)
+        ref = _ppl(model, ids, base, _kqs(stats, base))
+        for cfg in (_e1(**kw), KVQuantConfig("omni", 3, 3, v_quant="bcuq", e3_tau=1e9, **kw)):
+            got = _ppl(model, ids, cfg, _kqs(stats, cfg))
+            assert abs(got - ref) / ref < 1e-4, (cfg.label(), got, ref)
+
+
+@torch.no_grad()
+def test_llama_tiers_match_a_per_query_loop(tiny_llama):
+    """First block's output against a loop over queries, each reading a cache
+    of rotated keys at the plane count its tiers prescribe."""
+    from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
+    model, ids, stats = tiny_llama
+    T, H, D, L = 40, 4, 16, 24
+    cfg = _e1(k_quant="bcq", v_group_size=16, as_bit_frac=0.25, key_rope="post",
+              e1_sink_tokens=1, e1_recent=[[4, 5], [L, 4]], e1_old_planes=2)
+    kqs = _kqs(stats, cfg, 5)
+    name = next(iter(kqs))
+    attn = dict(model.named_modules())[name]
+    seen = {}
+    h1 = attn.register_forward_hook(
+        lambda m, a, kw, o: seen.update(h=kw["hidden_states"], rope=kw["position_embeddings"]),
+        with_kwargs=True)
+    with KVHook(model, cfg, kqs):
+        h2 = attn.register_forward_hook(lambda m, a, o: seen.update(out=o[0]))
+        model(ids[:, :T], use_cache=False)
+        h2.remove()
+    h1.remove()
+    h = seen["h"]
+    hd = lambda x: x.view(1, T, H, D).transpose(1, 2)                      # noqa: E731
+    q, k = apply_rotary_pos_emb(hd(attn.q_proj(h)), hd(attn.k_proj(h)), *seen["rope"])
+    k = k.transpose(1, 2).reshape(1, T, H * D)
+    offs = [-1, 1, 2, 5]
+    kh = decode_keys(k, kqs[name], kqs[name].ext, offs)
+    vh = decode_values(attn.v_proj(h), 3, 16, 5, offs)
+    out = torch.zeros(T, H, D)
+    for t in range(T):
+        d = [5 if s == 0 else 2 if t - s < 4 else 1 if t - s < L else -1 for s in range(t + 1)]
+        ks = torch.stack([kh[d[s]][0, s] for s in range(t + 1)]).view(t + 1, H, D)
+        vs = torch.stack([vh[d[s]][0, s] for s in range(t + 1)]).view(t + 1, H, D)
+        p = torch.softmax(torch.einsum("hd,shd->hs", q[0, :, t], ks) * D ** -0.5, -1)
+        out[t] = torch.einsum("hs,shd->hd", p, vs)
+    assert torch.allclose(attn.o_proj(out.reshape(T, H * D)), seen["out"][0], atol=1e-5)
+
+
+def test_llama_e1_with_e3(tiny_llama):
+    model, ids, stats = tiny_llama
+    from omnilut.eval.perplexity import perplexity
+    kw = dict(v_group_size=16, as_bit_frac=0.25, key_rope="post", e1_sink_tokens=1,
+              e1_recent=[[16, 4]])
+    e1 = _e1(**kw)
+    ref = _ppl(model, ids, e1, _kqs(stats, e1, 5))
+    skipped = {}
+    for tau in (1e9, 1.0):
+        cfg = _e1(e3_tau=tau, **kw)
+        with KVHook(model, cfg, _kqs(stats, cfg, 5)) as h:
+            got = perplexity(model, ids, seqlen=128)[0]
+        skipped[tau] = h.e3["e3_v_rows_skipped"]
+        assert math.isfinite(got)
+        if tau == 1e9:
+            assert abs(got - ref) / ref < 1e-4
+    assert skipped[1e9] == 0 and skipped[1.0] > 0
+
+
+def test_e1_key_rope_must_fit_the_model(tiny, tiny_llama):
+    model, _ids, stats = tiny_llama
+    with pytest.raises(ValueError, match="needs key_rope 'post'"):
+        with KVHook(model, _e1(), _kqs(stats, _e1())):
+            pass
+    opt, _ids, ostats = tiny
+    post = _e1(key_rope="post")
+    with pytest.raises(ValueError, match="needs a RoPE model"):
+        with KVHook(opt, post, _kqs(ostats, post)):
+            pass
+    with pytest.raises(ValueError, match="grouped"):
+        with KVHook(_tiny_llama(kv_heads=2), post, _kqs(stats, post)):
+            pass

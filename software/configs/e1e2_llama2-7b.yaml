@@ -1,0 +1,15 @@
+# E2 (value-row skipping, e3_* options) on LLaMA2-7B, alone and on top of E1.
+# Settings as e1_llama2-7b.yaml. tau 8. Rows print e3_v_rows_skipped and e3_avg_k_planes.
+# OPT-6.7B with E1 r64 / r256 / r512-o3: 33.3 / 33.7 / 34.7% of value rows skipped.
+models:
+  - meta-llama/Llama-2-7b-hf
+seqlen: 2048
+out: results/extensions/e1e2_llama2-7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post, e3_tau: 8}
+kv_configs:
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[256, 4]]}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[512, 4]], e1_old_planes: 3}

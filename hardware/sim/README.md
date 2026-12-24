@@ -86,12 +86,11 @@ high-bit channels are assumed to be permuted next to each other offline;
 * **OS**: conventional output-stationary, for the Fig. 10 comparison. Rows hold tokens,
   so in decode (M = 1) only 1 of 32 rows is active.
 * **OS-V (decode)**: each row reads its own weights from its FIFO, and the whole array forms
-  one 1×4096 output tile. For Q·Kᵀ and P·V one LGU sends its LUT to all rows. For the W4
-  weight layers every row uses its own LGU, because each block of 128 outputs has its own scale
-  set (`w_scale_group: 128`). `w_scale_group: 0` gives one scale set for all outputs and one LGU,
-  as the paper describes OS-V.
+  one 1×4096 output tile. One LGU sends its LUT to all rows, for the weight layers, Q·Kᵀ and
+  P·V alike. Option `w_scale_group: 128` gives every block of 128 outputs its own scale set;
+  each row then uses its own LGU in the weight layers.
 
-The weight scales (one set of α and zp per input channel per 128 outputs) are counted in the DRAM
+The weight scales (one set of α and zp per input channel, shared by all outputs) are counted in the DRAM
 and SRAM traffic. In WS, the partial sums of a fold are written to the SRAM and read back for the next fold;
 that traffic is counted too.
 
@@ -106,8 +105,7 @@ the Fig. 10 ratios, so they are options in `HardwareConfig`:
 | `fold_pipelining` | `false` | `true` | Consecutive folds overlap: WS loads the next fold's weights while the current one streams; OS / OS-V drain one fold's partial sums while the next computes. Fill and drain are paid once per op. |
 | `psum_drain_per_cycle` | 128 | 4 | Outputs read out of OS / OS-V PEs per cycle at the end of a fold; 4 = one value per column per cycle. WS has no drain. |
 
-Fig. 10 check (`python hardware/scripts/sim_fig10.py`, OPT-6.7B, 4096 in / 512 out, roofline).
-It uses the paper's definition of OS-V, one LUT for the whole array (`--w-scale-group 0`):
+Fig. 10 check (`python hardware/scripts/sim_fig10.py`, OPT-6.7B, 4096 in / 512 out, roofline):
 
 | Ratio | Code defaults | Calibrated | Paper |
 |---|---|---|---|
@@ -156,7 +154,7 @@ FIGLUT follows its paper (Park et al., HPCA 2025, arXiv 2503.06862): weight-stat
 after the lookup. Unspecified details are options: `baseline_decode_dataflow` (default
 `ws`; no OS-V for the baselines) and leakage scaled by Table I area (`area_mm2_*`: FPE
 0.64, FIGLUT 1.03, Omni 0.53 mm²). The baselines apply the weight scales after the lookup or the
-multiplication and are charged one set per weight matrix; Omni-LUT is charged one set per 128 outputs.
+multiplication. All designs are charged one scale set per weight matrix.
 Not modelled: FIGLUT's FP32 accumulation, Tender.
 
 ## Energy tables
@@ -188,18 +186,18 @@ clock, no gate sizing); real activity differs per block.
 
 | | Paper | Assumed energies | Synthesis energies |
 |---|---:|---:|---:|
-| Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.8 / 5.6 | 33.8 / 25.0 / 25.6 / 24.7 |
-| Compute ratio FPE / Omni-KV4 | 2.55 | 2.41 | 1.32 |
-| Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.18 | 0.98 |
+| Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.8 / 5.6 | 33.8 / 25.0 / 25.5 / 24.5 |
+| Compute ratio FPE / Omni-KV4 | 2.55 | 2.43 | 1.32 |
+| Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.19 | 0.98 |
 | Compute ratio Omni-KV3 / Omni-KV4 | 0.94 | 0.96 | 0.96 |
-| Total energy Omni-KV4 vs FPE | −50 % | −39 % | −32 % |
-| Total energy Omni-KV4 vs FIGLUT | −38 % | −39 % | −30 % |
-| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 0.98–1.95× | 0.88–1.74× |
-| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25–1.91× | 0.98–1.30× | 0.86–1.00× |
+| Total energy Omni-KV4 vs FPE | −50 % | −45 % | −37 % |
+| Total energy Omni-KV4 vs FIGLUT | −38 % | −44 % | −35 % |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 1.12–2.09× | 1.01–1.85× |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25–1.91× | 1.05–1.31× | 0.92–1.00× |
 
-Latency and throughput do not depend on the energy table: Omni-KV4 takes 83.0 s
-(prefill 30.9 s, decode 52.1 s) at 1.60 TOPS. The paper's Table VI implies about 84 s
-(64 J at 0.76 W). Every decode op except `av` is DRAM-bound; decode moves 2.51 TB
+Latency and throughput do not depend on the energy table: Omni-KV4 takes 78.1 s
+(prefill 30.9 s, decode 47.2 s) at 1.70 TOPS. The paper's Table VI implies about 84 s
+(64 J at 0.76 W). Every decode op except `av` is DRAM-bound; decode moves 2.26 TB
 (all weights and their scales every step plus the growing KV cache).
 
 The paper does not state whether Fig. 12 includes DRAM energy, so both are shown. The
@@ -233,7 +231,7 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
 1. **P·V in decode with OS-V.** With one broadcast LUT, P·V of one head has only 128
    outputs (head_dim) for a 4096-wide output tile, so the array runs at about 3 % and
    `av` becomes the only compute-bound decode op. The paper says the other LGUs are gated
-   in OS-V; we follow it for attention, and use all LGUs only for the weight layers. An alternative mapping where each row runs a different head with its own LGU
+   in OS-V. An alternative mapping where each row runs a different head with its own LGU
    and FIFO is available as `osv_attention_mapping: per_row_heads` (not in the paper).
    **Batch > 1 (M5, extension).** `workload.batch` runs B identical requests together:
    linear layers see M = B tokens (prefill B×T) and read their weights once; attention is

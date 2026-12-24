@@ -1,17 +1,17 @@
 # Latency validation: simulator against RTL
 
 This report shows how the reported latency of the reproduction was validated: OPT-6.7B with 8192
-input and 512 output tokens takes **83.0 s**, and decodes at **9.8 tokens/s**.
+input and 512 output tokens takes **78.1 s**, and decodes at **10.9 tokens/s**.
 
 **Result.** The array cycle counts in the simulator were replaced by those of the Verilog design.
-The total is still **83.0 s**. This uses overlapped folds (explained in section 3), an option of the
-Verilog design. With the option off, which is its default, the total is 84.6 s.
+The total is still **78.1 s**. This uses overlapped folds (explained in section 3), an option of the
+Verilog design. With the option off, which is its default, the total is 79.7 s.
 
 Two separate questions are answered in this report:
 
 * **Do the simulator's cycles match our hardware design?** Yes, sections 2 to 5.
 * **Do the results match the paper?** Section 6 puts them side by side, with the place of each value in the
-  paper. At 8192 tokens the total is 1 % below the paper's and the effective throughput 10 % below.
+  paper. At 8192 tokens the total is 7 % below the paper's and the effective throughput 5 % below.
 
 The argument for the first question has three steps:
 
@@ -51,7 +51,7 @@ The input values are random. The cycle count depends only on the sizes, not on t
 
 ## 3. The formulas
 
-A complete OPT-6.7B run takes 41 billion cycles, too many to run in Verilog. Formulas predict the
+A complete OPT-6.7B run takes 39 billion cycles, too many to run in Verilog. Formulas predict the
 cycles of each operation from its size. There are **two sets**.
 
 ### Set A: RTL formulas
@@ -65,8 +65,7 @@ passes = outputs / 4096, rounded up.
 
 The 41 cycles per pass are 5 for the pipeline, 4 for the table to travel through the 4 PEs of a row, and
 32 to read out the 32 outputs of every PE (each row has its own output line and all rows are read at the
-same time). The final 3 are start and finish. The formula is the same whether all rows share one table
-(Q·Kᵀ, P·V) or every row has its own (weight layers).
+same time). The final 3 are start and finish.
 
 **Prefill (WS).** The array holds the weights of 32 steps and 128 outputs at a time. One such block is a
 *fold*, so folds = (steps / 32, rounded up) × (outputs / 128, rounded up).
@@ -80,7 +79,7 @@ so the 76 cycles are not paid on every fold. This is the RTL option `WS_OVERLAP`
 
 ### Set B: the simulator's original formulas
 
-These gave the reported 83.0 s (`hardware/sim/array.py`). They were written from the paper's description,
+These gave the reported 78.1 s (`hardware/sim/array.py`). They were written from the paper's description,
 with two settings calibrated to its Fig. 10: overlapped folds, and a read-out of 4 outputs per cycle.
 
     decode (OS-V):   cycles = tokens × passes × max(steps, r) + r + 7,   r = outputs per pass / 4
@@ -103,8 +102,7 @@ formulas. That gives 6 × 2 + 6 = **18 runs**.
   layers are cut in size to keep the run short.
 * **5 jobs are small tests** of cases such as a partly full array or a single token.
 
-The linear layers have one set of weight scales per 128 outputs, as in the accuracy runs, so in decode every
-PE row uses its own LGU.
+Every operation has one set of scales for all its outputs, so in decode one LGU serves the whole array.
 
 Together they cover both modes, both fold options and every type of matrix operation in the model.
 
@@ -143,7 +141,7 @@ Decode mode (OS-V), 6 jobs = 6 runs:
 * **Jobs 7 and 8:** the simulator counts fewer cycles, because it overlaps consecutive tokens and the
   Verilog design does not. Decode handles one token per step, so this case is not in the reported figures.
 
-## 5. From single operations to 83.0 s
+## 5. From single operations to 78.1 s
 
 For every operation the simulator takes the longer of two times: the array cycles, and the time to move
 the data to and from DRAM at 51.2 GB/s (102.4 bytes per cycle). It then adds up all operations, layers and
@@ -153,21 +151,21 @@ Example, first decode step, one layer:
 
 | Operation | Array cycles, set A | Array cycles, set B | DRAM cycles | Time used, set A | Limited by |
 |---|---:|---:|---:|---:|---|
-| q_proj | 4,140 | 5,127 | 94,880 | 94,880 | DRAM |
-| k_proj | 4,140 | 5,127 | 94,821 | 94,821 | DRAM |
-| v_proj | 4,140 | 5,127 | 94,821 | 94,821 | DRAM |
-| o_proj | 4,140 | 5,127 | 94,880 | 94,880 | DRAM |
-| fc1 | 16,551 | 17,415 | 379,280 | 379,280 | DRAM |
-| fc2 | 16,428 | 17,415 | 379,280 | 379,280 | DRAM |
+| q_proj | 4,140 | 5,127 | 82,480 | 82,480 | DRAM |
+| k_proj | 4,140 | 5,127 | 82,421 | 82,421 | DRAM |
+| v_proj | 4,140 | 5,127 | 82,421 | 82,421 | DRAM |
+| o_proj | 4,140 | 5,127 | 82,480 | 82,480 | DRAM |
+| fc1 | 16,551 | 17,415 | 328,480 | 328,480 | DRAM |
+| fc2 | 16,428 | 17,415 | 329,680 | 329,680 | DRAM |
 | Q·Kᵀ, 32 heads | 17,088 | 131,296 | 174,661 | 174,661 | DRAM |
 | P·V, 32 heads | 263,680 | 263,520 | 174,181 | 263,680 | array |
-| **One layer** | | | | **1,576,303** | |
+| **One layer** | | | | **1,426,303** | |
 
 The DRAM cycles of the weight layers include the weight scales. There is one set (four α and one zp, 10
-bytes) per input for every 128 outputs, which is 0.49 GB of the 3.72 GB of weights read per token.
+bytes) per input channel, shared by all outputs: 0.5 % or less of the weight data.
 
-The 32 layers take 32 × 1,576,303 = 50,441,696 cycles, or 100.9 ms. The step time grows slowly with
-the number of cached tokens; the 512 steps add up to 52.1 s.
+The 32 layers take 32 × 1,426,303 = 45,641,696 cycles, or 91.3 ms. The step time grows slowly with
+the number of cached tokens; the 512 steps add up to 47.2 s.
 
 With both sets, every operation except P·V waits for DRAM, so only P·V can change the decode time.
 Its two formulas differ by 0.06 %. In prefill it is the reverse: the array limits every operation, and the
@@ -178,16 +176,13 @@ The whole model, OPT-6.7B, W4 KV4, 512 output tokens, 500 MHz:
 | Figure | Reported (set B) | RTL formulas (set A), overlapped folds | RTL formulas (set A), folds one by one |
 |---|---:|---:|---:|
 | Prefill, 8192 tokens | 30.9 s | 30.9 s | 32.5 s |
-| Decode, 512 tokens | 52.1 s | 52.1 s | 52.1 s |
-| **Total** | **83.0 s** | **83.0 s** | **84.6 s** |
-| Decode speed, 8192-token input | 9.8 tok/s | 9.8 tok/s | 9.8 tok/s |
-| Decode speed, 1024-token input | 12.9 tok/s | 12.9 tok/s | 12.9 tok/s |
+| Decode, 512 tokens | 47.2 s | 47.2 s | 47.2 s |
+| **Total** | **78.1 s** | **78.1 s** | **79.7 s** |
+| Decode speed, 8192-token input | 10.9 tok/s | 10.9 tok/s | 10.9 tok/s |
+| Decode speed, 1024-token input | 14.8 tok/s | 14.8 tok/s | 14.8 tok/s |
 | Fig. 10 prefill, WS / OS (paper: 1.30) | 1.43 | 1.43 | 1.37 |
 | Fig. 10 decode, OS-V / OS (paper: 1.49) | 1.52 | 1.53 | 1.53 |
 | Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.54 | 1.55 | 3.72 |
-
-The three Fig. 10 rows compare the dataflows as the paper defines them, so there the weights have one set of
-scales for all outputs and OS-V sends one table to the whole array.
 
 OS is a comparison mode of the paper and is not in our RTL, so its cycles come from the simulator in every
 column.
@@ -205,8 +200,8 @@ the simulator (set B). The RTL formulas (set A) with overlapped folds change the
 |---|---:|---:|---:|---|
 | Peak throughput, KV4 | 4.1 TOPS | 4.1 TOPS | 0 % | Table I (p. 329), Table VI (p. 332) |
 | Peak throughput in attention, KV3 | 5.46 TOPS | 5.46 TOPS | 0 % | Table I (p. 329), Table VI (p. 332) |
-| Effective throughput, 8192 tokens: Omni-LUT KV4 | 1.78 TOPS | 1.60 TOPS | −10 % | Table VI (p. 332) |
-| Effective throughput, 8192 tokens: Omni-LUT KV3 | 1.93 TOPS | 1.69 TOPS | −12 % | Table VI (p. 332) |
+| Effective throughput, 8192 tokens: Omni-LUT KV4 | 1.78 TOPS | 1.70 TOPS | −5 % | Table VI (p. 332) |
+| Effective throughput, 8192 tokens: Omni-LUT KV3 | 1.93 TOPS | 1.81 TOPS | −6 % | Table VI (p. 332) |
 | Effective throughput, 8192 tokens: FPE | 0.76 TOPS | 0.74 TOPS | −2 % | Table VI (p. 332) |
 | Effective throughput, 8192 tokens: FIGLUT | 0.96 TOPS | 1.05 TOPS | +9 % | Table VI (p. 332) |
 | Prefill throughput, WS / OS, 4096 tokens | 1.30× | 1.43× | +10 % | Sec. IV-D and Fig. 10 (p. 328) |
@@ -223,10 +218,10 @@ prints no latency; it follows from Table VI as energy / average power, for Omni-
 
 | Input tokens | Design | Paper, relative to FPE | Ours, relative to FPE | Paper, seconds | Ours, seconds | Difference | Where in the paper |
 |---:|---|---:|---:|---:|---:|---:|---|
-| 1024 | Omni-LUT KV4 | 0.33 | 0.38 | 38.3 | 43.2 | +13 % | Fig. 14(a), Sec. VI-C (p. 333) |
-| 4096 | Omni-LUT KV4 | 0.39 | 0.43 | 58.1 | 61.3 | +6 % | Fig. 14(a) |
-| **8192** | **Omni-LUT KV4** | – | – | **84.2** | **83.0** | **−1 %** | from Table VI, Sec. VI-B (p. 332) |
-| 16384 | Omni-LUT KV4 | 0.53 | 0.57 | 180.2 | 162.1 | −10 % | Fig. 14(a) |
+| 1024 | Omni-LUT KV4 | 0.33 | 0.34 | 38.3 | 38.3 | 0 % | Fig. 14(a), Sec. VI-C (p. 333) |
+| 4096 | Omni-LUT KV4 | 0.39 | 0.40 | 58.1 | 56.4 | −3 % | Fig. 14(a) |
+| **8192** | **Omni-LUT KV4** | – | – | **84.2** | **78.1** | **−7 %** | from Table VI, Sec. VI-B (p. 332) |
+| 16384 | Omni-LUT KV4 | 0.53 | 0.55 | 180.2 | 157.1 | −13 % | Fig. 14(a) |
 | 1024 | FPE | 1.00 | 1.00 | 116 | 113.4 | −2 % | Fig. 14(a) |
 | 4096 | FPE | 1.00 | 1.00 | 149 | 142.1 | −5 % | Fig. 14(a) |
 | 16384 | FPE | 1.00 | 1.00 | 340 | 284.9 | −16 % | Fig. 14(a) |
@@ -239,21 +234,17 @@ The Fig. 14 rows include softmax and LayerNorm, on a vector unit whose width (64
 
 **What the comparison shows:**
 
-* **Omni-LUT KV4 against FPE:** the relative latency is 0.04 to 0.05 above the paper's at every length.
-* **Weight scales:** we store one set of scales per 128 outputs, because the accuracy needs it (one set for all
-  outputs costs about 1.2 perplexity on OPT-1.3B). These scales are 13 % of the weight data read from DRAM for
-  every output token. The paper does not state its number of sets. The effect is largest for short inputs, where
-  reading the weights is most of the decode time: +13 % at 1024 tokens.
-* **Long inputs:** 10 % faster than the paper at 16384 tokens. FPE shows the same trend (16 %), which points to
-  the common workload rather than the LUT array.
+* **Omni-LUT KV4 against FPE:** the relative latency agrees within 0.02 at every length.
+* **Omni-LUT in seconds:** equal at 1024 tokens, and 13 % faster than the paper at 16384 tokens. FPE shows the
+  same trend (16 %), which points to the common workload rather than the LUT array.
 * **FIGLUT:** our model of this baseline is 17 to 22 % faster than the paper's. The advantage of Omni-LUT over
-  FIGLUT is therefore smaller here: 1.52× effective throughput against 1.85× in the paper (Sec. VI-B, p. 333).
+  FIGLUT is therefore smaller here: 1.62× effective throughput against 1.85× in the paper (Sec. VI-B, p. 333).
 
 **Operation count.** Part of the difference comes from how prefill attention is counted. In Table VI, throughput ×
 energy / power gives 149 to 150 trillion operations for each of the four designs above. Our simulator skips the
 attention tiles above the diagonal, which a decoder-only model does not need, and has 132.6 trillion. With
-those tiles included (`causal: false`) it has 149.6 trillion, and Omni-LUT KV4 takes 87.8 s at 1.70 TOPS,
-within 5 % of Table VI. The same setting gives 203 s at 16384 tokens, 13 % above Fig. 14, so it does not explain
+those tiles included (`causal: false`) it has 149.6 trillion, and Omni-LUT KV4 takes 82.9 s at 1.80 TOPS,
+within 2 % of Table VI. The same setting gives 198 s at 16384 tokens, 10 % above Fig. 14, so it does not explain
 every value. The paper does not state its operation count. The reported figures keep the causal setting.
 
 ## 7. What is verified and what is assumed
@@ -263,7 +254,7 @@ every value. The paper does not state its operation count. The reported figures 
 | Array cycles, WS and OS-V | Verified against the Verilog design |
 | DRAM time | Modelled: 51.2 GB/s peak bandwidth, no refresh |
 | Clock | 500 MHz, the paper's value. Our open-source synthesis flow does not reach it (see `hardware/syn/README.md`) |
-| Softmax and LayerNorm unit | Modelled with 64 lanes; 6.6 s, reported separately and not part of the 83.0 s |
+| Softmax and LayerNorm unit | Modelled with 64 lanes; 6.6 s, reported separately and not part of the 78.1 s |
 | OS mode, FPE and FIGLUT baselines | Simulator |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core from the synthesized FIFO's area per bit |
 
@@ -271,11 +262,11 @@ Effect of the two main assumptions, clock and DRAM bandwidth (set A, overlapped 
 
 | Clock | DRAM bandwidth used | Total latency | Decode speed |
 |---:|---:|---:|---:|
-| **500 MHz** | **100 % (reported)** | **83.0 s** | **9.8 tok/s** |
-| 500 MHz | 90 % | 87.8 s | 9.0 tok/s |
-| 400 MHz | 100 % | 93.0 s | 9.4 tok/s |
-| 250 MHz | 100 % | 122.8 s | 8.4 tok/s |
-| 250 MHz | 90 % | 127.6 s | 7.8 tok/s |
+| **500 MHz** | **100 % (reported)** | **78.1 s** | **10.9 tok/s** |
+| 500 MHz | 90 % | 82.3 s | 10.0 tok/s |
+| 400 MHz | 100 % | 88.0 s | 10.4 tok/s |
+| 250 MHz | 100 % | 117.9 s | 9.1 tok/s |
+| 250 MHz | 90 % | 122.2 s | 8.5 tok/s |
 
 The 90 % case represents refresh and row activation: all-bank refresh alone blocks a 16 Gb LPDDR5
 die for 280 ns every 3.9 µs, which is 7 % (JESD209-5C Table 240, as transcribed in Ramulator 2.1).

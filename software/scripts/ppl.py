@@ -44,7 +44,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
     rows = []
     ids = None
     for wcfg, kv_cfgs in group_by_weights(pairs):
-        model, tok, wsum = prepare_model(model_name, wcfg, dtype, device)
+        model, tok, wsum = prepare_model(model_name, wcfg, dtype, device,
+                                         calib_cfg.data_file if calib_cfg else None)
         if ids is None and eval_data == "c4":
             # E6: off the calibration domain; 256 chunks of seqlen at most
             ids = load_c4_validation_ids(tok, (max_chunks or 256) * seqlen)
@@ -74,7 +75,7 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                        seconds=round(time.time() - t0, 1))
             if wcfg.enabled:
                 row.update(w_bits=wcfg.w_bits, w_quant=wcfg.w_quant,
-                           w_group_size=wcfg.w_group_size, w_scale_dir=wcfg.w_scale_dir,
+                           w_group_size=wcfg.w_group_size, w_scale_dir=wcfg.w_scale_dir, w_fit=wcfg.w_fit,
                            w_rel_mse=wsum["rel_mse"])
             if cfg.mode == "omni":
                 row.update(k_quant=cfg.k_quant, v_quant=cfg.v_quant, bcq_init=cfg.bcq_init,

@@ -72,7 +72,8 @@ def run(model_name, pairs, tasks, batch_size=16, limit=None, dtype=None, device=
     print(f"model={model_name} device={device} dtype={dtype} tasks={tasks}", flush=True)
     rows = []
     for wcfg, kv_cfgs in group_by_weights(pairs):
-        model, tok, wsum = prepare_model(model_name, wcfg, dtype, device)
+        model, tok, wsum = prepare_model(model_name, wcfg, dtype, device,
+                                         calib_cfg.data_file if calib_cfg else None)
         calib = {}
         lm = make_lm(model, tok, batch_size)
         for cfg in kv_cfgs:

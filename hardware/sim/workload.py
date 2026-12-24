@@ -38,7 +38,7 @@ class GemmOp:
     count: int = 1     # identical instances (heads x tile pairs)
     dram_read: float = 0.0   # bytes, all instances together
     dram_write: float = 0.0  # bytes, all instances together
-    scale_sets: int = 1        # sets of scales over the N outputs (4-bit weights: one per 128 outputs)
+    scale_sets: int = 1        # sets of scales over the N outputs (1 unless quant.w_scale_group is set)
     bqu_key_vectors: int = 0   # head vectors the BQU quantizes on the key path
     bqu_value_vectors: int = 0  # ... and on the value path
     w_bytes: float = 0.0       # AW: DRAM bytes of the binary-coded weights of ONE instance (M5 re-fetch model)

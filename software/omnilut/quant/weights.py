@@ -62,6 +62,10 @@ class WeightQuantConfig:
     w_bcq_init: str = "greedy"        # "greedy" (Algorithm 1) | "uniform" (start from BC-UQ) | "best"
     w_scale_dir: str = "out"          # "out" (per output row, groups of inputs) | "in" (per input row, LGU-compatible)
     w_scale_mant: int | None = None   # E10 (extension): BCQ alphas on an n-bit mantissa grid (None = off)
+    w_fit: str = "plain"              # "plain" (weight error) | "comp" (output error, compensated)
+    w_nsamples: int = 128             # comp: calibration windows
+    w_seqlen: int = 2048              # comp: tokens per window
+    w_damp: float = 0.01              # comp: Hessian damping, fraction of the mean diagonal
 
     @property
     def enabled(self) -> bool:
@@ -80,6 +84,10 @@ class WeightQuantConfig:
             s += f"-r{self.w_bcq_rounds}"
         if self.w_scale_mant is not None:
             s += f"-wm{self.w_scale_mant}"
+        if self.w_fit != "plain":
+            s += f"-{self.w_fit}{self.w_nsamples}"
+            if self.w_damp != 0.01:
+                s += f"-d{self.w_damp:g}"
         return s
 
 
@@ -162,10 +170,21 @@ def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
 
 @torch.no_grad()
 def quantize_model_weights(model: nn.Module, cfg: WeightQuantConfig,
-                           verbose: bool = True) -> dict:
-    """Quantize all target linears in place. Returns a small summary."""
+                           verbose: bool = True, windows=None) -> dict:
+    """Quantize all target linears in place. Returns a small summary.
+
+    windows: calibration token windows, needed for w_fit "comp" only."""
     if not cfg.enabled:
         return dict(n_layers=0)
+    if cfg.w_fit == "comp":
+        if cfg.w_scale_mant is not None:
+            raise ValueError("w_scale_mant (E10) works with w_fit 'plain' only")
+        from .compensate import compensate_model
+        if windows is None:
+            raise ValueError("w_fit 'comp' needs calibration windows")
+        return compensate_model(model, cfg, windows, verbose)
+    if cfg.w_fit != "plain":
+        raise ValueError(f"unknown w_fit {cfg.w_fit!r}")
     t0 = time.time()
     n, err, tot = 0, 0.0, 0.0
     for name, lin in target_linears(model):

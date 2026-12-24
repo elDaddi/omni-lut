@@ -29,7 +29,7 @@ Each case gets a folder results/test_vectors/<case>/ with:
     steps.txt     one step per line: "group plane", in execution order
     dims.txt      "M K_padded N b_max n_steps n_groups" (for the Verilog testbenches)
     case.pt       the same tensors for Python
-Weights with one scale set per block of outputs (4-bit OPT weights: 128 outputs)
+Weights with one scale set per block of outputs (option, 128 outputs in the full array)
 go to results/test_vectors/sets/<case>/, see export_sets_case.
 Steps are listed in meta.json["steps"] as [group, plane] in execution order.
 

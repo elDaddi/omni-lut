@@ -1,12 +1,12 @@
 # Latency validation of the extensions: simulator against RTL
 
 This report shows how the latency and speedup figures of the extensions were validated. The base
-design (83.0 s, 9.8 tokens/s) is covered by [results/latency/latency_check.md](../../latency/latency_check.md).
+design (78.1 s, 10.9 tokens/s) is covered by [results/latency/latency_check.md](../../latency/latency_check.md).
 That report also defines the terms used here (RTL, step, fold, WS, OS-V) and explains the cycle formulas.
 
 **Result.** The batched-decode speedups (E4) stay the same when the simulator uses the cycle counts of the
 Verilog design, with overlapped folds (RTL option `WS_OVERLAP`). E4 requires this option: with folds one
-by one, the speedup at batch 16 and 1K context is 3.4× instead of 7.2×.
+by one, the speedup at batch 16 and 1K context is 3.0× instead of 6.3×.
 
 The method is the same as for the base design: run single operations on the Verilog array and count the
 clock cycles, confirm that the count equals the RTL formula, then use the formula for the whole model.
@@ -41,12 +41,12 @@ Decode tokens/s relative to the paper's dataflow at batch 1. OPT-6.7B, W4 KV4, 5
 
 | Batch and context | Reported (simulator formulas) | RTL formulas, overlapped folds | RTL formulas, folds one by one |
 |---|---:|---:|---:|
-| Batch 4, 1K | 2.6× | 2.6× | 1.1× |
-| **Batch 16, 1K** | **7.2×** | **7.2×** | **3.4×** |
-| Batch 64, 1K | 10.1× | 10.1× | 6.8× |
-| Batch 16, 8K | 2.9× | 2.9× | 2.2× |
-| Batch 16, 1K, with head-parallel P·V | 7.9× | 7.9× | 3.6× |
-| Batch 16, 8K, with head-parallel P·V | 3.5× | 3.5× | 2.5× |
+| Batch 4, 1K | 2.3× | 2.3× | 1.0× |
+| **Batch 16, 1K** | **6.3×** | **6.3×** | **3.0×** |
+| Batch 64, 1K | 8.9× | 8.9× | 6.0× |
+| Batch 16, 8K | 2.6× | 2.6× | 2.0× |
+| Batch 16, 1K, with head-parallel P·V | 6.9× | 6.9× | 3.1× |
+| Batch 16, 8K, with head-parallel P·V | 3.1× | 3.1× | 2.2× |
 
 Head-parallel P·V (32 heads side by side, one per array row) is not implemented in the RTL. Its two rows
 apply the verified OS-V formula to the 32 heads.
@@ -60,7 +60,7 @@ apply the verified OS-V formula to the 32 heads.
 | E3 integer LUT, latency unchanged | Verified: same controller and same cycle counts, on the small RTL array |
 | Head-parallel P·V | Simulator |
 | E1 and E2 | Simulator. No speedup is claimed at batch 1 |
-| PIM study, 1.06–3.86× | Simulator, with internal bandwidth from published designs. Unchanged when the RTL formulas are used |
+| PIM study, 1.07–3.86× | Simulator, with internal bandwidth from published designs. Unchanged when the RTL formulas are used |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core |
 
 **E1 and E2 control overhead (estimate).** Their control logic is not included in the reported
@@ -74,11 +74,11 @@ decode step.
 
 | Clock | DRAM bandwidth used | 1K context | 8K context |
 |---:|---:|---:|---:|
-| **500 MHz** | **100 % (reported)** | **7.2×** | **2.9×** |
-| 500 MHz | 90 % | 7.8× | 3.0× |
-| 400 MHz | 100 % | 6.0× | 2.6× |
-| 250 MHz | 100 % | 4.0× | 2.0× |
-| 250 MHz | 90 % | 4.4× | 2.1× |
+| **500 MHz** | **100 % (reported)** | **6.3×** | **2.6×** |
+| 500 MHz | 90 % | 6.8× | 2.8× |
+| 400 MHz | 100 % | 5.3× | 2.4× |
+| 250 MHz | 100 % | 3.6× | 1.9× |
+| 250 MHz | 90 % | 3.9× | 2.0× |
 
 Batching saves DRAM reads, so its gain grows when DRAM is slower; its speed is limited by the
 array, so the gain shrinks when the clock is slower.

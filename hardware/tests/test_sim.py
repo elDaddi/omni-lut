@@ -182,8 +182,7 @@ def test_slower_psum_drain_only_hurts_output_stationary():
 
 
 def test_calibrated_config_is_close_to_fig10():
-    """hardware/configs/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%).
-    w_scale_group 0: the paper's OS-V sends one LUT to all rows, also for the weights."""
+    """hardware/configs/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
     from sim.simulate import throughput_tops
     import yaml
     with open(os.path.join(ROOT, "configs", "omni_opt6.7b.yaml")) as f:
@@ -191,7 +190,6 @@ def test_calibrated_config_is_close_to_fig10():
     tput = {}
     for df in ("ws", "os", "osv"):
         c = cfg(workload={"input_tokens": 4096, "output_tokens": 512},
-                quant={"w_scale_group": 0},
                 hardware={**hw_cal, "prefill_dataflow": df, "decode_dataflow": df})
         r = run(c)
         tput[df] = (throughput_tops(r.prefill, c.hardware), throughput_tops(r.decode, c.hardware))
@@ -307,9 +305,10 @@ def test_partial_sums_between_folds_are_read_and_written():
 
 
 def test_weight_scale_sets():
-    """One scale set per 128 outputs: more bytes from DRAM, and in OS-V one LGU per row."""
+    """Default: one scale set for all outputs. With one set per 128 outputs: more
+    bytes from DRAM, and in OS-V one LGU per row."""
     hw = HardwareConfig()
-    q, q1 = QuantConfig(), QuantConfig(w_scale_group=0)
+    q, q1 = QuantConfig(w_scale_group=128), QuantConfig()
     K, N = 4096, 4096
     assert weight_bytes(K, N, q1) == (K * N * 4 + K * 5 * 16) / 8
     assert weight_bytes(K, N, q) == (K * N * 4 + 32 * K * 5 * 16) / 8

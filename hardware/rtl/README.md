@@ -48,9 +48,10 @@ partial sum through. Column tiles of 128 outputs run one after another.
 **OS-V (decode).** Every RAC keeps one output and accumulates in place over the whole step
 list. One pass covers 32 × 4 × 32 = 4096 outputs, 128 per row.
 
-* *Which LUT.* For Q·Kᵀ and P·V only LGU 0 is active and its LUT goes to the first PE of every
-  row. For the W4 weight layers every row uses its own LGU, because each block of 128 outputs has
-  its own scale set (`sets` > 1). The paper describes only the first form.
+* *Which LUT.* Only LGU 0 is active and its LUT goes to the first PE of every row, for the
+  weight layers, Q·Kᵀ and P·V alike, as in the paper. With the option `sets` > 1 every block of
+  128 outputs has its own weight scales and each row uses its own LGU; it is tested but not used
+  by the reported configurations.
 * *How it moves.* From the first PE the LUT moves one PE to the right per cycle, as in the
   paper's Fig. 5 and 9. PE c of a row therefore works c cycles behind PE 0.
 * *Weights.* Row r takes its weights from its own Weight FIFO. The FIFO is split per PE, and each
@@ -130,8 +131,6 @@ Buffers are modelled as banked memories (a whole key column or value row segment
   (group, plane) steps are skipped.
 * No fold overlap in WS by default (the next fold's weights load after the current fold);
   `WS_OVERLAP = 1` overlaps them, as the simulator's `fold_pipelining` does.
-* In decode, the W4 weight layers use one LGU per row, one scale set per 128 outputs. This differs
-  from the paper (Sec. IV-D), where one LGU serves the whole array in decode.
 * The OS-V output line of a row is 4 × FP32 wide, so the array sends 128 outputs per cycle. The paper does
   not give the width (the simulator's calibrated `psum_drain_per_cycle = 4` is slower).
 * PEs that hold no output columns are gated (no LUT load).

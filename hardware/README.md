@@ -103,11 +103,11 @@ Throughput and latency (they do not depend on the energy table):
 | Quantity | Ours | Paper | Where in the paper |
 |---|---:|---:|---|
 | Peak throughput, W4 / KV3 | 4.1 / 5.46 TOPS | 4.1 / 5.46 TOPS | Table I (p. 329) |
-| Effective throughput, KV4 / KV3 | 1.60 / 1.69 TOPS | 1.78 / 1.93 TOPS | Table VI (p. 332) |
+| Effective throughput, KV4 / KV3 | 1.70 / 1.81 TOPS | 1.78 / 1.93 TOPS | Table VI (p. 332) |
 | Effective throughput, FPE / FIGLUT | 0.74 / 1.05 TOPS | 0.76 / 0.96 TOPS | Table VI (p. 332) |
-| Latency, KV4, matrix operations (30.9 s prefill + 52.1 s decode) | 83.0 s | 84 s | Table VI: 64 J / 0.76 W |
-| End-to-end latency, KV4, 1024 / 4096 / 16384 in | 43.2 / 61.3 / 162.1 s | 38.3 / 58.1 / 180.2 s | Fig. 14(a) (p. 333): FPE seconds × bar |
-| End-to-end latency, KV4 / FPE, 1024 / 4096 / 16384 in | 0.38 / 0.43 / 0.57 | 0.33 / 0.39 / 0.53 | Fig. 14(a) (p. 333) |
+| Latency, KV4, matrix operations (30.9 s prefill + 47.2 s decode) | 78.1 s | 84 s | Table VI: 64 J / 0.76 W |
+| End-to-end latency, KV4, 1024 / 4096 / 16384 in | 38.3 / 56.4 / 157.1 s | 38.3 / 58.1 / 180.2 s | Fig. 14(a) (p. 333): FPE seconds × bar |
+| End-to-end latency, KV4 / FPE, 1024 / 4096 / 16384 in | 0.34 / 0.40 / 0.55 | 0.33 / 0.39 / 0.53 | Fig. 14(a) (p. 333) |
 | End-to-end latency, FIGLUT / FPE, 1024 / 4096 / 16384 in | 0.55 / 0.64 / 0.82 | 0.66 / 0.73 / 0.88 | Fig. 14(a) (p. 333) |
 | Prefill WS / OS, 4096 in (calibrated) | 1.43 | 1.30 | Sec. IV-D, Fig. 10 (p. 328) |
 | Decode OS-V / OS, 4096 in (calibrated) | 1.52 | 1.49 | Sec. IV-D, Fig. 10 (p. 328) |
@@ -119,20 +119,20 @@ Energy:
 
 | Quantity | Ours, assumed energies | Ours, synthesis energies | Paper | Where in the paper |
 |---|---:|---:|---:|---|
-| Compute energy FPE / Omni-KV4 | 2.41 | 1.32 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
-| Compute energy FIGLUT / Omni-KV4 | 1.18 | 0.98 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
-| Total energy, Omni-KV4 vs FPE | −39 % | −32 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| Total energy, Omni-KV4 vs FIGLUT | −39 % | −30 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| TOPS/W, Omni-KV4 / FIGLUT | 0.98–1.95× | 0.88–1.74× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
+| Compute energy FPE / Omni-KV4 | 2.43 | 1.32 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
+| Compute energy FIGLUT / Omni-KV4 | 1.19 | 0.98 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
+| Total energy, Omni-KV4 vs FPE | −45 % | −37 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| Total energy, Omni-KV4 vs FIGLUT | −44 % | −35 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.85× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
 The energy includes the SRAM traffic of the partial sums between WS folds and the DRAM traffic of
-the weight scales (one set per 128 outputs, see "Differences from the paper" in the
-[top-level README](../README.md)). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
+the weight scales (one set per input channel for all outputs, in every design one set per weight
+matrix). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).
 
-**Latency validation.** The simulator computes the 83.0 s from cycle formulas, and those cycles are
+**Latency validation.** The simulator computes the 78.1 s from cycle formulas, and those cycles are
 verified against the Verilog design (RTL) in three steps:
 
 1. Single operations run on the full 32×4×32 Verilog array in Verilator, which counts the clock cycles
@@ -140,8 +140,8 @@ verified against the Verilog design (RTL) in three steps:
    6 in decode mode, which makes 18 runs.
 2. In all 18 runs every output bit is correct and the count equals the RTL cycle formula exactly. For
    example, decode Q·Kᵀ with 8192 keys: 2 × (136 + 41) + 3 = 357 cycles, and Verilator counts 357.
-3. With these RTL formulas in place of its own, the simulator gives the same 83.0 s with overlapped WS
-   folds (RTL option `WS_OVERLAP`) and 84.6 s without.
+3. With these RTL formulas in place of its own, the simulator gives the same 78.1 s with overlapped WS
+   folds (RTL option `WS_OVERLAP`) and 79.7 s without.
 
 DRAM time (51.2 GB/s) and the 500 MHz clock are modelling assumptions. Formulas, all runs and results:
 [results/latency/latency_check.md](../results/latency/latency_check.md).

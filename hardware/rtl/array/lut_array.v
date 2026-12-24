@@ -14,10 +14,10 @@
 // sum on (ws_pass). The bottom row's partial sums go to the accumulator,
 // which adds the folds of the reduction.
 //
-// OS-V (mode_ws = 0, decode). Q·Kᵀ and P·V: only LGU 0 works and its LUT goes to
-// the first PE of every row. Weight layers (own_lgu = 1): row r takes the LUT of
-// its own LGU r, because the row's COLS*NRAC outputs have their own scale set.
-// (This differs from the paper, which uses LGU 0 for every decode operation.)
+// OS-V (mode_ws = 0, decode): only LGU 0 works and its LUT goes to the first PE
+// of every row, for the weight layers, Q·Kᵀ and P·V alike (paper Sec. IV-D).
+// Option own_lgu = 1, not used by our configurations: row r takes the LUT of its
+// own LGU r, for weights with one scale set per COLS*NRAC outputs.
 // From the first PE the LUT moves one PE to the right per cycle, as in WS (paper
 // Fig. 5 and 9), so PE (r, c) works on a step c cycles after PE (r, 0). Row r
 // takes its binary weights from its own Weight FIFO (fifo_push / fifo_din, one

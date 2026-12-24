@@ -8,14 +8,14 @@ Results: `pim_baselines{,_pessimistic}.{log,json}` and `fig_pim_baselines{,_pess
 
 ## Verdict: no-go as an Omni-LUT extension
 
-Moving attention into DRAM does pay off: 1.6–4.4× tokens/s over Omni-LUT at batch 16, and up to 1.9× at batch 1 with 32K context. But that gain belongs to PIM itself, which is prior work. An ordinary 4-bit PIM with multipliers (P3-LLM style) gets the same gain or more.
+Moving attention into DRAM does pay off: 1.6–4.4× tokens/s over Omni-LUT at batch 16, and up to 2× at batch 1 with 32K context. But that gain belongs to PIM itself, which is prior work. An ordinary 4-bit PIM with multipliers (P3-LLM style) gets the same gain or more.
 
 Our bit-plane LUT bank unit adds nothing on top of that:
 
-- **Speed and energy:** 0.95–1.00× the speed and 0.97–1.00× the energy efficiency of a 4-bit MAC PIM without E2. Against the same PIM with E2, it is 0.89–1.00× the speed and 0.88–1.00× the energy efficiency.
+- **Speed and energy:** 0.95–1.00× the speed and 0.97–1.00× the energy efficiency of a 4-bit MAC PIM without E2. Against the same PIM with E2, it is 0.89–1.00× the speed and 0.87–1.00× the energy efficiency.
 - **Area:** about 14× more per bank (32,521 vs 2,360 µm² in ASAP7).
 
-The only piece that survives is E2's skip rule applied inside the bank. It works the same in any 4-bit PIM and adds at most 7% speed and 11% energy there (11% and 15% with pessimistic memory). That is too small, and too loosely tied to Omni-LUT, to carry a paper section.
+The only piece that survives is E2's skip rule applied inside the bank. It works the same in any 4-bit PIM and adds at most 7% speed and 11% energy there (11% and 16% with pessimistic memory). That is too small, and too loosely tied to Omni-LUT, to carry a paper section.
 
 ## What was compared
 
@@ -46,9 +46,9 @@ The first table gives speed relative to Omni-LUT. The second gives speed and ene
 
 | Context, batch | FP16 MAC PIM | 4-bit MAC PIM | 4-bit MAC PIM + E2 | Ours, LUT + E2 |
 |---|---|---|---|---|
-| 2K, B1 | 1.04 | 1.06 | 1.07 | 1.06 |
-| 8K, B1 | 1.13 | 1.24 | 1.25 | 1.24 |
-| 32K, B1 | 1.36* | 1.83 | 1.87 | 1.81 |
+| 2K, B1 | 1.04 | 1.07 | 1.07 | 1.07 |
+| 8K, B1 | 1.15 | 1.28 | 1.29 | 1.27 |
+| 32K, B1 | 1.39* | 1.93 | 1.97 | 1.90 |
 | 2K, B16 | 1.29* | 1.63 | 1.65 | 1.59 |
 | 8K, B16* | 1.59 | 2.73 | 2.83 | 2.63 |
 | 32K, B16* | 1.79 | 4.07 | 4.35 | 3.86 |
@@ -59,12 +59,12 @@ The first table gives speed relative to Omni-LUT. The second gives speed and ene
 |---|---|---|
 | 2K, B1 | 1.00 / 1.00 | 1.00 / 1.00 |
 | 8K, B1 | 0.99 / 1.00 | 1.00 / 1.01 |
-| 32K, B1 | 0.99 / 0.99 | 1.01 / 1.04 |
+| 32K, B1 | 0.98 / 0.99 | 1.01 / 1.04 |
 | 2K, B16 | 0.98 / 0.98 | 0.99 / 1.02 |
-| 8K, B16 | 0.96 / 0.98 | 1.01 / 1.06 |
-| 32K, B16 | 0.95 / 0.97 | 1.02 / 1.09 |
+| 8K, B16 | 0.96 / 0.97 | 1.01 / 1.07 |
+| 32K, B16 | 0.95 / 0.97 | 1.02 / 1.10 |
 
-Even here ours carries E2 and the baseline does not. Give the baseline E2 as well and ours drops to 0.89 / 0.88 at 32K, B16 (optimistic) and 0.92 / 0.95 (pessimistic).
+Even here ours carries E2 and the baseline does not. Give the baseline E2 as well and ours drops to 0.89 / 0.87 at 32K, B16 (optimistic) and 0.92 / 0.95 (pessimistic).
 
 ![OPT-6.7B, PIM designs](fig_pim_baselines_opt-6.7b.png)
 
@@ -74,8 +74,8 @@ Even here ours carries E2 and the baseline does not. Give the baseline E2 as wel
 2. **LUTs cost more on the external bus than the query does.**
     - Q·Kᵀ: one head's LUTs are 2.2 KB, sent to the 2 banks that hold that head. The FP8 query is 128 B.
     - P·V: our per-4-token LUTs are 4 B per token, plus 4 B of value scales. FP8 probabilities are 1 B per token.
-    - At 32K, B16, the external traffic per token is 513 MB for ours with E2, against 351 MB for the 4-bit PIM with E2.
-3. **Bank logic is only 2–4% of the energy.** At 32K, B16 the bank logic costs 0.95 mJ per token for ours and 1.29 mJ for 4-bit MACs. Internal DRAM reads cost about 20 mJ and external I/O 13–18 mJ. So our cheaper lookup (0.123 vs 0.18 pJ for the same work) barely shows.
+    - At 32K, B16, the external traffic per token is 483 MB for ours with E2, against 321 MB for the 4-bit PIM with E2.
+3. **Bank logic is only 2–4% of the energy.** At 32K, B16 the bank logic costs 0.95 mJ per token for ours and 1.29 mJ for 4-bit MACs. Internal DRAM reads cost about 20 mJ and external I/O 11–17 mJ. So our cheaper lookup (0.123 vs 0.18 pJ for the same work) barely shows.
 4. **The LUT unit is about 14× larger.** In the accelerator, one LUT feeds 32 RACs, so its storage is shared. In a bank, each table entry is read by only 2 lanes per cycle, and the unit must hold a whole head's LUTs: 32 groups × 5 planes × 8 entries × 24 bit ≈ 31 Kbit, plus 64 wide multiplexers. The MAC unit holds only the 1 Kbit query.
 
 ## What would have to change for a go

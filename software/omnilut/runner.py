@@ -220,8 +220,17 @@ def group_by_weights(pairs):
         yield grp[0][0], [kv for _, kv in grp]
 
 
-def prepare_model(model_name, wcfg: WeightQuantConfig, dtype, device):
+def weight_calib_windows(tok, wcfg: WeightQuantConfig, data_file=None):
+    """Token windows of WikiText-2 train for the compensated weight fit."""
+    from omnilut.calib.collect import load_wikitext2_train, sample_windows
+    ids = tok(load_wikitext2_train(data_file), return_tensors="pt").input_ids
+    return sample_windows(ids, wcfg.w_nsamples, wcfg.w_seqlen, seed=0)
+
+
+def prepare_model(model_name, wcfg: WeightQuantConfig, dtype, device, calib_file=None):
     """Load the model and apply the weight config. Returns (model, tok, wsummary)."""
     model, tok = load_model(model_name, dtype, device)
-    wsum = quantize_model_weights(model, wcfg) if wcfg.enabled else None
+    windows = (weight_calib_windows(tok, wcfg, calib_file)
+               if wcfg.enabled and wcfg.w_fit == "comp" else None)
+    wsum = quantize_model_weights(model, wcfg, windows=windows) if wcfg.enabled else None
     return model, tok, wsum

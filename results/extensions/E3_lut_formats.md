@@ -56,16 +56,16 @@ bits, so it can never beat a row grid of EB + S bits; it only narrows the stored
 
 | Format | RAC µm² | core mm² | vs EB24 | core mW | vs EB24 | energy vs EB24: B=1 8K / B=16 1K / B=16 8K |
 |---|---:|---:|---:|---:|---:|---|
-| paper FP16 + FP32 | 167.9 | 0.963 | +91 % | 957 | +110 % | +15 / +25 / +39 % |
+| paper FP16 + FP32 | 167.9 | 0.963 | +91 % | 957 | +110 % | +17 / +27 / +40 % |
 | **E3 row EB 24** | 66.4 | 0.504 | 0 | 455 | 0 | 0 |
 | row EB 20 + 10 gsum units (removed option, record) | 62.1 | 0.490 | -2.7 % | 452 | -0.7 % | saves less than 0.5 % |
-| row EB 20 (datapath only; oracle / tight / split rules need their own exponent logic) | 62.1 | 0.478 | -5.1 % | 441 | -3.1 % | -0.4 / -0.7 / -1.1 % |
-| row EB 16 | 57.9 | 0.454 | -9.8 % | 432 | -5.0 % | -0.7 / -1.1 / -1.8 % |
-| block FP per table EB 16 S 8 | 71.0 | 0.508 | +0.8 % | 485 | +6.6 % | +0.9 / +1.5 / +2.4 % |
-| block FP per table EB 16 S 4 | 66.8 | 0.492 | -2.3 % | 466 | +2.4 % | +0.3 / +0.6 / +0.9 % |
-| block FP per table EB 12 S 8 | 64.2 | 0.476 | -5.5 % | 460 | +1.0 % | +0.1 / +0.2 / +0.4 % |
-| mini-float e4m3 (LGU estimated) | 55.9 | 0.491 | -2.4 % | 485 | +6.5 % | +0.9 / +1.5 / +2.3 % |
-| mini-float e4m7 (LGU estimated) | 61.8 | 0.520 | +3.2 % | 506 | +11.2 % | +1.5 / +2.5 / +3.9 % |
+| row EB 20 (datapath only; oracle / tight / split rules need their own exponent logic) | 62.1 | 0.478 | -5.1 % | 441 | -3.1 % | -0.5 / -0.8 / -1.1 % |
+| row EB 16 | 57.9 | 0.454 | -9.8 % | 432 | -5.0 % | -0.7 / -1.2 / -1.8 % |
+| block FP per table EB 16 S 8 | 71.0 | 0.508 | +0.8 % | 485 | +6.6 % | +1.0 / +1.6 / +2.4 % |
+| block FP per table EB 16 S 4 | 66.8 | 0.492 | -2.3 % | 466 | +2.4 % | +0.4 / +0.6 / +0.9 % |
+| block FP per table EB 12 S 8 | 64.2 | 0.476 | -5.5 % | 460 | +1.0 % | +0.2 / +0.2 / +0.4 % |
+| mini-float e4m3 (LGU estimated) | 55.9 | 0.491 | -2.4 % | 485 | +6.5 % | +0.9 / +1.6 / +2.3 % |
+| mini-float e4m7 (LGU estimated) | 61.8 | 0.520 | +3.2 % | 506 | +11.2 % | +1.6 / +2.7 / +4.0 % |
 
 With the placeholder (pratyush) table every format is within ±1.1 % of EB 24.
 

@@ -1,6 +1,5 @@
-# ADOPTED (2026-12-13): the in-g128 rows are the reported OPT Table III rows
-# (W4 15.03, W4KV4 BCQ 15.20, BC-UQ 15.21; paper 15.19 / 15.23). Per-channel (gch) is
-# kept as an ablation: it costs ~+1.2 perplexity.
+# SUPERSEDED by software/configs/w4_comp_opt1.3b.yaml (one scale set for all outputs,
+# compensated fit), which gives the reported OPT-1.3B Table III rows.
 # W4 weights with the paper's "row-wise" scale direction (logic check, mismatch 1).
 # The Omni-LUT LGU scales each activation by the alpha of its row of the
 # reduction axis before building the table (Fig. 7(b), Sec. IV-C), and one

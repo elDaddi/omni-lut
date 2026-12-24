@@ -75,10 +75,10 @@ class HardwareConfig:
 class QuantConfig:
     """Same field names as the Track A configs (software/configs/a3_*.yaml)."""
     w_bits: int = 4                 # BCQ weights (W4)
-    w_scale_group: int = 128        # outputs that share one set of weight scales (alpha per bit-plane + zero point,
-                                    # per input row), as in the OPT W4 accuracy runs (w_scale_dir: in, w_group_size:
-                                    # 128). 128 outputs = one PE row, so in decode every row uses its own LGU.
-                                    # 0 = one set for all outputs (LGU 0 alone, as the paper describes OS-V)
+    w_scale_group: int = 0          # outputs that share one set of weight scales (alpha per bit-plane + zero point,
+                                    # per input row). 0 = one set for all outputs, as the paper describes: in decode
+                                    # LGU 0 alone serves the array (accuracy runs: w_scale_dir: in, w_group_size:
+                                    # null, w_fit: comp). 128 = one set per PE row, every row then uses its own LGU.
     k_bits: int = 4                 # low key bit width b
     k_bits_high: int = None         # high key bit width b_h for AS-Bit channels; default b + 1
     as_bit_frac: float = 0.25       # fraction of key channels at b_h (paper uses 25%)

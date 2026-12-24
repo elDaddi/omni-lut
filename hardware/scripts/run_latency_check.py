@@ -40,8 +40,9 @@ VEC = os.path.join(ROOT, "results", "test_vectors", "latency")
 BUILD = os.path.join(RTL, "build", "latency")
 
 # name: (what it stands for, M, K, N, planes, high-bit rows at planes+1, modes, quick)
-# Weight layers (names with linear or fc1) have one scale set per 128 outputs, as in
-# the OPT 4-bit weight runs: in OS-V every PE row then uses its own LGU.
+# Every operation has one scale set for all its outputs, as in the paper, so in OS-V
+# LGU 0 alone serves the array. Several sets per operation (one LGU per PE row) are
+# covered by the "sets" cases of run_rtl_tests.py.
 CASES = {
     "small_ws_4folds":   ("small WS, 4 folds x 2 column tiles", 8, 128, 256, 4, 0, "ws ovl osv", True),
     "small_ws_partial":  ("small WS, last fold and tile partly full", 40, 60, 200, 3, 16, "ws ovl osv", True),
@@ -58,7 +59,7 @@ CASES = {
 
 def make_case(name, seed):
     import torch
-    from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm_sets
+    from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm, lut_gemm_folded
     from omnilut.lut.golden_model.golden import prepare
     torch.set_num_threads(1)
     _, M, K, N, b, n_high, modes, _ = CASES[name]
@@ -72,13 +73,8 @@ def make_case(name, seed):
     bits[torch.randperm(K, generator=g)[:n_high]] = B
     alpha = (0.5 + torch.rand(K, B, generator=g)) * 2.0 ** -torch.arange(B)
     alpha[torch.arange(B)[None] >= bits[:, None]] = 0
-    signs = torch.randint(0, 2, (K, N, B), generator=g, dtype=torch.int8) * 2 - 1
-    zp = torch.randn(K, generator=g) * 0.1
-    W = BitPlaneMatrix.from_pm1(signs, alpha, zp, bits)
-    n_sets = -(-N // 128) if "linear" in name or "fc1" in name else 1
-    blk = 128 if n_sets > 1 else N
-    Ws = [BitPlaneMatrix.from_pm1(signs[:, n:n + blk], alpha * f, zp * f, bits)
-          for n, f in zip(range(0, N, blk), (1 + torch.arange(n_sets) / 7).tolist())]
+    W = BitPlaneMatrix.from_pm1(torch.randint(0, 2, (K, N, B), generator=g, dtype=torch.int8) * 2 - 1,
+                                alpha, torch.randn(K, generator=g) * 0.1, bits)
     a = torch.randn(M, K, generator=g)
     ap, Wp, _ = prepare(a, W, True)
     Kp = ap.shape[1]
@@ -93,8 +89,7 @@ def make_case(name, seed):
 
     def h32(x):
         return "\n".join(f"{v & 0xFFFFFFFF:08x}" for v in x.float().contiguous().view(torch.int32).reshape(-1).tolist()) + "\n"
-    put("a.hex", h16(ap)); P = [prepare(a, w, True)[1] for w in Ws]
-    put("alpha.hex", "".join(h16(w.alpha) for w in P)); put("zp.hex", "".join(h16(w.zp) for w in P))
+    put("a.hex", h16(ap)); put("alpha.hex", h16(Wp.alpha)); put("zp.hex", h16(Wp.zp))
     hexd = "0123456789abcdef"
     with open(os.path.join(d, "signs.hex"), "w", newline="\n") as fh:
         w = torch.tensor([8, 4, 2, 1])
@@ -102,11 +97,11 @@ def make_case(name, seed):
             p = (Wp.signs[4 * q:4 * q + 4, :, i].long() * w[:, None]).sum(0).tolist()
             fh.write(" ".join(hexd[v] for v in p) + "\n")
     put("steps.txt", "\n".join(f"{q} {i}" for q, i in steps) + "\n")
-    put("dims.txt", f"{M} {Kp} {N} {B} {len(steps)} {Kp // 4} {n_sets}\n")
+    put("dims.txt", f"{M} {Kp} {N} {B} {len(steps)} {Kp // 4} 1\n")
     if "osv" in modes:
-        put("out.hex", h32(lut_gemm_sets(a, Ws)))
+        put("out.hex", h32(lut_gemm(a, W)[0]))
     if "ws" in modes:
-        put("out_ws_r32.hex", h32(lut_gemm_sets(a, Ws, rows=32)))
+        put("out_ws_r32.hex", h32(lut_gemm_folded(a, W, 32)))
     put("done", "")
 
 

@@ -6,6 +6,7 @@
 # (omnilut/quant/compensate.py).
 #   gch  one set for all outputs (the paper's scheme)
 #   g128 one set per 128 outputs (what one PE row serves), for comparison
+# The gch rows are the reported Table III rows (results/w4_comp_opt1.3b.log).
 # Paper Table III, OPT-1.3B: FP16 14.62, W4KV4 BCQ 15.19, BC-UQ 15.23.
 models:
   - facebook/opt-1.3b

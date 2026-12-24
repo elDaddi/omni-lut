@@ -89,3 +89,22 @@ def test_whole_model(tiny_opt):
         assert torch.isfinite(m(windows[0]).logits).all()
     with pytest.raises(ValueError):
         quantize_model_weights(copy.deepcopy(tiny_opt), cfg, verbose=False)
+
+
+def test_llama_blocks():
+    """Rotary embeddings reach the blocks as keyword arguments; gate and up
+    projection share one input."""
+    pytest.importorskip("transformers")
+    from transformers import LlamaConfig, LlamaForCausalLM
+    torch.manual_seed(0)
+    m = LlamaForCausalLM(LlamaConfig(
+        vocab_size=512, hidden_size=64, num_hidden_layers=2, intermediate_size=96,
+        num_attention_heads=4, num_key_value_heads=4, max_position_embeddings=256)).eval()
+    windows = [torch.randint(0, 512, (1, 64)) for _ in range(6)]
+    _, blocks = find_blocks(m)
+    item = _first_block_inputs(m, blocks, windows[:1], "cpu")[0]
+    stages = _input_stages(blocks[0], item, "cpu")
+    assert [len(s) for s in stages] == [3, 1, 2, 1]
+    cfg = WeightQuantConfig(4, "bcq", None, w_bcq_init="best", w_scale_dir="in", w_fit="comp")
+    s = quantize_model_weights(m, cfg, verbose=False, windows=windows)
+    assert s["n_layers"] == 14 and 0 < s["rel_out_mse"] < 0.1

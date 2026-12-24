@@ -170,7 +170,7 @@ def lut_gemm_sets(a: torch.Tensor, sets: list, num: Numerics = HW, rows: int | N
     """LUT GEMM whose output columns are split into blocks with their own scales.
 
     sets: one BitPlaneMatrix per block of consecutive outputs, each with its own
-    alpha and zp per input row (4-bit weights: one block = 128 outputs, the
+    alpha and zp per input row (for example one block = 128 outputs, the
     columns of one PE row). The LUT holds a * alpha, so every block needs its
     own LUTs and is a LUT GEMM of its own: OS-V gives each PE row its own LGU,
     WS runs the blocks as separate column tiles.

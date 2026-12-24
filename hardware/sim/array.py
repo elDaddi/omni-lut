@@ -32,10 +32,10 @@ OS-V (decode). Row 0's LGU builds the LUT and sends it to the first PE of
   one 1 x (rows*cols*32) = 1 x 4096 output tile. Folds = M * ceil(N/4096),
   each takes steps + fill (LGU pipeline + the hops along the row) + psum
   drain cycles.
-  4-bit weights have their own scales for every 128 outputs = one PE row
-  (op.scale_sets), and the scales are inside the LUT. So for the linear
-  layers every row builds its own LUTs in its own LGU, from the same
-  activations. This differs from the paper, which uses LGU 0 only.
+  All 4096 outputs share one set of weight scales, so LGU 0 serves the
+  whole array (paper Sec. IV-D). Option w_scale_group > 0 (op.scale_sets
+  > 1): the outputs of each PE row have their own scales, and as the scales
+  are inside the LUT, every row builds its own LUTs in its own LGU.
 
 Partial sums between WS folds: a reduction longer than 32 steps needs
   several folds. The accumulator then reads the sum of the earlier folds

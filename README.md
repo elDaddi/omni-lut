@@ -17,7 +17,7 @@ two tracks:
 within 0.11. OPT-6.7B and LLaMA2-7B zero-shot averages match to within 0.5 and 0.9
 points. LLaMA2-7B perplexities match or beat the paper's. The simulator reproduces the
 paper's peak throughput, and the latency of Omni-LUT KV4 relative to the FPE baseline to
-within 0.05 (Fig. 14). OPT-6.7B with 8192 input tokens takes 83.0 s, against about 84 s
+within 0.02 (Fig. 14). OPT-6.7B with 8192 input tokens takes 78.1 s, against about 84 s
 in the paper ([all values, with their place in the paper](hardware/README.md#results)).
 The RTL passes 64 of 64 bit-exact checks against the golden model.
 
@@ -123,21 +123,15 @@ The choices that affect reported numbers:
 
 * **BCQ key calibration**: first token of each window always kept; offset fixed at the
   BC-UQ midpoint (see [software/README.md](software/README.md)).
-* **W4 weights (OPT)**: one (zp, α) set per input channel per block of 128 output
-  channels (`w_scale_dir: in`, `w_group_size: 128`): the LGU scales each activation row
-  before the lookup, and one PE row serves 128 outputs. The paper does not
-  give the block size; one set per input channel over all outputs loses about 1.2
-  perplexity on OPT-1.3B and 2.5–4 zero-shot points on OPT-6.7B.
-* **LGUs in decode**: for the W4 weight layers every PE row uses its own LGU, because the
-  128 outputs of a row have their own scale set. The paper (Sec. IV-D) sends the LUT of one
-  LGU to the whole array in decode and switches the other LGUs off, which allows only one
-  scale set for 4096 outputs. Q·Kᵀ and P·V have one scale set and use one LGU, as in the
-  paper. The extra scales are read from DRAM and are included in the reported latency and
-  energy.
-* **W4 weights (LLaMA2-7B)**: the reported rows use one set per output row per group of
-  64 inputs, started from the BC-UQ solution; per input channel per 128 outputs gives the
-  same perplexity (W4 5.64, W4KV4 5.84 / 5.68). The LUT array needs scales
-  per input channel, so the simulator and the RTL use that scheme for all models.
+* **W4 weights**: one (zp, α) set per input channel, shared by all outputs, as in the paper:
+  one LGU then serves the whole array in decode (Sec. IV-D). The paper does not say how the
+  scales are fitted. We fit them with error compensation on calibration text
+  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. The
+  simulator and the RTL use this layout for all models.
+* **W4 accuracy rows with an earlier weight fit**: the OPT-1.3B rows use the layout and fit
+  above. The W4 rows of OPT-6.7B (one set per input channel per 128 outputs) and LLaMA2-7B
+  (one set per output row per 64 inputs) were measured with an earlier fit and layout, and are
+  marked in [software/README.md](software/README.md).
 * **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
   64 on OPT-1.3B, 128 on OPT-6.7B and the LLaMA2-7B KV rows; the LLaMA2-7B W4KV4 rows
   use 64).

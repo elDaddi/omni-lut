@@ -1,0 +1,15 @@
+# OPT-6.7B zero-shot, W4 rows of Table III, with the paper's weight layout: one
+# scale set per input channel for all outputs, fitted as in
+# w4_comp_opt1.3b.yaml (w_fit "comp"). Paper averages: W4KV4 BCQ 68.36, BC-UQ 69.02.
+models:
+  - facebook/opt-6.7b
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/w4_comp_zs_opt6.7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
+defaults: {w_bits: 4, w_quant: bcq, w_scale_dir: in, w_group_size: null, w_fit: comp, w_nsamples: 128,
+           mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 128}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4, k_quant: bcq}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}

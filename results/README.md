@@ -4,6 +4,7 @@ Raw logs of the large-model runs, the result figures, and the script that draws 
 
 ```
 results/
+  w4_comp_opt1.3b.log    raw output of the OPT-1.3B W4 rows (laptop GPU)
   *_prajna.log           raw output of the OPT-6.7B and LLaMA2-7B runs (one L40S GPU)
   fig4_asbit_opt.jsonl   data for fig7 (AS-Bit sweep)
   figures/               PNG + CSV of every figure

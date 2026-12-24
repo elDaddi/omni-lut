@@ -1,28 +1,22 @@
-// Read-and-Accumulate (RAC) unit, paper Sec. IV-D, Fig. 9.
-// RTL of software/omnilut/lut/pe_rac/pe_rac.py (lut_read + rac_accumulate).
+// Read-and-Accumulate unit (RAC), paper Sec. IV-D, Fig. 9.
+// Bit-exact with software/omnilut/lut/pe_rac/pe_rac.py.
 //
-// Combinational read of the shared LUT with this column's 4 sign bits
-// pattern = s0 s1 s2 s3 (s0 = MSB = first row of the group, 1 = +1):
-//   first (plane 0): v = f[pattern]   full 16-entry LUT, z already folded
-//                                     in by the LGU (lgu.v stage 3)
-//   else, half-LUT:  s0 = 1: v = e[k]          k = pattern[2:0]
-//                    s0 = 0: v = -e[~k & 7]    (sign flip, exact)
-// No adder in the read: the zero point costs nothing here.
-// then one registered FP32 accumulate:
-//   en:      acc <= base + fp32(v)        base = psum_in (WS) or acc (OS-V)
-//   en+pass: acc <= psum_in               (no read: WS row without a step)
-//   clr:     acc <= +0
+// Reads one LUT entry with 4 sign bits and adds it to a partial sum, in one cycle.
 //
-// INT_LUT (extension E4, off by default = 0): the LUT holds EB-bit integer
-// entries (lgu.v INT_LUT) and the accumulator is an AB-bit integer adder
-// (wraps), software/omnilut/lut/fixed.py. The read negation -e is ~e plus the
-// adder's carry-in, so there is no negator and no FP32 converter. acc /
-// psum stay 32-bit words: the AB-bit sum sign-extended (AB <= 32).
-// PREINV (E4 option, off by default = 0): patterns arrive with the half-LUT
-// index pre-inverted (fixed.preinv_pattern), so idx = k with no inverters.
-// BFP_S (E3 follow-up option, off by default = 0; needs INT_LUT = 1): the
-// table carries a shift amount shamt (0..BFP_S, lgu.v) and the read entry is
-// shifted left by it before the integer add (block floating point entries).
+//   read         first = 1 (plane 0): v = lut[pattern]   (z is already in the entry)
+//                first = 0, s0 = 1:   v =  lut[k]        k = pattern[2:0]
+//                first = 0, s0 = 0:   v = -lut[~k]       (sign flip)
+//   accumulate   en:          acc <= base + v   base = psum_in (WS) or acc (OS-V)
+//                en and pass: acc <= psum_in    (WS row without a step)
+//                clr:         acc <= +0
+//
+// Options, all off by default
+//   INT_LUT = 1   integer entries (extension E3, software/omnilut/lut/fixed.py): the
+//                 accumulator is an AB-bit integer adder that wraps, and -v is
+//                 formed as ~v plus a carry-in. acc and psum_in stay 32 bits wide,
+//                 holding the sign-extended AB-bit sum.
+//   PREINV = 1    the pattern's index bits are already inverted for s0 = 0
+//   BFP_S > 0     shift the entry left by shamt before the add (see lgu.v)
 `default_nettype none
 module rac #(
     parameter INT_LUT = 0,
@@ -33,14 +27,14 @@ module rac #(
     parameter SHW     = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1
 ) (
     input  wire         clk,
-    input  wire         clr,        // acc <= +0 (takes priority over en)
-    input  wire         en,         // do one read-and-accumulate
-    input  wire         pass,       // with en: acc <= psum_in
-    input  wire         mode_ws,    // 1: base = psum_in (WS chain), 0: base = acc (OS-V)
-    input  wire [16*EB-1:0] lut,        // entry k at [16k+15:16k], see lgu.v
-    input  wire         first,
-    input  wire [3:0]   pattern,
-    input  wire [SHW-1:0] shamt,
+    input  wire         clr,        // set acc to +0 (wins over en)
+    input  wire         en,         // read and accumulate
+    input  wire         pass,       // with en: copy psum_in, no read
+    input  wire         mode_ws,    // 1 = WS, 0 = OS-V
+    input  wire [16*EB-1:0] lut,        // 16 entries of EB bits, see lgu.v
+    input  wire         first,      // LUT of plane 0
+    input  wire [3:0]   pattern,    // {s0, s1, s2, s3}, 1 = +1
+    input  wire [SHW-1:0] shamt,    // left shift of the entry (BFP_S)
     input  wire [31:0]  psum_in,
     output reg  [31:0]  acc
 );
@@ -48,9 +42,8 @@ module rac #(
     wire [2:0] k   = pattern[2:0];
     wire [2:0] kk  = (PREINV != 0) ? k : (s0 ? k : ~k);
     wire [3:0] idx = first ? pattern : {1'b0, kk};
-    // E4: 16:1 entry mux as an explicit array, so an EB that is not a power
-    // of two is not synthesized as a shifter by EB*idx. The FP path keeps the
-    // original expression (same netlist as before E4).
+    // 16:1 entry mux, written as an array because lut[EB*idx +: EB] would
+    // synthesize to a shifter when EB is not a power of two
     wire [EB-1:0] ent [0:15];
     genvar q;
     generate

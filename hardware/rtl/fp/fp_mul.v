@@ -1,26 +1,24 @@
-// IEEE-754 binary floating-point multiplier, round to nearest even.
+// Floating-point multiplier (IEEE 754, round to nearest even). Combinational.
 //
-//   EW = exponent bits, MW = stored fraction bits (FP16: 5, 10)
+//   EW = exponent bits, MW = stored fraction bits (FP16: EW = 5, MW = 10)
 //
-// Combinational. Handles signed zeros, subnormal inputs and outputs,
-// infinities (inf * 0 = NaN) and NaN (canonical quiet NaN, sign 0).
-// Matches one PyTorch float16 multiply on CPU (correctly rounded).
+// Method: multiply the significands exactly, move the leading one to the top,
+// shift right again if the result is subnormal (lost bits go into the sticky
+// bit), round, pack.
 //
-// Method: multiply the full significands exactly, move the leading one to
-// the top, shift right again if the result is subnormal (bits lost there go
-// into the sticky bit), round, pack.
+// Special cases: signed zeros; subnormal inputs and outputs are supported;
+// inf * 0 = NaN; every NaN result is the canonical quiet NaN.
+// Gives the same bits as a PyTorch float16 multiply on the CPU.
 //
-// BW (extension E10, default MW = full multiplier): use only the top BW
-// fraction bits of b, so the significand product is an (MW+1) x (BW+1)
-// shift-add of BW+1 terms instead of a full (MW+1) x (MW+1) multiply. The
-// result is identical to the full multiplier whenever the low MW-BW fraction
-// bits of b are zero, i.e. b is on the BW-bit mantissa grid (E10 scales,
-// omnilut/quant/outliers.py round_mantissa). Off-grid low bits are ignored.
+// BW < MW: use only the top BW fraction bits of b, which makes the product a
+// smaller (MW+1) x (BW+1) multiply. The result equals the full multiplier when
+// the unused low bits of b are 0, as for mantissa-limited scales
+// (round_mantissa in software/omnilut/quant/outliers.py). Default BW = MW.
 `default_nettype none
 module fp_mul #(
     parameter EW = 5,
     parameter MW = 10,
-    parameter BW = MW                   // used fraction bits of b, 1..MW (E10)
+    parameter BW = MW                   // fraction bits of b that are used, 1..MW
 ) (
     input  wire [EW+MW:0] a,
     input  wire [EW+MW:0] b,
@@ -34,7 +32,7 @@ module fp_mul #(
     wire          sa = a[W-1],          sb = b[W-1];
     wire [EW-1:0] ea = a[W-2:MW],       eb = b[W-2:MW];
     wire [MW-1:0] fa = a[MW-1:0],       fb0 = b[MW-1:0];
-    wire [MW-1:0] fb;                   // b's fraction as used (E10: low MW-BW bits dropped)
+    wire [MW-1:0] fb;                   // fraction of b as used
     wire a_nan = (ea == EMAX) && (fa != 0);
     wire b_nan = (eb == EMAX) && (fb != 0);
     wire a_inf = (ea == EMAX) && (fa == 0);
@@ -46,11 +44,11 @@ module fp_mul #(
     wire [MW:0]   ma = {ea != 0, fa};
     wire [PW-1:0] p;                    // value = p * 2^(ea1 + eb1 - 2*BIAS - 2*MW)
     generate
-        if (BW >= MW) begin : g_full    // default: the original full multiplier
+        if (BW >= MW) begin : g_full    // full multiplier
             wire [MW:0] mb = {eb != 0, fb0};
             assign fb = fb0;
             assign p  = ma * mb;
-        end else begin : g_e10          // E10: (MW+1) x (BW+1) shift-add
+        end else begin : g_e10          // (MW+1) x (BW+1) multiplier
             wire [BW:0]      mb = {eb != 0, fb0[MW-1 -: BW]};
             wire [MW+BW+1:0] pm = ma * mb;
             assign fb = {fb0[MW-1 -: BW], {(MW-BW){1'b0}}};
@@ -58,19 +56,19 @@ module fp_mul #(
         end
     endgenerate
 
-    reg  [PW-1:0] n;                    // leading one at PW-1
+    reg  [PW-1:0] n;                    // product with its leading one at bit PW-1
     reg  [PW-1:0] t;
     reg  [MW+1:0] r;
     reg           g, rs, st, rup;
     reg  [EW-1:0] eo;
-    integer e, lz, sh, i;               // e: biased exponent of n's leading one
+    integer e, lz, sh, i;               // e = biased exponent of n
     always @* begin
         lz = 0;
         for (i = 0; i < PW; i = i + 1)
             if (p[i]) lz = PW - 1 - i;
         n = p << lz;
         e = (ea == 0 ? 1 : ea) + (eb == 0 ? 1 : eb) - BIAS + 1 - lz;
-        // subnormal result: shift right to the minimum exponent, keep a sticky bit
+        // subnormal result: shift right to the minimum exponent
         t = n;
         if (e < 1) begin
             sh = 1 - e;
@@ -83,7 +81,7 @@ module fp_mul #(
             end
             e = 1;
         end
-        // mantissa = top MW+1 bits, then guard, round, sticky
+        // top MW+1 bits = mantissa, below them guard, round and sticky
         g   = t[PW-MW-2];
         rs  = t[PW-MW-3];
         st  = 1'b0;

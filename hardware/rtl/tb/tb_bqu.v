@@ -1,13 +1,12 @@
-// BQU against the golden model (software/omnilut/lut/golden_model/bqu.py): streams
-// the T tokens of one case and checks every token's bit-planes and (Value path)
-// zp and alpha bit for bit, and that each token comes out exactly LAT cycles
-// after it went in. The first half goes in back to back (one token per cycle),
-// the second half with idle cycles in between. Whenever no token is offered
-// the data inputs are X, and so are the Key constants of every stage whose
-// key_req is 0, so data delayed by a wrong number of stages shows up as a mismatch.
-// Key cases can hold several calibration sets (heads); set.txt gives the set of
-// each token, so neighbouring tokens in the pipeline use different constants.
-//   iverilog -Ptb_bqu.D=64 ...;  vvp tb_bqu +dir=results/test_vectors/bqu/<case>
+// Testbench: BQU against the golden model.
+//
+// Streams the T tokens of one case and compares every token's bit-planes, zp and
+// alpha, and its latency. The first half goes in back to back, the second half
+// with idle cycles in between. Inputs are X when idle, and so are Key constants
+// that no stage asked for, so a value used in the wrong stage shows up as a
+// mismatch. Key cases can mix several calibration sets (set.txt).
+//   iverilog -Ptb_bqu.D=64 ...
+//   vvp tb_bqu +dir=results/test_vectors/bqu/<case>
 `timescale 1ns/1ps
 `default_nettype none
 module tb_bqu;
@@ -15,7 +14,7 @@ module tb_bqu;
     parameter BMAX = 5;
     localparam SW = 5;
     localparam MAXT = 1024;
-    localparam LAT = $clog2(D) + 3 + BMAX;     // tree levels + zp/delta, alpha, r0 + planes
+    localparam LAT = $clog2(D) + 3 + BMAX;     // tree levels, zp/delta, alpha, r, bit-planes
 
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -28,7 +27,7 @@ module tb_bqu;
     wire [SW*(BMAX+1)-1:0] key_set;
     reg  [16*D-1:0]      kzp [0:31];           // calibration buffer: one entry per set
     reg  [16*D*BMAX-1:0] kal [0:31];
-    // each stage reads its own bank (zp, plane 0, plane 1, ...)
+    // each stage reads its own bank; not requested = X
     wire [16*D-1:0]      key_zp = key_req[0] ? kzp[key_set[0 +: SW]] : {16*D{1'bx}};
     reg  [16*D*BMAX-1:0] key_alpha, kw;
     integer kp, kc;
@@ -56,7 +55,7 @@ module tb_bqu;
     reg [16*BMAX-1:0] alpha_m [0:MAXT-1];
     reg [8*512-1:0] dir, f;
     integer fd, rc, T, DD, BB, P, BITS, NSETS, t, g, n_out, errors, cyc;
-    integer t_in [0:MAXT-1];                   // cycle each token was sampled
+    integer t_in [0:MAXT-1];                   // cycle in which each token was sampled
     integer set_m [0:MAXT-1];
 
     initial begin

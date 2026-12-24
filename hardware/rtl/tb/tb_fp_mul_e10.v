@@ -1,9 +1,9 @@
-// E10: the mantissa-limited multiplier fp_mul #(.BW(BW)) against the full
-// FP16 multiplier (itself bit-exact vs PyTorch, tb_fp.v). b runs over EVERY
-// FP16 pattern whose low 10-BW fraction bits are zero (all on-grid scales:
-// normals, on-grid subnormal fields, zeros, inf, NaN); a over special values
-// plus NA random patterns. Must agree bit for bit.
-//   iverilog -Ptb_fp_mul_e10.BW=3 tb_fp_mul_e10.v fp_mul.v ; vvp a.out
+// Testbench: fp_mul with BW fraction bits of b against the full FP16 multiplier.
+//
+// b takes every FP16 value whose low 10-BW fraction bits are 0 (also zeros,
+// subnormals, inf and NaN); a takes 16 special and NA random values. The two
+// results must be identical.
+//   iverilog -Ptb_fp_mul_e10.BW=3 tb_fp_mul_e10.v fp_mul.v
 `timescale 1ns/1ps
 `default_nettype none
 module tb_fp_mul_e10;

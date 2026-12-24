@@ -1,14 +1,13 @@
-// FPE baseline PE (synthesis only): one processing element of the 64x64 FP16
-// weight-stationary systolic array the simulator uses for the FPE baseline and
-// for FIGLUT's FP backend (hardware/sim/fp_array.py, paper Sec. V-D).
+// Baseline for synthesis only: one PE of the 64x64 FP16 weight-stationary array
+// (paper Sec. V-D), used for the FPE baseline and FIGLUT's attention backend
+// (hardware/sim/fp_array.py).
 //
-//   load:  w <= w_in                      (stationary FP16 weight)
-//   en:    a_out    <= a_in               (activation moves east)
-//          psum_out <= psum_in + fp32(a_in * w)   (partial sum moves south)
+//   load:  w <= w_in
+//   en:    a_out    <= a_in                        activation to the next PE
+//          psum_out <= psum_in + fp32(a_in * w)    partial sum to the next PE
 //
-// Same FP blocks and the same FP32 accumulation as the Omni-LUT RAC
-// (hardware/rtl/lut/rac.v), so both are priced the same way. The product is rounded
-// to FP16 before the FP32 add (one extra rounding; irrelevant for area/power).
+// Uses the same FP units and FP32 accumulation as the Omni-LUT RAC, so the two
+// can be compared. The product is rounded to FP16 before the FP32 add.
 `default_nettype none
 module fpe_pe (
     input  wire        clk,

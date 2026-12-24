@@ -1,7 +1,9 @@
-// Checks one floating-point unit against results/test_vectors/fp/<unit>.hex.
-// Compile with one of -DUNIT_FP16_ADD, -DUNIT_FP16_MUL, -DUNIT_FP32_ADD,
-// -DUNIT_FP16_TO_FP32; pass the file with +vec=<path>.
-// A NaN expected result accepts any NaN (the RTL returns one canonical NaN).
+// Testbench: one floating-point unit against reference vectors.
+//
+// Compile with -DUNIT_FP16_ADD, -DUNIT_FP16_MUL, -DUNIT_FP32_ADD or
+// -DUNIT_FP16_TO_FP32.
+//   vvp tb_fp +vec=results/test_vectors/fp/<unit>.hex
+// Where the expected result is NaN, any NaN passes.
 `timescale 1ns/1ps
 `default_nettype none
 module tb_fp;

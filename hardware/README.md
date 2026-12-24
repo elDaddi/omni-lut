@@ -6,7 +6,8 @@ energy simulator with its energy tables. Run every command from the repository r
 ```
 hardware/
   rtl/         Verilog: fp/ (FP16 / FP32 units), lut/ (LGU, PE, RAC), array/ (32x4 array, FIFOs,
-               accumulator, KV writer), bqu/, baseline/ (FPE PE, FIGLUT LGU), tb/ (testbenches)
+               accumulator, KV writer), bqu/, baseline/ (FPE PE, FIGLUT LGU), tb/ (testbenches);
+               extensions: fix/ (integer converters, E3), pim/ (area study only)
   syn/         Yosys + ASAP7 flow, wrappers, DC / PrimeTime scripts, results.md / .json
   sim/         Python simulator: workload, dataflows, BQU, VPU, energy, FPE / FIGLUT baselines
   configs/     simulator configs and the two energy tables
@@ -18,8 +19,9 @@ hardware/
 READMEs. The RTL is checked bit for bit against the Python golden model in
 `software/omnilut/lut/`, so the test-vector scripts import the `software/` package.
 
-Tools: **Icarus Verilog** 12 for RTL simulation; **Yosys**, **OpenSTA** and **7z** on
-Linux or WSL for synthesis. The simulator needs only `pyyaml`.
+Tools: **Icarus Verilog** 12 for RTL simulation; **Verilator** 5 for the latency
+validation; **Yosys**, **OpenSTA** and **7z** on Linux or WSL for synthesis. The simulator
+needs only `pyyaml`.
 
 ```
 python -m pytest -q hardware/tests
@@ -46,6 +48,15 @@ python hardware/scripts/run_rtl_tests.py --regen    # regenerate the test vector
 
 Every line should report PASS. See [hardware/rtl/README.md](rtl/README.md).
 
+### Latency validation (RTL cycles against the simulator)
+
+```
+python hardware/scripts/run_latency_check.py            # full 32x4x32 array in Verilator, about 12 min on 4 cores
+python hardware/scripts/run_latency_check.py --quick    # small cases and attention tiles only
+```
+
+See [results/latency/latency_check.md](../results/latency/latency_check.md).
+
 ### Synthesis (Linux or WSL)
 
 ```
@@ -68,9 +79,40 @@ python hardware/scripts/synth_to_energy.py                             # hardwar
 python -m pytest -q hardware/tests/test_sim.py
 ```
 
+### Extensions (this branch)
+
+Results are in the [top-level README](../README.md#extensions-this-branch). The scripts keep the names
+used during the study: `e4` = E3 integer LUT, `e2_m5` = E4 batched decode, `e10` = mantissa-limited
+scales (tried, not used).
+
+```
+# E1 to E4 in the simulator
+python hardware/scripts/sim_combinations.py                  # all 15 combinations of E1 to E4, speed and energy
+python hardware/scripts/sim_extensions.py hardware/configs/ext_e1e3_opt6.7b.yaml   # E1 and E2: KV traffic and energy
+python hardware/scripts/e4_energy.py --variant eb24_ab32     # E3: energy tables and total energy
+python hardware/scripts/e2_m5_batch_dataflow.py              # E4: batched decode, batch 1 to 64
+python hardware/scripts/e2_head_parallel.py                  # several heads side by side in P·V
+python hardware/scripts/pim_study.py                         # attention inside the DRAM banks (not adopted)
+
+# RTL against the golden model
+python hardware/scripts/run_e4_rtl_tests.py                  # E3 integer LUT, about 5 min
+python hardware/scripts/run_bfp_rtl_tests.py                 # block floating point entries (tried), about 1 min
+python hardware/scripts/run_e10_rtl_tests.py                 # mantissa-limited scales (tried), about 4 min
+python hardware/scripts/run_latency_check.py                 # also runs the batched-decode cases of E4
+
+# Synthesis (Linux or WSL)
+python hardware/scripts/run_synth_e4.py                      # E3 -> hardware/syn/results_e4.md
+python hardware/scripts/run_synth_formats.py                 # other LUT entry formats -> results_formats.md
+python hardware/scripts/run_synth_pclass.py                  # several accumulators per RAC -> results_pclass.md
+python hardware/scripts/run_synth_e10.py                     # mantissa-limited scales -> results_e10.md
+```
+
+### Energy tables
+
 Two energy tables are provided: `hardware/configs/energy_pratyush.yaml` (assumed per-event
 energies from the literature, 100 mW static power) and `hardware/configs/energy_synth_asap7.yaml`
-(derived from our ASAP7 synthesis). See [hardware/sim/README.md](sim/README.md).
+(derived from our ASAP7 synthesis). The files with a suffix (`_e4_*`, `_e10m*`) are the same tables with
+the blocks of an extension replaced. See [hardware/sim/README.md](sim/README.md).
 
 ## Results
 
@@ -125,9 +167,10 @@ Energy:
 | Total energy, Omni-KV4 vs FIGLUT | −44 % | −35 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
 | TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.85× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
-The energy includes the SRAM traffic of the partial sums between WS folds and the DRAM traffic of
-the weight scales (one set per input channel for all outputs, in every design one set per weight
-matrix). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
+The two energy columns use the two energy tables described under Usage: values assumed from the
+literature, and values derived from our own synthesis. The energy includes the SRAM traffic of the
+partial sums between WS folds and the DRAM traffic of the weight scales (one set per input channel,
+shared by all outputs; the baselines are charged the same). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
 energies the compute saving is smaller than the paper's, because our RAC's FP32
 accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).

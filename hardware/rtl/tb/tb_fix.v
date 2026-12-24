@@ -1,7 +1,9 @@
-// E4: the two converters against the golden model (fixed.fix / fixed.to_fp32).
-//   fp16_to_fix: every line of fix.hex = "a lsb y" (FP16, 8-bit lsb, EB-bit y)
-//   fix_to_fp32: every line of tofp.hex = "acc lsb y" (32-bit acc, lsb, FP32 y)
+// Testbench: fp16_to_fix and fix_to_fp32 against the golden model
+// (software/omnilut/lut/fixed.py).
 //   vvp tb_fix +dir=results/test_vectors/e4_conv
+//
+// fix_eb<EB>.txt: "a lsb y" per line, FP16 input and EB-bit integer result
+// tofp.txt:       "acc lsb y" per line, 32-bit integer input and FP32 result
 `timescale 1ns/1ps
 `default_nettype none
 module tb_fix;

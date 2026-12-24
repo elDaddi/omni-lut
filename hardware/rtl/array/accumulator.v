@@ -1,18 +1,21 @@
-// Output accumulator below the PE array (paper Fig. 5 / Fig. 9).
-// One bank per array column, each word = the NRAC partial sums of that
-// column's PE (FP32). One write per bank per cycle:
-//   valid[c]:  bank_c[addr_c] <= (first ? +0 : bank_c[addr_c]) + din_c
-// with NRAC FP32 adders per bank. WS adds the folds of the reduction here.
-// OS-V does not use it: its sums are complete inside the PEs and leave on the
-// row output lines (lut_array.v).
-// The address is base + a per-bank counter that counts the bank's writes
-// since cnt_rst (the token index).
-// WS_OVERLAP: folds follow each other without a gap and reach the banks at
-// different times, so each bank keeps its own token and fold counters
-// (seq_m tokens per fold, seq_f folds per column tile) instead of base / first.
-// INT_LUT (extension E4, off by default = 0): the words are AB-bit integers
-// (sign-extended to 32 bits) and the adders are AB-bit integer adders (wrap);
-// conversion to FP32 is fix_to_fp32 on the read side (one per output lane).
+// Output accumulator below the PE array (paper Fig. 5 and 9). WS only.
+//
+// Adds up the folds of a reduction. There is one bank per array column; a word
+// holds the NRAC partial sums (FP32) of that column's bottom PE.
+//
+//   valid[c] = 1:   bank_c[addr] <= (first fold ? +0 : bank_c[addr]) + din_c
+//
+// addr = base + number of writes since cnt_rst, which is the token index.
+//
+// WS_OVERLAP = 1: folds arrive without a gap and reach the banks at different
+// times, so each bank counts tokens (seq_m per fold) and folds (seq_f per column
+// tile) itself, instead of using base and first.
+//
+// OS-V does not use this module: its sums are complete inside the PEs.
+//
+// INT_LUT = 1 (extension E3): the words are AB-bit integers, sign-extended to
+// 32 bits, and the adders are integer adders that wrap. fix_to_fp32 converts the
+// final sums on the read side.
 `default_nettype none
 module accumulator #(
     parameter INT_LUT = 0,
@@ -27,9 +30,9 @@ module accumulator #(
     input  wire                 cnt_rst,
     input  wire [AW-1:0]        base,
     input  wire                 first,
-    input  wire                 seq_on,      // WS_OVERLAP: use the per-bank counters
-    input  wire [15:0]          seq_m,
-    input  wire [15:0]          seq_f,
+    input  wire                 seq_on,      // use the per-bank counters (WS_OVERLAP)
+    input  wire [15:0]          seq_m,       // tokens per fold
+    input  wire [15:0]          seq_f,       // folds per column tile
     input  wire [C-1:0]         valid,
     input  wire [32*NRAC*C-1:0] din,
     input  wire [AW-1:0]        rd_addr,
@@ -40,7 +43,7 @@ module accumulator #(
         for (c = 0; c < C; c = c + 1) begin : g_bank
             reg [32*NRAC-1:0] bank [0:DEPTH-1];
             reg [AW-1:0]      cnt;
-            wire              sq;             // bank runs its own fold sequence
+            wire              sq;             // 1 = use this bank's own counters
             wire              sq_first;
             wire [AW-1:0]     sq_addr;
             if (WS_OVERLAP != 0) begin : g_seq

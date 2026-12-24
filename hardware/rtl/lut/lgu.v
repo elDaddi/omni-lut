@@ -1,65 +1,47 @@
-// Scale-aware LUT Generation Unit (LGU), paper Sec. IV-C, Fig. 8.
-// RTL of software/omnilut/lut/lgu/lgu.py; bit-exact with it (FP16 LUT format).
+// LUT Generation Unit (LGU), paper Sec. IV-C, Fig. 8.
+// Bit-exact with software/omnilut/lut/lgu/lgu.py.
 //
-// One input = one (4-element group, bit-plane) step for one activation row:
-//   a[0..3]      FP16 activations of the group
-//   alpha[0..3]  FP16 scaling factors of the 4 rows for this bit-plane
-//   zp[0..3]     FP16 zero points of the 4 rows (used when first = 1)
-//   first        1 on the group's first bit-plane (plane 0): also make z
-// Packing: element j of a 4-vector is bits [16j+15:16j]; LUT entry k is
-// bits [16k+15:16k] of out_lut (16 entries):
-//   out_first = 1 (plane 0): full LUT with the zero point folded in,
-//                            entry p (pattern s0s1s2s3) = t[p] + z
-//   out_first = 0:           half-LUT e in entries 0..7, entries 8..15 = 0
-// t[p] = e[p & 7] if s0 else -e[~p & 7]: the value a half-LUT read gives,
-// so the RACs only read, as in the paper (bit-identical to adding z after
-// the read; see software/omnilut/lut/lgu/lgu.py hw_table).
+// Builds the lookup table of one step (4 activations, one bit-plane). A new
+// step can enter every cycle; its table comes out 3 cycles later.
 //
-// Three-stage pipeline, one step per cycle, latency 3:
-//   stage 1, scaling:  c_j = a_j * alpha_j              4 FP16 multipliers
-//                      t_j = a_j * zp_j                 4 FP16 multipliers (*)
-//   stage 2, table:    p = c0 + c1, m = c0 - c1, P = c2 + c3, Q = c2 - c3
-//                      e = [m-P, m-Q, m+Q, m+P, p-P, p-Q, p+Q, p+P]
-//                      -> 6 adders + 6 subtractors, as in the paper
-//                      z = (t0 + t1) + (t2 + t3)        3 FP16 adders (*)
-//   stage 3, z fold:   f[p] = t[p] + z                  16 FP16 adders (*)
-// Half-LUT index k = (s1<<2)|(s2<<1)|s3 (1 = +): e[k] = c0 ±c1 ±c2 ±c3.
+// Inputs (FP16, element j at bits [16j+15:16j]):
+//   in_a       4 activations a_j
+//   in_alpha   4 scales alpha_j of this bit-plane
+//   in_zp      4 zero points zp_j, used only when in_first = 1
+//   in_first   1 on the group's first bit-plane (plane 0)
 //
-// (*) The paper says the LGU computes the zero-point dot product on the first
-// bit-plane but not with which hardware. Here it has its own 4 multipliers,
-// 3 adders and 16 fold adders, the same operation order as the golden model.
+// Pipeline:
+//   stage 1   c_j = a_j * alpha_j,  t_j = a_j * zp_j            8 multipliers
+//   stage 2   half-LUT e[k] = c0 +- c1 +- c2 +- c3              6 adders, 6 subtractors
+//             z = (t0 + t1) + (t2 + t3)                         3 adders
+//   stage 3   plane 0 only: full table f[p] = (+-e) + z         16 adders
 //
-// ALPHA_MB (extension E10, off by default = 10 = full FP16 multipliers): the
-// scales alpha are on an ALPHA_MB-bit mantissa grid (key alphas and value
-// steps rounded by omnilut/quant/outliers.py round_mantissa), so the 4 scale
-// multipliers c_j = a_j * alpha_j only use the top ALPHA_MB fraction bits of
-// alpha: an 11 x (ALPHA_MB+1) shift-add instead of an 11 x 11 multiply
-// (fp_mul BW). Bit-identical to the full LGU for on-grid alphas. The zero
-// point multipliers stay full FP16 (E10 does not constrain zp).
+// Output (entry k at bits [16k+15:16k]):
+//   out_first = 1   all 16 entries, z included; index = sign pattern {s0,s1,s2,s3}
+//   out_first = 0   half-LUT in entries 0..7, index = {s1,s2,s3}; entries 8..15 = 0
+// A sign bit of 1 means +1. The half-LUT holds the patterns with s0 = +1; the
+// others are their negations, which the RAC forms by flipping the sign.
 //
-// INT_LUT (extension E4, off by default = 0): fixed-point LUT entries for
-// integer RACs (software/omnilut/lut/fixed.py, convert="products"). Stage 1 is
-// unchanged; stage 2 converts the 4 scaled activations c_j and the 4 zero
-// point products t_j to EB-bit integers on the grid 2^in_lsb (fp16_to_fix,
-// round half even) and builds the half-LUT and z with integer adders (exact,
-// EB-bit wrap); stage 3 folds z into the full table with 16 integer adders.
-// out_lut entry k is then bits [EB*k+EB-1:EB*k]. in_lsb is the signed grid
-// exponent of the activation row (fixed.choose_lsb); ignored when INT_LUT = 0.
-// EB must be 16 when INT_LUT = 0 (FP16 entries).
+// The paper does not say which hardware computes z. Here it has its own
+// 4 multipliers and 3 adders, plus the 16 adders of stage 3.
 //
-// BFP_S (E3 follow-up option, off by default = 0; needs INT_LUT = 1): block
-// floating point entries, one exponent per table (software/omnilut/lut/
-// lut_formats.py, LutFormat("bfp", share="table")). in_lsb is then the row's
-// floor grid (row rule for EB + BFP_S bits). Stage 2 finds the largest FP16
-// exponent field E of the table's products (c_j, and t_j on plane 0; E = 0
-// counts as 1), sets
-//     lsb_t = clamp(E - 10 - EB + first, in_lsb, in_lsb + BFP_S)
-// converts on 2^lsb_t, and out_shamt = lsb_t - in_lsb (0..BFP_S) goes with the
-// table: the RACs shift each read entry left by it before the integer add.
-//
-// PREINV (extension E4 option, off by default = 0): the RACs read with the
-// half-LUT index pre-inverted (fixed.preinv_pattern), so the plane-0 full
-// table is stored in that order: f'[q] = (q >= 8 ? e[q & 7] : -e[q & 7]) + z.
+// Options, all off by default
+//   INT_LUT = 1   integer LUT entries (extension E3, software/omnilut/lut/fixed.py).
+//                 Stage 2 converts c_j and t_j to EB-bit integers on the grid
+//                 2^in_lsb and builds the half-LUT and z with integer adders;
+//                 stage 3 uses integer adders too. Entry k is at bits
+//                 [EB*k+EB-1:EB*k]. in_lsb is the grid exponent of the activation
+//                 row. With INT_LUT = 0, EB must be 16 and in_lsb is ignored.
+//   PREINV = 1    the RACs read with an index that is already inverted for s0 = 0
+//                 (fixed.preinv_pattern); the plane-0 table is stored in that order.
+//   BFP_S > 0     block floating point, needs INT_LUT = 1: one exponent per table
+//                 (software/omnilut/lut/lut_formats.py). Stage 2 finds the largest
+//                 FP16 exponent field E of the products and uses the grid
+//                   lsb_t = clamp(E - 10 - EB + first, in_lsb, in_lsb + BFP_S)
+//                 out_shamt = lsb_t - in_lsb tells the RACs how far to shift each
+//                 entry left. Studied, not used: it costs more than it saves.
+//   ALPHA_MB < 10 the scales have only ALPHA_MB fraction bits, so the 4 scale
+//                 multipliers are smaller (fp_mul BW). Studied, not used.
 `default_nettype none
 module lgu #(
     parameter ALPHA_MB = 10,
@@ -105,14 +87,14 @@ module lgu #(
         end
         if (in_valid) begin
             s1_c <= c_w;
-            s1_t <= in_first ? t_w : 64'd0;   // t only matters on plane 0
+            s1_t <= in_first ? t_w : 64'd0;   // t is used on plane 0 only
             s1_lsb <= in_lsb;
         end
     end
 
     generate if (INT_LUT == 0) begin : g_fp
 
-    // ---------------- stage 2: table generation ----------------
+    // ---------------- stage 2: half-LUT and z ----------------
     wire [15:0] c0 = s1_c[15:0],  c1 = s1_c[31:16], c2 = s1_c[47:32], c3 = s1_c[63:48];
     wire [15:0] neg_c1 = {~c1[15], c1[14:0]};
     wire [15:0] neg_c3 = {~c3[15], c3[14:0]};
@@ -155,7 +137,7 @@ module lgu #(
         end
     end
 
-    // ---------------- stage 3: fold z into the full table (plane 0) ----------------
+    // ---------------- stage 3: full table with z (plane 0) ----------------
     wire [255:0] f_w;
         for (q = 0; q < 16; q = q + 1) begin : g_fold
             localparam [2:0] IDX = (q >= 8 || PREINV != 0) ? (q & 7) : (~q & 7);
@@ -176,17 +158,17 @@ module lgu #(
             out_lut <= s2_first ? f_w : {128'd0, s2_e};
     end
     end else begin : g_int
-    // ---------------- E4 stage 2: convert, integer table ----------------
+    // ---------------- INT_LUT, stage 2: integers, half-LUT and z ----------------
     wire [EB-1:0] ci [0:3];
     wire [EB-1:0] ti [0:3];
     wire [7:0]    cv_lsb;
     wire [SHW-1:0] shamt_w;
     if (BFP_S > 0) begin : g_bfp
-        // largest exponent field of the 4 (8 on plane 0) products, 0 counted as 1
+        // largest exponent field of the 4 products (8 on plane 0); 0 counts as 1
         wire [4:0] ex [0:7];
         for (u = 0; u < 4; u = u + 1) begin : g_ex
             wire [4:0] fc = s1_c[16*u+10 +: 5];
-            wire [4:0] ft = s1_t[16*u+10 +: 5];       // s1_t = 0 off plane 0
+            wire [4:0] ft = s1_t[16*u+10 +: 5];       // s1_t = 0 except on plane 0
             assign ex[u]     = (fc == 5'd0) ? 5'd1 : fc;
             assign ex[u + 4] = (ft == 5'd0) ? 5'd1 : ft;
         end
@@ -234,7 +216,7 @@ module lgu #(
         end
     end
 
-    // ---------------- E4 stage 3: integer z fold ----------------
+    // ---------------- INT_LUT, stage 3: full table with z ----------------
     wire [16*EB-1:0] f_w;
     for (q = 0; q < 16; q = q + 1) begin : g_fold
         localparam [2:0] IDX = (q >= 8 || PREINV != 0) ? (q & 7) : (~q & 7);

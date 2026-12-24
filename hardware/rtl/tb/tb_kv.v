@@ -1,13 +1,11 @@
-// End to end (C3b): K and V tokens -> BQU -> kv_writer -> lut_core buffers,
-// then Q·Kᵀ and P·V on the array, in OS-V and in WS, every output checked
-// against the golden model (hardware/scripts/export_kv_vectors.py).
-// The cache grows as in real use: T0 prompt tokens in one pass, then one token
-// at a time up to T (decode). After every pass the attention products over all
-// tokens so far are computed and checked in OS-V (after the first and last pass
-// also in WS), also when the last group of 4 value tokens is not full.
-// The buffers start as X, so a pattern bit, zp or alpha that was never written
-// shows up as a mismatch. +steps=<n> stops after n decode steps.
-//   vvp tb_kv +dir=results/test_vectors/kv/<case>
+// Testbench: K and V tokens -> BQU -> kv_writer -> cache -> Q*K^T and P*V.
+//
+// The cache grows as in real use: T0 prompt tokens in one pass, then one token at
+// a time up to T. After every pass the product over all tokens so far is computed
+// in OS-V (after the first and last pass also in WS) and every output is compared
+// with the golden model (hardware/scripts/export_kv_vectors.py).
+// Memories start as X, so anything that was never written shows up as a mismatch.
+//   vvp tb_kv +dir=results/test_vectors/kv/<case> [+steps=<n>]    stop after n decode steps
 `timescale 1ns/1ps
 `default_nettype none
 module tb_kv;
@@ -35,7 +33,7 @@ module tb_kv;
         .in_set(5'd0), .in_x(b_x), .key_req(), .key_set(), .key_zp(kzp[0]), .key_alpha(kal[0]),
         .out_valid(q_valid), .out_signs(q_signs), .out_zp(q_zp), .out_alpha(q_alpha));
 
-    // ---------------- writer ----------------
+    // ---------------- KV writer ----------------
     reg         tok_rst = 0, w_path = 0;
     reg  [15:0] k_ns = 0, tok_start = 0, tok_end = 0;
     reg  [2:0]  v_bits = 0;
@@ -75,7 +73,7 @@ module tb_kv;
     integer fd, rc, s, sg, si, NG, T, DD, BB, VB, MM, m, n, ct, r, lane, word, errors, total, cycles, CTV, pm, T0, T1, steps, t0, t;
     reg [31:0] got;
 
-    task load_gemm(input [8*512-1:0] d, input integer which);   // which: 0 = qk, 1 = pv
+    task load_gemm(input [8*512-1:0] d, input integer which);   // which: 0 = Q*K^T, 1 = P*V
         begin
             $sformat(f, "%0s/dims.txt", d);
             fd = $fopen(f, "r");
@@ -90,7 +88,7 @@ module tb_kv;
             end
             $fclose(fd);
             $sformat(f, "%0s/a.hex", d); $readmemh(f, dut.act_mem, 0, M*Kp-1);
-            if (which == 0) begin            // Key calibration constants (packed rows)
+            if (which == 0) begin            // Key zp and scales are calibration constants
                 $sformat(f, "%0s/alpha.hex", d); $readmemh(f, dut.alpha_mem, 0, Kp*B-1);
                 $sformat(f, "%0s/zp.hex", d);    $readmemh(f, dut.zp_mem, 0, Kp-1);
             end
@@ -169,8 +167,7 @@ module tb_kv;
         repeat (3) @(posedge clk);
         rst <= 0;
 
-        // ---- Keys: quantize into the Key cache, then Q·Kᵀ. Token t is column t, so
-        //      each step keeps room for all T tokens (stride NST = T) ----
+        // ---- Keys, then Q*K^T. Token t is column t, with room for T columns (NST = T) ----
         $sformat(f, "%0s/k.hex", dir); $readmemh(f, tok_m, 0, T-1);
         for (t0 = T0; t0 <= T1; t0 = t0 + 1) begin
             $sformat(sub, "%0s/qk_%0d", dir, t0);
@@ -181,7 +178,7 @@ module tb_kv;
             if (t0 == T0 || t0 == T1) run_check(sub, 1, "QK");
         end
 
-        // ---- Values: quantize into the Value cache, then P·V. Token t is row t ----
+        // ---- Values, then P*V. Token t is row t ----
         for (s = 0; s < T*D*BMAX; s = s + 1) dut.w_mem[s] = 4'bx;
         for (s = 0; s < T + 4; s = s + 1) dut.zp_mem[s] = 16'bx;
         for (s = 0; s < (T + 4)*BMAX; s = s + 1) dut.alpha_mem[s] = 16'bx;

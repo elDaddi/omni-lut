@@ -81,11 +81,26 @@ Sources of the remaining gap, largest first:
   core. The paper uses PrimeTime PX with switching activity from gate-level simulation
   of real tensors; `hardware/syn/dc/*_pt.tcl` is set up for that.
 
+## Extensions (this branch)
+
+Same flow and same clock as above. Every table compares with the paper's FP16-entry design.
+
+| Script | Blocks | Result file | Outcome |
+|---|---|---|---|
+| `run_synth_e4.py` | E3 integer LUT entries: converters, LGU, RAC, PE, accumulator adders, for several entry widths | `results_e4.md` | 24-bit entries: core 0.963 → 0.504 mm² (−48 %), power −52 %. Used. |
+| `run_synth_formats.py` | other formats for the entries: narrower integers, block floating point, mini-floats | `results_formats.md` | none clearly better than 24-bit integers |
+| `run_synth_pclass.py` | several accumulators per RAC, split by magnitude; a unit that finds the grid from exponents | `results_pclass.md` | several accumulators make the core 9 to 46 % larger. Not used. |
+| `run_synth_e10.py` | LGU with mantissa-limited scale multipliers | `results_e10.md` | core −0.7 %. Not used. |
+
+The scripts are in `hardware/scripts/`; the wrappers in `wrappers/` other than `acc_adders.v` belong to
+them. Each script says at the top how long it takes. What the formats mean and how accurate they are:
+[E3_lut_formats.md](../../results/extensions/E3_lut_formats.md).
+
 ## Synopsys flow (optional)
 
 `python hardware/scripts/run_synth.py --emit-dc` writes, per block, `hardware/syn/dc/<block>.tcl`
 (DC: analyze, elaborate with the same parameters, 500 MHz clock, `compile_ultra`,
 area / timing / power reports, netlist, SDC, SDF) and `hardware/syn/dc/<block>_pt.tcl`
-(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/rtl` and `TARGET_DB=<your .db>`.
+(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/hardware/rtl` and `TARGET_DB=<your .db>`.
 The gate-level VCD can be produced by running the existing testbenches on the DC
 netlist with the SDF.

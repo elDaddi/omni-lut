@@ -14,8 +14,10 @@ software/
     calib/                 calibration pass and per-layer key quantizer build / save / load
     eval/                  WikiText-2 loader and chunked perplexity
     lut/                   golden model: LGU, PE/RAC, BQU, whole-GEMM model, number formats
+    elastic.py, s4.py      extension E1: bit-planes by token position; search for its policy
+    early_exit.py          extension E2: score bounds that decide which value rows are skipped
   configs/               YAML experiment configs (perplexity, zero-shot, ablations, LLaMA2-7B)
-  scripts/               ppl.py, zeroshot.py, diag_keys.py, fig_qkv.py
+  scripts/               ppl.py, zeroshot.py, diag_keys.py, fig_qkv.py; extension scripts (see Extensions)
   tests/                 unit tests (tiny random models, no download)
 ```
 
@@ -42,7 +44,8 @@ python software/scripts/ppl.py --config software/configs/w4_comp_opt1.3b.yaml   
 python software/scripts/ppl.py --config software/configs/a3_sink_opt125m.yaml    # attention-sink study (beyond the paper)
 python software/scripts/ppl.py --config software/configs/hpc2_ppl_llama2-7b.yaml     # LLaMA2-7B FP16 row
 python software/scripts/ppl.py --config software/configs/hpc5_ppl_llama2-7b_kv.yaml  # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows
+python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows (earlier weight fit)
+python software/scripts/ppl.py --config software/configs/w4_comp_ppl_llama2-7b.yaml  # the same rows with the compensated fit
 
 # a single configuration from flags
 python software/scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
@@ -92,7 +95,9 @@ python software/scripts/zeroshot.py --model facebook/opt-125m --limit 100       
 python software/scripts/zeroshot.py --config software/configs/a6_zeroshot_opt6.7b.yaml     # OPT-6.7B paper rows
 python software/scripts/zeroshot.py --config software/configs/hpc2_zeroshot_llama2-7b.yaml # LLaMA2-7B FP16 row
 python software/scripts/zeroshot.py --config software/configs/hpc5_zs_llama2-7b_kv.yaml     # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows
+python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows (earlier weight fit)
+python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_opt6.7b.yaml      # OPT-6.7B W4 rows, compensated fit
+python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_llama2-7b.yaml    # LLaMA2-7B W4 rows, compensated fit
 ```
 
 PIQA (acc_norm), WinoGrande (acc) and HellaSwag (acc_norm), 0-shot, with lm-eval on
@@ -118,6 +123,39 @@ A bit-exact Python model of the LGU, PE/RAC units and BQU; it is the reference t
 must match. The RTL test vectors are exported from it (see
 [hardware/README.md](../hardware/README.md)). Details in [omnilut/lut/README.md](omnilut/lut/README.md).
 
+### Extensions (this branch)
+
+Results are in the [top-level README](../README.md#extensions-this-branch) and
+[results/extensions/](../results/extensions/README.md). Configs and scripts keep the names used during
+the study; the code name is in brackets.
+
+```
+# E1 elastic bit-planes (e1)
+python software/scripts/ppl.py --config software/configs/e1_e7_opt1.3b.yaml              # hand-set policy
+python software/scripts/ppl.py --config software/configs/s3_static_opt1.3b.yaml          # extra bits per layer, for comparison
+python software/scripts/ppl.py --config software/configs/s3_heads_opt1.3b.yaml           # extra bits per head, for comparison
+python software/scripts/s4_search.py software/configs/s4_e1_opt1.3b.yaml                 # auto-tuned policy (s4)
+python software/scripts/attention_by_position.py                                         # attention by token position
+
+# E2 value-row skipping (e3)
+python software/scripts/ppl.py --config software/configs/e3_vskip_asbit50_opt1.3b.yaml
+python software/scripts/ppl.py --config software/configs/e1e3_opt1.3b.yaml               # E1 and E2 together
+python software/scripts/e3_exit_stats.py                                                 # how many tokens the bound decides
+
+# E3 integer LUT (e4): error on real tensors
+python software/scripts/e4_accuracy.py
+python software/scripts/e3_lut_formats.py                                                # other formats for the entries
+python software/scripts/e3_lut_stats.py                                                  # size of the entries
+
+# wider key range (e6_fixed): factor picked on validation, then tested
+python software/scripts/ppl.py --config software/configs/e6v_val_opt1.3b.yaml
+python software/scripts/ppl.py --config software/configs/e6v_test_opt1.3b.yaml
+```
+
+Ideas that did not pay off have their own configs: `e6_*`, `e6b_*`, `e6c_*` (key scales adapted to the
+prompt), `e7p3_*` (value clipping), `e9_e10_*` (outlier slots and mantissa-limited scales) and `e10_hw_*`.
+E4 (batched decode) changes only the hardware schedule and has no software part.
+
 ## Results
 
 All perplexities are WikiText-2 test with 2048-token chunks. Paper values are quoted
@@ -138,8 +176,8 @@ not rerun. Unless noted, AS-Bit is 25 % of key channels at b+1 bits.
 
 Every row is within 0.05 of the paper, except KV3 BC-UQ, which is 0.20 better. W4 is BCQ
 with one (zp, α) set per input channel for all outputs (`w_scale_dir: in`,
-`w_group_size: null`, `w_fit: comp`). Raw output: `results/a3_omni_opt1.3b.jsonl`,
-`results/bcq_gap_opt1.3b.jsonl` and `results/w4_comp_opt1.3b.log` (W4 rows). The paper leaves two details of BCQ key
+`w_group_size: null`, `w_fit: comp`). Raw output of the W4 rows: `results/w4_comp_opt1.3b.log`.
+The KV-only rows come from `a3_omni_opt1.3b.yaml`. The paper leaves two details of BCQ key
 calibration open; our defaults are to always keep the first token of each calibration
 window (`keep_first: 1`) and to fix the key offset at the BC-UQ midpoint while
 Algorithm 1 fits the scales α (`bcq_offset: mid`).

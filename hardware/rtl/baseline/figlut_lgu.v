@@ -1,11 +1,10 @@
-// FIGLUT baseline LUT generator (synthesis only), after FIGLUT (arXiv
-// 2503.06862): builds the 8-entry half-LUT of 4 raw FP16 activations with
-// adders only (14 FP16 adds, no multipliers; alpha is applied after the
-// lookup). Entry {s0,s1,s2} = s0*x0 + s1*x1 + s2*x2 + x3 (s = +1/-1, bit 1 = +1),
-// at e[16k+15:16k] with k = {s0,s1,s2}. The other 8 entries are the negations.
+// Baseline for synthesis only: FIGLUT's LUT generator (arXiv 2503.06862).
 //
-// Three adder levels (2, 4, 8 adds), each registered, like the 3-stage
-// Omni-LUT LGU (hardware/rtl/lut/lgu.v), so both run at the same clock.
+// Builds the 8-entry half-LUT of 4 raw FP16 activations with 14 adders and no
+// multipliers (FIGLUT applies alpha after the lookup):
+//   e[k] = s0*x0 + s1*x1 + s2*x2 + x3,   k = {s0,s1,s2}, 1 = +1
+// Entry k is at bits [16k+15:16k]; the other 8 entries are the negations.
+// Three registered adder levels, like the 3-stage Omni-LUT LGU (rtl/lut/lgu.v).
 `default_nettype none
 module figlut_lgu (
     input  wire         clk,
@@ -16,7 +15,7 @@ module figlut_lgu (
     function [15:0] neg(input [15:0] v); neg = {~v[15], v[14:0]}; endfunction
     wire [15:0] x0 = x[15:0], x1 = x[31:16], x2 = x[47:32], x3 = x[63:48];
 
-    // level 1: x3 +- x2                         (2 adds)
+    // level 1: x3 +- x2, 2 adders
     wire [15:0] l1p, l1m;
     fp_add #(.EW(5), .MW(10)) a1p (.a(x3), .b(x2),      .y(l1p));
     fp_add #(.EW(5), .MW(10)) a1m (.a(x3), .b(neg(x2)), .y(l1m));
@@ -26,7 +25,7 @@ module figlut_lgu (
         r1[1] <= l1p; r1[0] <= l1m; x0_1 <= x0; x1_1 <= x1;
     end
 
-    // level 2: (x3 +- x2) +- x1                 (4 adds), index {s1,s2}
+    // level 2: ... +- x1, 4 adders, index {s1,s2}
     wire [15:0] l2 [0:3];
     reg  [15:0] r2 [0:3];
     genvar i;
@@ -39,7 +38,7 @@ module figlut_lgu (
         x0_2 <= x0_1;
     end
 
-    // level 3: ... +- x0                        (8 adds), index {s0,s1,s2}
+    // level 3: ... +- x0, 8 adders, index {s0,s1,s2}
     wire [15:0] l3 [0:7];
     generate for (i = 0; i < 8; i = i + 1) begin : g3
         fp_add #(.EW(5), .MW(10)) a3 (.a(r2[i & 3]), .b((i >> 2) ? x0_2 : neg(x0_2)), .y(l3[i]));

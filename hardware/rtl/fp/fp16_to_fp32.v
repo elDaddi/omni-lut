@@ -1,5 +1,5 @@
-// Exact FP16 -> FP32 conversion (every FP16 value, subnormals included, is
-// an FP32 normal). NaN -> canonical FP32 quiet NaN. Combinational.
+// FP16 to FP32 conversion. Combinational and exact: every FP16 value, also a
+// subnormal one, is a normal FP32 value. NaN becomes the canonical quiet NaN.
 `default_nettype none
 module fp16_to_fp32 (
     input  wire [15:0] a,
@@ -15,8 +15,8 @@ module fp16_to_fp32 (
         lz = 0;
         for (i = 0; i < 10; i = i + 1)
             if (f[i]) lz = 9 - i;                 // leading zeros of f
-        fn = f << (lz + 1);                       // drop the leading one
-        es = 112 - lz;                            // f * 2^-24 = 1.fn * 2^(-15-lz)
+        fn = f << (lz + 1);                       // remove the leading one
+        es = 112 - lz;                            // biased FP32 exponent of a subnormal
         if (e == 5'h1f)
             y = (f != 0) ? 32'h7fc00000 : {s, 8'hff, 23'd0};
         else if (e == 0 && f == 0)

@@ -17,12 +17,12 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `lut/lgu.v` | LGU, three-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: the 8 half-LUT entries with 6 adders and 6 subtractors, as in the paper, plus `z = (t0+t1)+(t2+t3)` on plane 0. Stage 3 (plane 0): z folded into the full 16-entry LUT (16 FP16 adders). Output: 16 entries; the full LUT with z on plane 0, otherwise the half-LUT in entries 0..7. |
 | `lut/rac.v` | One RAC: reads the LUT with its 4 sign bits (plane 0: full LUT entry directly; other planes: half-LUT with sign flip), converts to FP32 and accumulates. The base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
 | `lut/pe.v` | One PE: a 16-entry FP16 LUT register shared by `NRAC` RACs (default 32), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` to the next PE. |
-| `array/lut_array.v` | The ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU and one Weight FIFO per row, and the output accumulator. |
-| `array/lut_core.v` | Buffers (activations, α, zp, step list, binary weights), the dataflow controller (FSM) `lut_array` and the OS-V output buffer. Start it, wait for `done`, read the results from the accumulator (WS) or the output buffer (OS-V). |
+| `array/lut_array.v` | The ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row (split into one part per PE), and the output accumulator. |
+| `array/lut_core.v` | The top module: buffers (activations, α, zp, step list, binary weights), the dataflow controller (FSM), `lut_array` and the OS-V output buffer. Start it, wait for `done`, read the results from the accumulator (WS) or the output buffer (OS-V). |
 | `array/accumulator.v` | Output accumulator for WS: one bank per array column, 32 FP32 adders per bank. Adds the folds. |
 | `array/kv_writer.v` | KV-cache write path. Places the BQU's bit-planes into `lut_core`'s buffers in the layout the array reads: a key token becomes a column of the key matrix (one column write per token, AS-Bit rows packed via a permutation table); value tokens become rows (4-token groups, one row write per bit-plane) plus their per-token zp and α. Any number of tokens can be written at a time: in decode one token is added, and a bit mask leaves the earlier tokens of its group unchanged. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V Weight FIFOs: one per row, split into one part per PE). |
-| `bqu/bqu.v` | Binary Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
+| `bqu/bqu.v` | Binary-coding Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
 | `baseline/fpe_pe.v` | One PE of the 64×64 FP16 baseline array (FP16 multiply + FP32 accumulate). Synthesis only. |
 | `baseline/figlut_lgu.v` | FIGLUT's adder-only LUT generator (14 FP16 adds, 3 stages). Synthesis only. |
 | `tb/tb_fp.v` | Checks each FP unit on about 240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
@@ -31,6 +31,9 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `tb/tb_bqu.v` | BQU on one golden case: every token's bit-planes, zp and α, and its latency; tokens back to back and with gaps. |
 | `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked. |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`); checks every output and prints the cycle count. Array size set by parameters (`-Ptb_core.ROWS=4`, ...). |
+
+Every file starts with a comment that says what the module does, its inputs and outputs, and its
+timing. The comments use the same names as the paper and this README.
 
 ## Array dataflows
 
@@ -144,6 +147,7 @@ Buffers are modelled as banked memories (a whole key column or value row segment
 ## Installation
 
 * **Linux / WSL:** `sudo apt install iverilog`
+* **Latency validation only:** Verilator 5 (`sudo apt install verilator`)
 * **Windows:** install Icarus Verilog 12 from <https://bleyer.org/icarus/> and tick
   "Add executable folder(s) to the user PATH" (GTKWave is included). Check with
   `iverilog -V` and `vvp -V` in a new terminal.
@@ -162,23 +166,61 @@ Vector generators: `hardware/scripts/gen_fp_vectors.py` (FP units, NumPy referen
 `hardware/scripts/export_test_vectors.py` (golden cases, plus `steps.txt` and `dims.txt` for the
 testbenches), `hardware/scripts/export_bqu_vectors.py` and `hardware/scripts/export_kv_vectors.py`.
 
-## Extension E10: mantissa-limited scales (off by default)
+## Extensions (this branch, all off by default)
 
-E10 keeps every scale that enters the LGU (key alphas, value steps, W4 weight
-alphas) on an m-bit mantissa grid (`software/omnilut/quant/outliers.py` `round_mantissa`,
-`w_scale_mant` in `software/omnilut/quant/weights.py`). The LGU's 4 scale multipliers
-`c_j = a_j·α_j` then only need the top m fraction bits of α: an 11 × (m+1)
-shift-add instead of an 11 × 11 multiply.
+With the default parameters the design is the one described above. The checks of `run_rtl_tests.py`
+run with the defaults.
 
-* `fp_mul #(.BW(m))` uses only the top `BW` fraction bits of `b` (default
-  `BW = MW`: the original multiplier, same netlist). Identical to the full
-  multiplier whenever the low `10 − m` fraction bits of `b` are zero.
-* `lgu #(.ALPHA_MB(m))`, passed down from `lut_core` / `lut_array` (default 10 =
-  off). The zero-point multipliers stay full FP16.
-* Checks: `python hardware/scripts/run_e10_rtl_tests.py` (m = 3 and 2): the multiplier
-  against the full one on every on-grid FP16 scale, then LGU, PE row and the
-  small core (OS-V and WS) bit-exact against the golden model on E10 vectors
-  (`hardware/scripts/export_e10_vectors.py`), plus a negative control (full-precision
-  scales must fail).
-* Synthesis: `python hardware/scripts/run_synth_e10.py` → `hardware/syn/results_e10.md`;
-  simulator energy tables: `python hardware/scripts/e10_energy.py`.
+### E3: integer LUT entries (`INT_LUT = 1`)
+
+In the paper's design the table entries are FP16 and every RAC has an FP32 adder. E3 makes the entries
+integers, so a RAC is an integer adder. One converter per output turns the final sum back into FP32.
+
+1. **Grid.** Every activation row m has one exponent `lsb`. An integer v in that row stands for
+   v × 2^lsb. The exponent comes from the row's largest activation and a bound computed offline
+   (`choose_lsb` in `software/omnilut/lut/fixed.py`), so the entries never overflow. `lut_core` reads
+   it from `lsb_mem[m]`.
+2. **LGU.** Stage 1 is unchanged (FP16 multipliers). Stage 2 converts the 4 products, and on plane 0
+   the 4 zero-point products, to integers and builds the table with integer adders. Stage 3 adds the
+   zero-point term with integer adders.
+3. **RAC.** `acc = base + entry`, or `base − entry` when the sign is flipped.
+4. **Output.** `fix_to_fp32` computes `acc × 2^lsb`, rounded once.
+
+| Parameter | Meaning | Value used |
+|---|---|---|
+| `INT_LUT` | 1 = integer entries | 1 |
+| `EB` | bits per LUT entry | 24 |
+| `AB` | bits of the accumulator | 32 |
+| `PREINV` | 1 = the weight memory already holds the inverted index for negative patterns, which saves the inverters in the RAC | 0 |
+
+Integer sums do not depend on the order of the additions, so WS and OS-V give the same bits. The cycle
+counts are the same as with FP16 entries.
+
+### Options that were tried and are not used
+
+| Parameter | What it does | Why it is not used |
+|---|---|---|
+| `BFP_S` (`lgu`, `rac`, `pe`) | block floating point: one exponent per table instead of one per row; the RAC shifts each entry | the shifter in every RAC costs more than the narrower entries save ([formats study](../../results/extensions/E3_lut_formats.md)) |
+| `ALPHA_MB` (`lgu`, `lut_array`, `lut_core`), `BW` (`fp_mul`) | the scales keep only m mantissa bits, so the 4 scale multipliers of the LGU shrink from 11 × 11 to 11 × (m+1) bits; the zero-point multipliers stay full | saves 0.7 % of the core area but costs 0.07 perplexity with W4 weights (code name E10) |
+
+### Extra files
+
+| File | Description |
+|---|---|
+| `fix/fp16_to_fix.v` | FP16 → `EB`-bit integer on the row's grid, rounded to nearest even (in the LGU). |
+| `fix/fix_to_fp32.v` | Integer sum → FP32, one per output lane. |
+| `pim/` | Two lookup / multiply units for DRAM banks, for an area comparison only. See [pim/README.md](pim/README.md). |
+| `tb/tb_fix.v` | The two converters against the golden model. |
+| `tb/tb_fp_mul_e10.v` | The smaller multiplier against the full one. |
+
+`tb_lgu.v`, `tb_pe_row.v` and `tb_core.v` take the same parameters and run the extension cases.
+
+### Checks
+
+| Command | What is compared with the golden model | Result |
+|---|---|---|
+| `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | @@E4@@ |
+| `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | @@BFP@@ |
+| `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | @@E10@@ |
+
+The scripts also run negative controls: cases with wrong settings that must fail.

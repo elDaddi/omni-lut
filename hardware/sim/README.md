@@ -47,10 +47,12 @@ hardware/scripts/run_sim.py tables, totals, Table VII-style breakdown, JSON
 | `models.py` | Model shapes (OPT-125m to 30B, LLaMA2/3, Mistral, Qwen3-8B, Qwen3-30B-A3B MoE). Add a model here or pass a dict in the YAML. | |
 | `workload.py` | The GEMMs of one decoder layer: 6–7 weight GEMMs (AW) and the two attention GEMMs (AA: `qk` = Q·Kᵀ, `av` = P·V). Prefill attention is tiled FlashAttention-style with tiles of 256; causal tiles above the diagonal are skipped. Also the DRAM traffic. | Sec. V-C |
 | `array.py` | Cycles and events for the three dataflows. | Sec. IV-D, Fig. 9–10 |
+| `rtl_timing.py` | Cycle formulas of our Verilog design, used with `timing: rtl` (see "RTL timing mode"). | |
 | `bqu.py` | BQU events: TSE min/max tree and BEA additions / subtractions. | Sec. IV-B, Eq. 6–9 |
 | `energy.py` | Prices the events. Components follow Table VII (PE array, LGU, BQU, FIFOs) plus accumulator, SRAM, DRAM and leakage. | Table VII, Fig. 11 |
 | `fp_array.py` | The 64×64 FP16 systolic array (FPE, and FIGLUT's FP backend for attention) and FIGLUT's LUT path. | Sec. V-D, Table I |
 | `simulate.py` | Runs prefill and all decode steps; sums per phase, per GEMM kind (`by_kind`: AW / AA) and, separately, the non-GEMM VPU work (`vpu`, `system_total`). | Fig. 14 |
+| `pim.py` | Extension study: attention computed next to the DRAM banks (`hardware/scripts/pim_study.py`). Not adopted. | |
 | `vpu.py` | Non-GEMM operators (softmax, LayerNorm, residual, activation, RoPE) on a VPU shared by all designs. Used only for end-to-end numbers. | Sec. VI-C |
 
 ## Core concept: LUT steps
@@ -226,6 +228,22 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
 * **Area efficiency** uses Table I areas (FPE 0.64, FIGLUT 1.03, Omni 0.53 mm²) to compare
   throughput on the paper's footing; our synthesized core is 0.963 mm².
 
+## Extensions (this branch)
+
+All settings are off by default; the results above do not use them.
+
+| Extension | Settings | What changes in the model |
+|---|---|---|
+| E1 elastic bit-planes | `e1_sink_tokens`, `e1_sink_planes`, `e1_recent`, `e1_old_planes` | LUT steps and DRAM bytes of Q·Kᵀ and P·V in decode, by token age |
+| E2 value-row skipping | `e3_v_skip` (share of value rows skipped), `e3_k_read_frac` (share of key planes read) | DRAM bytes and steps of P·V and Q·Kᵀ in decode |
+| E3 integer LUT | energy table `energy_*_e4_eb24_ab32.yaml` | energy only; the cycles stay the same |
+| E4 batched decode | `workload.batch`, `*_dataflow: auto`, `weight_buffer_kb` | see "Batch > 1" below |
+
+The shares for E2 are measured on OPT-1.3B in software and entered as numbers. The cycles and energy of
+the control logic for E1 and E2 are not modelled. Run all combinations with
+`python hardware/scripts/sim_combinations.py`; results in
+[results/extensions/README.md](../../results/extensions/README.md#all-combinations).
+
 ## Modelling assumptions
 
 1. **P·V in decode with OS-V.** With one broadcast LUT, P·V of one head has only 128
@@ -233,7 +251,7 @@ fig10_accuracy_efficiency). Additions, all assumptions where the paper is silent
    `av` becomes the only compute-bound decode op. The paper says the other LGUs are gated
    in OS-V. An alternative mapping where each row runs a different head with its own LGU
    and FIFO is available as `osv_attention_mapping: per_row_heads` (not in the paper).
-   **Batch > 1 (M5, extension).** `workload.batch` runs B identical requests together:
+   **Batch > 1 (extension E4, code name M5).** `workload.batch` runs B identical requests together:
    linear layers see M = B tokens (prefill B×T) and read their weights once; attention is
    per request (count × B). `prefill_aw_dataflow`, `prefill_aa_dataflow`,
    `decode_aw_dataflow`, `decode_aa_dataflow` override the dataflow per kind of op;

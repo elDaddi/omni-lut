@@ -1,8 +1,7 @@
-// E4 (extension), synthesis-only wrapper: the arithmetic of one accumulator
-// bank with INT_LUT = 1 (hardware/rtl/array/accumulator.v g_int) without its
-// storage: NRAC AB-bit integer adders, old (or 0) + din, registered.
-// The int -> FP32 converters on the read side are synthesized separately
-// (fix_to_fp32, one per output lane).
+// Wrapper for synthesis only: the NRAC integer adders of one accumulator bank with
+// INT_LUT = 1 (hardware/rtl/array/accumulator.v), without the storage.
+//   sum_q <= (first ? 0 : old) + din
+// The converters to FP32 are synthesized separately (fix_to_fp32).
 `default_nettype none
 module acc_adders_int #(
     parameter NRAC = 32,

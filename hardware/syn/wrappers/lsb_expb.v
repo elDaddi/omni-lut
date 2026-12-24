@@ -1,9 +1,10 @@
-// E3 follow-up, synthesis only (cost reference): exponent-add row bound
-// (software/omnilut/lut/lut_formats.py rule "expb"). Per cycle one group of 4
-// activations a_j (FP16) and, per a_j, the FP16 exponent fields of its NP
-// plane scales and its zero point. e_j = E(a_j) + max(E(alpha_j,p), E(zp_j)),
-// running max over the row; at the end lsb = min(lsb_bound, max + 3 - (EB-2)).
-// Only 5/6-bit adds and compares, no multiplier.
+// For synthesis only (cost estimate): finds the grid exponent of a row from the
+// exponents alone, with small adders and comparators and no multiplier (rule
+// "expb" in software/omnilut/lut/lut_formats.py). Studied, not used.
+//
+// Each cycle takes one group of 4 activations and the exponent fields of its scales
+// and zero points, and computes e_j = E(a_j) + max(E(alpha_j,p), E(zp_j)). The
+// result is lsb = min(lsb_bound, max(e_j over the row) + 3 - (EB - 2)).
 `default_nettype none
 module lsb_expb #(
     parameter EB = 16,
@@ -15,10 +16,10 @@ module lsb_expb #(
     input  wire [4*16-1:0]    a,           // 4 FP16 activations
     input  wire [4*NP*5-1:0]  ealpha,      // exponent fields of the plane scales
     input  wire [4*5-1:0]     ezp,         // exponent fields of the zero points
-    input  wire signed [9:0]  lsb_bound,   // bound-rule lsb of the row
+    input  wire signed [9:0]  lsb_bound,   // upper limit for lsb
     output wire signed [9:0]  lsb
 );
-    function [5:0] ef(input [4:0] f);       // E + 14 (field, 0 counted as 1)
+    function [5:0] ef(input [4:0] f);       // exponent field, 0 counts as 1
         ef = (f == 5'd0) ? 6'd1 : {1'b0, f};
     endfunction
     reg [6:0] gmax;
@@ -50,7 +51,7 @@ module lsb_expb #(
             end
         end
     end
-    // max - 28 = sum of the two unbiased exponents; + 3 - (EB - 2)
+    // rmax - 28 is the sum of the two unbiased exponents
     wire signed [9:0] le = $signed({3'b0, rmax}) - 10'sd28 + 10'sd3 - (EB - 2);
     assign lsb = (rany && le < lsb_bound) ? le : lsb_bound;
 endmodule

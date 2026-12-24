@@ -1,10 +1,11 @@
-// E3 follow-up, synthesis only (cost reference, no golden RTL check): integer
-// RAC for magnitude-class row grids (software/omnilut/lut/lut_formats.py
-// LutFormat("pclass")). Same read and EB-bit entries as rac.v INT_LUT, but NC
-// AB-bit accumulators: a table arrives with its class tag cls and is added
-// into acc[cls] (OS-V). Drain reads one accumulator at a time (drain_sel);
-// the classes are converted and added in FP32 after the array. WS mode uses
-// class 0 only (psum chain unchanged).
+// For synthesis only (cost estimate): RAC and PE with NC accumulators per RAC, one
+// per magnitude class of the tables (LutFormat "pclass" in
+// software/omnilut/lut/lut_formats.py). Studied, not used.
+//
+// Every table arrives with its class number cls and is added to accumulator cls
+// (OS-V). drain_sel picks the accumulator to read out; the classes are added in
+// FP32 outside the array. WS uses class 0 only. The rest is as in rac.v with
+// INT_LUT = 1.
 `default_nettype none
 module rac_pc #(
     parameter EB = 16,
@@ -56,7 +57,7 @@ module rac_pc #(
     end endgenerate
 endmodule
 
-// PE with NRAC rac_pc; the class tag travels with the LUT (one per table).
+// PE with NRAC rac_pc units; the class number travels with the LUT
 module pe_pc #(
     parameter NRAC = 32,
     parameter EB = 16,
@@ -90,7 +91,7 @@ module pe_pc #(
     output wire [31:0]        row_out
 );
     localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
-    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;   // row output line, as in pe.v
+    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;   // output line, as in pe.v
     always @(posedge clk) begin
         if (rst) begin
             lut_out <= 0; first_out <= 1'b0; cls_out <= 0; lut_valid_out <= 1'b0; w_out <= 0;

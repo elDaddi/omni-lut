@@ -1,9 +1,10 @@
-// E3 follow-up, synthesis only (cost reference, no golden RTL check): a RAC
-// that reads mini-float LUT entries {sign, E exponent bits, M mantissa bits}
-// (software/omnilut/lut/lut_formats.py LutFormat("mf")) and adds them into an
-// AB-bit integer accumulator: value = sig << (max(E,1) - 1), sig = {E != 0, M},
-// i.e. a per-entry shifter of up to 2^E - 2 positions in every RAC. Same read
-// (16:1 mux, half-LUT sign flip) and acc register as rac.v INT_LUT.
+// For synthesis only (cost estimate): RAC and PE for mini-float LUT entries
+// {sign, EW exponent bits, MW mantissa bits} (LutFormat "mf" in
+// software/omnilut/lut/lut_formats.py). Studied, not used.
+//
+// Every RAC shifts its entry by the entry's own exponent,
+//   value = {E != 0, M} << (max(E, 1) - 1),
+// and adds it to an AB-bit integer accumulator. The rest is as in rac.v and pe.v.
 `default_nettype none
 module rac_mf #(
     parameter EW = 4,
@@ -50,7 +51,7 @@ module rac_mf #(
     end
 endmodule
 
-// PE with a 16-entry mini-float LUT register and NRAC rac_mf (pe.v structure).
+// PE with a mini-float LUT register and NRAC rac_mf units, structure as in pe.v
 module pe_mf #(
     parameter NRAC = 32,
     parameter EW = 4,
@@ -80,7 +81,7 @@ module pe_mf #(
     output wire [31:0]        row_out
 );
     localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
-    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;   // row output line, as in pe.v
+    assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;   // output line, as in pe.v
     always @(posedge clk) begin
         if (rst) begin
             lut_out <= 0; first_out <= 1'b0; lut_valid_out <= 1'b0; w_out <= 0;

@@ -1,10 +1,12 @@
-// PIM study baseline: per-bank MAC unit in the style of P3-LLM's PCU
-// (arXiv 2511.06838): 4-bit key elements x FP8 (E4M3) query, fixed-point
-// products, adder trees, 32-bit accumulation. One 256-bit column read =
-// 64 nibbles = 2 tokens x 32 channels; the query (HD x 8 bit) is held in
-// registers and lane i takes channel chunk*32 + (i % 32).
-// Per-group scales are left out (favours the baseline).
-// Area study only (synthesized with Yosys + ASAP7, no timing closure).
+// Baseline for pim_lut_unit: multiply-accumulate unit next to one DRAM bank, in the
+// style of P3-LLM (arXiv 2511.06838). Used only for the area estimate in
+// results/extensions/pim/; not tested for function.
+//
+// One 256-bit column read holds 64 key elements of 4 bits: 2 tokens x 32 channels.
+// Lane i multiplies its element by the FP8 (E4M3) query value of channel
+// chunk*32 + (i % 32) as a fixed-point product, and two adder trees add the 32
+// products of each token to its AB-bit score. The scales of the key groups are
+// left out, which makes the baseline smaller.
 module pim_mac_unit #(parameter LANES = 64, HD = 128, AB = 32) (
     input  wire                    clk,
     input  wire                    rst,
@@ -33,9 +35,9 @@ module pim_mac_unit #(parameter LANES = 64, HD = 128, AB = 32) (
             reg signed [AB-1:0] ps;
             qq = q[chunk * 32 + (i % 32)];
             w = nibbles[4*i +: 4];
-            man = {|qq[6:3], qq[2:0]};                // hidden bit (subnormal when exp = 0)
+            man = {|qq[6:3], qq[2:0]};                // hidden bit, 0 for a subnormal
             p = $signed({1'b0, man}) * w;             // 4 x 4 -> signed 9 bit
-            ps = $signed(p) <<< qq[6:3];              // align by the exponent (fixed point)
+            ps = $signed(p) <<< qq[6:3];              // align by the exponent
             v[i] = qq[7] ? -ps : ps;
         end
     end

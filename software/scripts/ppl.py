@@ -98,6 +98,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                 if cfg.e3_tau is not None:
                     row.update(e3_tau=cfg.e3_tau, e3_mass_cap=cfg.e3_mass_cap, e3_rule=cfg.e3_rule,
                                **h.e3)
+                if cfg.e4_lut is not None:
+                    row.update(**h.e4)
                 if cfg.e1:
                     from omnilut.elastic import avg_planes
                     pl = avg_planes(cfg, seqlen)

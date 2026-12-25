@@ -43,11 +43,12 @@ from .binary_coding import decode, normalize_alpha, optimal_encode
 
 
 def _decode_rows(x, zp, alpha):
-    return decode(optimal_encode(x, zp, alpha), zp[:, None], alpha[:, None, :])
+    return decode(optimal_encode(x, zp, alpha), zp[:, None], alpha[:, None, :]), zp, alpha
 
 
 def fit_channel(x: torch.Tensor, bits: int, w_quant: str, start, rounds: int):
     """Quantize one input channel; x (S, G): S output blocks of G outputs.
+    Returns (dequantized x, zp (S,), alpha (S, bits)).
 
     BCQ: `rounds` rounds of Algorithm 1 from the scales `start`, which were
     fitted on this channel at the start of its block of channels.
@@ -80,10 +81,11 @@ def inverse_factor(H: torch.Tensor, damp: float) -> torch.Tensor:
 
 @torch.no_grad()
 def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
-                         rounds: int = 1) -> torch.Tensor:
+                         rounds: int = 1, scales: dict | None = None) -> torch.Tensor:
     """Fake-quantize w (outputs, inputs) given H = X^T X (inputs, inputs).
 
-    cfg: WeightQuantConfig with w_scale_dir "in"."""
+    cfg: WeightQuantConfig with w_scale_dir "in".
+    scales: a dict that receives the final zp (K, S) and alpha (K, S, bits)."""
     if cfg.w_scale_dir != "in":
         raise ValueError("the compensated fit needs w_scale_dir 'in' "
                          "(one scale set per input channel)")
@@ -99,6 +101,7 @@ def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
     W = w.float()[:, order]
     U = inverse_factor(H[order][:, order], cfg.w_damp)
     Q = torch.empty_like(W)
+    zps, alphas = [], []
     for s in range(0, K, block):
         e = min(s + block, K)
         B = e - s
@@ -113,8 +116,11 @@ def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
             alpha = fit["alpha"].reshape(B, S, -1)
         for i in range(B):
             start = None if zp is None else (zp[i], alpha[i])
-            q = fit_channel(W1[:, i].reshape(S, G), cfg.w_bits, cfg.w_quant,
-                            start, rounds).reshape(N)
+            q, zp_i, alpha_i = fit_channel(W1[:, i].reshape(S, G), cfg.w_bits, cfg.w_quant,
+                            start, rounds)
+            q = q.reshape(N)
+            zps.append(zp_i)
+            alphas.append(alpha_i)
             err = (W1[:, i] - q) / U1[i, i]
             Q[:, s + i] = q
             E[:, i] = err
@@ -122,6 +128,9 @@ def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
         W[:, e:] -= E @ U[s:e, e:]
     out = torch.empty_like(Q)
     out[:, order] = Q
+    if scales is not None:
+        back = order.argsort()
+        scales.update(zp=torch.stack(zps)[back], alpha=torch.stack(alphas)[back])
     return out.to(w.dtype)
 
 
@@ -218,7 +227,10 @@ def compensate_model(model: nn.Module, cfg, windows, verbose: bool = True) -> di
                 h.remove()
             for name in names:
                 w = mods[name].weight.data
-                q = compensated_quantize(w, H, cfg)
+                sc = {}
+                q = compensated_quantize(w, H, cfg, scales=sc)
+                if sc["zp"].shape[1] == 1:      # one set for all outputs: what the LUT datapath reads
+                    mods[name].lut_scales = (sc["zp"][:, 0], sc["alpha"][:, 0])
                 d, wf = q.float() - w.float(), w.float()
                 werr += d.pow(2).sum().item()
                 wtot += wf.pow(2).sum().item()

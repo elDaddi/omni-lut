@@ -160,6 +160,14 @@ class KVQuantConfig:
     # control: one static scale for all channels and prompts (no adaptation;
     # tests whether a gain is just a wider offline range)
     e6_fixed: float | None = None
+    # E3 in the READMEs (code E4): arithmetic of the lookup tables, simulated for
+    # every Q.K^T and P.V, and for the weight layers when the weights are 4-bit
+    # with one scale set per input channel (omnilut.lut.batched).
+    # "int": integer entries of e4_bits bits, 32-bit integer accumulators;
+    # "fp16": the paper's FP16 entries, FP32 accumulators; "exact": the same
+    # code path without datapath rounding. None: ordinary matmuls.
+    e4_lut: str | None = None
+    e4_bits: int = 24
 
     def __post_init__(self):
         if self.mode == "uniform":
@@ -226,6 +234,16 @@ class KVQuantConfig:
             if (self.e6_stat not in ("std", "range") or self.e6_center not in ("calib", "prompt")
                     or self.e6_pool not in ("channel", "head") or self.e6_ref not in ("all", "pos")):
                 raise ValueError("unknown e6_stat / e6_center / e6_pool")
+        if self.e4_lut is not None:
+            if self.e4_lut not in ("exact", "fp16", "int"):
+                raise ValueError(f"unknown e4_lut {self.e4_lut!r}")
+            if self.mode != "omni" or not self.needs_calibration or self.v_quant != "bcuq":
+                raise ValueError("e4_lut needs mode omni, calibrated keys and v_quant bcuq")
+            if (self.fp_first_tokens or self.v_rotate != "none" or self.e9_v_slots or self.e9_k_slots
+                    or self.k_scale_mant is not None or self.v_scale_mant is not None
+                    or self.v_clip is not None or self.s3_hi_layers or self.k_drop_zp
+                    or self.e6_tokens is not None):
+                raise ValueError("e4_lut combines with e1 and e3 only")
         if (self.e9_v_slots or self.e9_k_slots or self.k_scale_mant is not None
                 or self.v_scale_mant is not None) and (self.e1 or self.e3_tau is not None):
             raise ValueError("e9/e10 do not combine with e1/e3 yet")
@@ -314,6 +332,8 @@ class KVQuantConfig:
                 s += f"-r{w}x{p}"
             if self.e1_old_planes is not None and self.e1_old_planes != self.k_bits:
                 s += f"-o{self.e1_old_planes}"
+        if self.e4_lut is not None:
+            s += f"-lut{self.e4_lut}" + (str(self.e4_bits) if self.e4_lut == "int" else "")
         return s
 
 
@@ -430,7 +450,7 @@ class KVHook:
             return self
         if self.cfg.head_dim is None:
             self.cfg.head_dim = infer_head_dim(self.model)
-        if self.cfg.e1 or self.cfg.e3_tau is not None:
+        if self.cfg.e1 or self.cfg.e3_tau is not None or self.cfg.e4_lut is not None:
             from omnilut.elastic import ElasticAttention, tier_offsets
             if self.key_quantizers is None:
                 raise ValueError("e1 needs key_quantizers")
@@ -518,6 +538,7 @@ class KVHook:
         if self._stack is not None:
             if hasattr(self._stack, "e3_summary"):
                 self.e3 = self._stack.e3_summary()
+                self.e4 = self._stack.e4_summary()
             self._stack.close()
             self._stack = None
         return False

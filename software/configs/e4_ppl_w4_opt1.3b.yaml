@@ -1,0 +1,14 @@
+# As e4_ppl_opt1.3b.yaml with 4-bit weights (one scale set per input channel, the
+# paper's layout), so the weight layers run on the tables as well: every GEMM of
+# the transformer blocks. The weight fit runs once for all rows.
+models: [facebook/opt-1.3b]
+seqlen: 2048
+out: results/extensions/e4_ppl_w4_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {w_bits: 4, w_quant: bcq, w_scale_dir: in, w_group_size: null, w_fit: comp, w_nsamples: 128,
+           mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e4_lut: exact}
+  - {k_bits: 4, v_bits: 4, e4_lut: fp16}
+  - {k_bits: 4, v_bits: 4, e4_lut: int}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: int}

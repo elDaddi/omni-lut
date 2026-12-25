@@ -184,9 +184,9 @@ def decode_keys(x: torch.Tensor, q, ext: torch.Tensor, offsets, drop_zp=False) -
 
 # ---------------------------------------------------------------- value ladder
 
-def decode_values(x: torch.Tensor, bits: int, group_size, extra: int, offsets) -> dict:
-    """Per-token BC-UQ values with `extra` halving extension planes.
-    x (B, T, C) -> {d: V_hat with bits + d planes per token group}."""
+def encode_values(x: torch.Tensor, bits: int, group_size, extra: int):
+    """Per-token BC-UQ values with `extra` halving extension planes, x (B, T, C):
+    signs (B, T, groups, size, W), zp, alpha (B, T, groups, 1, W), restore."""
     signs, zp, alpha, _delta, _xmin, restore = bcuq_encode(x, bits, -1, group_size)
     if extra > 0:
         # Residual after the native planes, then continue the greedy BEA.
@@ -197,6 +197,12 @@ def decode_values(x: torch.Tensor, bits: int, group_size, extra: int, offsets) -
         s_ext = greedy_encode(r, torch.zeros_like(r), a_ext)
         signs = torch.cat([signs, s_ext], -1)
         alpha = torch.cat([alpha, a_ext], -1)
+    return signs, zp, alpha, restore
+
+
+def decode_values(x: torch.Tensor, bits: int, group_size, extra: int, offsets) -> dict:
+    """x (B, T, C) -> {d: V_hat with bits + d planes per token group}."""
+    signs, zp, alpha, restore = encode_values(x, bits, group_size, extra)
     W = alpha.shape[-1]
     out = {}
     for d in sorted(set(offsets)):
@@ -278,6 +284,11 @@ class ElasticAttention:
         self._blocks = {}
         self.e3_counts = dict(pairs=0, dropped=0, k_planes=0, max_planes=0, full_planes=0,
                               queries=0, mass_sum=0.0, mass_max=0.0)
+        self.lut = self.linears = None
+        if cfg.e4_lut is not None:
+            from omnilut.lut.batched import LutLinears, LutMath
+            self.lut = LutMath(cfg.e4_lut, cfg.e4_bits)
+            self.linears = LutLinears(model, self.lut)
 
     def _query_blocks(self, T, device):
         """[(a, b, causal, tiers)] for the query rows a..b-1 against the keys 0..b-1;
@@ -307,6 +318,8 @@ class ElasticAttention:
 
         @torch.no_grad()
         def hook(mod, args, kwargs, output):
+            if self.linears is not None:
+                self.linears.bypass = False
             h = kwargs.get("hidden_states", args[0] if args else None)
             B, T, _ = h.shape
             check_window(name, mod, T)
@@ -315,10 +328,13 @@ class ElasticAttention:
             blocks = self._query_blocks(T, h.device)
             offs = sorted({d for bl in blocks for d, *_ in bl[3]})
             extra = max(0, max(offs))
-            vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
-            vh = {d: x.float().view(B, T, KH, D).transpose(1, 2) for d, x in vh.items()}
+            if self.lut is not None:
+                vh = self._value_planes(v, extra, KH, D)
+            else:
+                vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
+                vh = {d: x.float().view(B, T, KH, D).transpose(1, 2) for d, x in vh.items()}
             out = torch.empty(B, H, T, D, device=h.device)
-            if cfg.e3_tau is not None:
+            if cfg.e3_tau is not None or self.lut is not None:
                 self._e3(name, q, k, vh, blocks, offs, extra, KH, out)
             else:
                 kh = decode_keys(k, self.kq[name], self.ext[name], offs,
@@ -343,6 +359,28 @@ class ElasticAttention:
             return new
         return hook
 
+    def _value_planes(self, v, extra, KH, D):
+        """Values as the LUT datapath reads them: signs (B, KH, T, D, W), zp (B, KH, T),
+        alpha (B, KH, T, W) and the running table bound per query (B, KH, T)."""
+        from omnilut.lut.batched import running_group_bound
+        if self.cfg.v_group_size != D:
+            raise ValueError(f"e4_lut needs one value scale set per head (v_group_size {D})")
+        signs, zp, alpha, _ = encode_values(v, self.cfg.v_bits, D, extra)
+        signs, alpha = signs.transpose(1, 2), alpha[..., 0, :].transpose(1, 2)
+        zp = zp[..., 0].transpose(1, 2)
+        return signs, zp, alpha, running_group_bound(alpha, zp)
+
+    def _lut_pv(self, p, pair_planes, values, kv, a, b):
+        """P.V through the lookup tables. p (B, h, Tq, Tk); a pair reads the value
+        planes its tier has, so plane i sees p with the other pairs set to zero."""
+        signs, zp, alpha, bound = values
+        lsb = self.lut.grid(p.amax(-1), bound[:, kv, a:b])
+        acc = 0
+        for i in range(int(pair_planes.max())):
+            acc = acc + self.lut.plane(p * (pair_planes > i), alpha[:, kv, :b, i], signs[:, kv, :b, :, i],
+                                       lsb, zp[:, kv, :b] if i == 0 else None)
+        return self.lut.finish(acc, lsb)
+
     def _e3(self, name, q, k, vh, blocks, offs, extra, KH, out):
         """E3 V-row skipping, on the native planes or on E1's plane tiers. Fills out.
 
@@ -351,7 +389,10 @@ class ElasticAttention:
         |q|-weighted alpha of the planes its tier has left. A pair is tested only
         while it has planes left; dropped pairs leave the softmax and P.V.
         e3_rule "final": no bound; all planes are scored, then a pair is dropped
-        when its score is more than tau below the query's best score."""
+        when its score is more than tau below the query's best score.
+        e3_tau None (e4_lut only): all planes are scored and nothing is dropped.
+        With e4_lut the scores and P.V go through the lookup-table arithmetic;
+        partial scores are read out of the accumulators after each plane."""
         cfg, kq = self.cfg, self.kq[name]
         B, H, T, D = q.shape
         dev = q.device
@@ -368,13 +409,21 @@ class ElasticAttention:
         a_t = {d: (full * (col[None] < (bits + d).clamp(1, W)[:, None])).view(KH, D, W) for d in offs}
         p_t = {d: int((bits.max() + d).clamp(1, W).item()) for d in offs}   # planes of the tier
         n_planes = max(p_t.values())
-        final = cfg.e3_rule == "final"
+        final = cfg.e3_rule == "final" or cfg.e3_tau is None
+        lut = self.lut
+        if lut is not None:
+            from omnilut.lut.batched import group_bound
+            order = torch.sort(-bits.view(KH, D), dim=-1, stable=True).indices   # AS-Bit packing
+            zph = zp.view(KH, D)
+            k_bound = torch.stack([group_bound(full.view(KH, D, W)[i], zph[i], order[i]) for i in range(KH)])
         hc = max(1, self.head_chunk // 2)
         cnt = self.e3_counts
         for a, b, causal, tiers in blocks:
             pair_planes = torch.zeros(b - a, b, dtype=torch.int8, device=dev)
+            v_planes = torch.zeros_like(pair_planes)
             for d, m, lo, hi in tiers:
                 pair_planes[:, lo:hi][m] = p_t[d]
+                v_planes[:, lo:hi][m] = max(1, min(cfg.v_bits + extra, cfg.v_bits + d))
             for h0 in range(0, H, hc):
                 h1 = min(H, h0 + hc)
                 kv = torch.arange(h0, h1, device=dev) // (H // KH)           # K/V head of each query head
@@ -384,22 +433,41 @@ class ElasticAttention:
                 ah = {d: x[kv] for d, x in a_t.items()}                      # (h, D, W)
                 mag = {} if final else {d: torch.einsum("bhtd,hdp->bhtp", qh.abs(), x) for d, x in ah.items()}
                 s = torch.zeros(shape, device=dev)
+                if lut is not None:
+                    lsb = lut.grid(qh.abs().amax(-1), k_bound[kv][None, :, None])
+                    acc = {d: 0 for d in offs}
+
+                    def add_plane(d, lo, hi, j):
+                        acc[d] = acc[d] + torch.stack([lut.plane(
+                            qh[:, i], ah[d][i, :, j], sg[:, i, lo:hi, :, j].transpose(-1, -2),
+                            None if lsb is None else lsb[:, i], zph[kv[i]] if j == 0 else None, order[kv[i]])
+                            for i in range(h1 - h0)], 1)
                 alive = causal.expand(shape).clone()
                 dropped_at = torch.zeros(shape, dtype=torch.int8, device=dev)
                 bound = None if cfg.e3_mass_cap is None else torch.full(shape, float("inf"), device=dev)
                 if final:
                     for d, m, lo, hi in tiers:                               # every plane of the tier
+                        if lut is not None:
+                            for j in range(p_t[d]):
+                                add_plane(d, lo, hi, j)
+                            s[..., lo:hi] += lut.finish(acc.pop(d), lsb) * m
+                            continue
                         kd = torch.einsum("bhtdp,hdp->bhtd", sg[:, :, lo:hi], ah[d])
                         s[..., lo:hi] += (qh @ kd.transpose(-1, -2)) * m
                     best = s.masked_fill(~causal, float("-inf")).amax(-1, keepdim=True)
-                    dropped_at[causal & (s < best - cfg.e3_tau)] = n_planes  # only marks the pair as dropped
+                    if cfg.e3_tau is not None:
+                        dropped_at[causal & (s < best - cfg.e3_tau)] = n_planes  # only marks the pair as dropped
                 for j in range(0 if final else n_planes):
                     u = torch.zeros(shape, device=dev)
                     for d, m, lo, hi in tiers:
                         if j >= p_t[d]:
                             continue
-                        kj = sg[:, :, lo:hi, :, j] * ah[d][None, :, None, :, j]    # (B, h, Tk, D)
-                        s[..., lo:hi] += (qh @ kj.transpose(-1, -2)) * m
+                        if lut is not None:
+                            add_plane(d, lo, hi, j)
+                            s[..., lo:hi] = torch.where(m, lut.finish(acc[d], lsb), s[..., lo:hi])
+                        else:
+                            kj = sg[:, :, lo:hi, :, j] * ah[d][None, :, None, :, j]    # (B, h, Tk, D)
+                            s[..., lo:hi] += (qh @ kj.transpose(-1, -2)) * m
                         u[..., lo:hi] += mag[d][..., j + 1:].sum(-1, keepdim=True) * m
                     testable = alive & (pair_planes > j + 1)
                     if not testable.any():
@@ -417,8 +485,13 @@ class ElasticAttention:
                     ok = torch.zeros_like(ok_sorted).scatter(-1, idx, ok_sorted)
                     dropped = dropped & ok
                 p = torch.softmax(s.masked_fill(~(causal & ~dropped), float("-inf")), -1)
-                out[:, h0:h1, a:b] = sum((p[..., lo:hi] * m) @ vh[d][:, kv, lo:hi]
-                                         for d, m, lo, hi in tiers)
+                if lut is not None:
+                    out[:, h0:h1, a:b] = self._lut_pv(p, v_planes, vh, kv, a, b)
+                else:
+                    out[:, h0:h1, a:b] = sum((p[..., lo:hi] * m) @ vh[d][:, kv, lo:hi]
+                                             for d, m, lo, hi in tiers)
+                if cfg.e3_tau is None:
+                    continue                                                 # nothing dropped, nothing to count
                 planes = pair_planes.expand_as(dropped_at)
                 if not final:
                     planes = torch.where(dropped, dropped_at, planes)
@@ -447,11 +520,23 @@ class ElasticAttention:
                     e3_dropped_mass_mean=round(c["mass_sum"] / max(c["queries"], 1), 6),
                     e3_dropped_mass_max=round(c["mass_max"], 4))
 
+    def e4_summary(self) -> dict:
+        if self.lut is None:
+            return {}
+        return dict(self.lut.summary(), lut_weight_layers=len(self.linears.mods))
+
     def __enter__(self):
+        if self.linears is not None:
+            self.linears.__enter__()
+
+            def bypass(_m, _a):         # the block's own output is replaced: skip its lookups
+                self.linears.bypass = True
         mods = dict(self.model.named_modules())
         for name in self.kq:
             attn = mods[name]
             check_block(name, attn, self.cfg.key_rope)
+            if self.linears is not None:
+                self.handles.append(attn.register_forward_pre_hook(bypass))
             self.handles.append(attn.register_forward_hook(self.hook_fn(name), with_kwargs=True))
         return self
 
@@ -459,6 +544,8 @@ class ElasticAttention:
         for hd in self.handles:
             hd.remove()
         self.handles.clear()
+        if self.linears is not None:
+            self.linears.close()
 
     def __exit__(self, *exc):
         self.close()

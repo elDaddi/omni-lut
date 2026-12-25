@@ -196,6 +196,48 @@ integers, so a RAC is an integer adder. One converter per output turns the final
 Integer sums do not depend on the order of the additions, so WS and OS-V give the same bits. The cycle
 counts are the same as with FP16 entries.
 
+### E1 elastic bit-planes and E2 value-row skipping, decode (`E12 = 1`, `LANE_EN = 1`, `VEXT = 1`)
+
+E1 gives each cached token a number of bit-planes that depends on its position (the attention sink
+and the newest tokens get more, old tokens may get fewer). E2 skips the value rows of tokens whose
+score cannot matter, so those rows are never fetched. Golden model:
+`software/omnilut/lut/golden_model/elastic_hw.py`. Prefill is unchanged.
+
+1. **Write.** The BQU writes each token once, with the most planes it will ever be read with: for
+   values `alpha_i = delta·2^(bits−2−i)` continues the halving (`bqu.v`, `VEXT = 1`, input
+   `in_planes`); for keys the extra planes are more calibrated alphas per channel. The tier of a
+   position comes from a few comparators on the cache length (`e12/e12_walk.v`). Ageing is just
+   reading fewer planes: nothing is re-encoded.
+2. **Q·Kᵀ in two OS-V passes.** MAIN: the old tokens, all with the same planes. RING: the sink and
+   recent tokens. In the ring pass the lanes are sorted by plane offset, so the lanes that read a step
+   are always a prefix (`n < tier_cum[step_e[s]]`): each PE's FIFO entry carries how many of its RACs
+   read the step (6 bits), and a RAC that does not read keeps its sum (`pe.v`, `LANE_EN`). Key rows are sorted by bit width and
+   padded to groups of 4.
+3. **Segments.** The steps run plane by plane. At every test plane of a tier the controller sends the
+   tile out (`step_seg`), clears the sums and goes on, so each token has its score after n planes as
+   a sum of segments. Each extra segment costs COLS + NRAC + 5 cycles per tile.
+4. **Bound unit** (`e12/e2_bound.v`). For token 0 of tile 0 it takes LGU 0's output: the most a
+   plane can add, `B = Σ|a_j·α_j|`, is the half-LUT entry at the sign pattern of the products, so no
+   adder is needed. FP32 sums per (tier, plane), then the suffix sums U[t][n] (what the remaining
+   planes can still add).
+5. **Skip unit** (`e12/e2_skip.v`, one lane; the simulator uses 32). Pass 1 (with the softmax max):
+   `M_j = max(x_j − U_j)` over all tokens. Then `th_j = M_j − tau`. Pass 2: a token is kept unless
+   `x_jt + U_jt < th_jt`. This gives the same decisions as the software rule (maximum over survivors,
+   test after every plane); `elastic_hw.py` has the argument and `test_elastic_hw.py` checks it.
+6. **P·V** on the kept rows only, listed by the address generator, sorted by planes. Planes beyond the
+   native ones use the last native alpha halved, made by four exponent shifters in front of LGU 0
+   (`fp/fp16_exp_shift.v`, `vext`, `vb`, `row_planes`).
+
+Not built: early exit on key planes (every key plane is read) and a cap on the skipped mass.
+
+| File | Description |
+|---|---|
+| `e12/e2_bound.v` | E2 bound unit: per (tier, plane) FP32 sums of the LUT entry at the products' sign pattern, then suffix sums U. |
+| `e12/e2_skip.v` | E2 skip unit, one lane: cumulative segment sums, running maxima, thresholds, keep bit and score per token. |
+| `e12/e12_walk.v` | Tier comparators (sink / recent windows / old from the cache length) and the walker that lists the main, ring and kept-row tokens. |
+| `fp/fp16_exp_shift.v` | `y = a·2^−k` in FP16, round to nearest even (value extension alphas). |
+| `tb/tb_e12.v` | Both Q·Kᵀ passes on `lut_core` (every segment, U table), the skip unit fed from the core's output, the walker, and P·V with the value ladder. |
+
 ### Options that were tried and are not used
 
 | Parameter | What it does | Why it is not used |
@@ -222,5 +264,6 @@ counts are the same as with FP16 entries.
 | `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | 122 of 122 pass |
 | `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | 7 of 7 pass |
 | `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | 68 of 68 pass |
+| `python hardware/scripts/run_e12_rtl_tests.py --full` | E1 + E2: 5 policies (hand-set and auto-tuned) on the small and the full array, every segment sum, U table, skip decisions and scores, lane lists, P·V outputs; BQU with extension planes | 25 of 25 pass |
 
 The scripts also run negative controls: cases with wrong settings that must fail.

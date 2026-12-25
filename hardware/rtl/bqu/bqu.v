@@ -29,6 +29,14 @@
 // in_set (for example the head) travels with the token, so tokens of different
 // sets can follow each other directly.
 //
+// VEXT = 1 (extension E1, off by default): a Value token is written with
+// in_planes planes (bits..BMAX), the most it will ever be read with (the sink's
+// planes for a sink token, else those of the newest recent tier):
+//   alpha_i = delta * 2^(bits-2-i) for i < in_planes
+// so the extension planes continue the halving. Keys need no change: their
+// extension planes are more calibrated alphas per channel. VEXT = 0: in_planes
+// is not used.
+//
 // Bit order: channel c of in_x and key_zp at [16c +: 16]; key_alpha of channel c,
 // plane i at [16(c*BMAX+i) +: 16]; out_signs of plane i at [D*i +: D], 1 = +1;
 // out_alpha of plane i at [16i +: 16]. out_zp and out_alpha are 0 for Keys.
@@ -36,13 +44,15 @@
 module bqu #(
     parameter D    = 128,         // head dimension, a power of two, at least 4
     parameter BMAX = 5,           // bit-planes: 4-bit Keys need 5 with AS-Bit
-    parameter SW   = 5            // width of the calibration set number
+    parameter SW   = 5,           // width of the calibration set number
+    parameter VEXT = 0            // 1 = Value extension planes (E1), see above
 ) (
     input  wire                 clk,
     input  wire                 rst,
     input  wire                 in_valid,
     input  wire                 in_path,      // 0 = Value, 1 = Key
     input  wire [2:0]           in_bits,      // Value bit width, 1..BMAX
+    input  wire [3:0]           in_planes,    // VEXT: Value planes written, bits..BMAX
     input  wire [SW-1:0]        in_set,       // Key calibration set of this token
     input  wire [16*D-1:0]      in_x,
     output wire [BMAX:0]        key_req,      // stages that read Key constants in this cycle
@@ -73,6 +83,7 @@ module bqu #(
     reg [2:0]           bits [1:NS];
     reg [16*D-1:0]      x    [1:T+2];          // needed until r = x - zp
     reg [SW-1:0]        set  [1:NS-1];
+    reg [3:0]           pln  [1:T+1];          // VEXT: planes written
 
     // ---------------- stages 1..T: min / max tree ----------------
     // level l holds D >> l values; level 0 is the input
@@ -129,7 +140,7 @@ module bqu #(
             wire [15:0] p2  = {1'b0, ef, 10'd0};
             wire [15:0] y;
             fp_mul #(5, 10) u_m (.a(zd_delta), .b(p2), .y(y));
-            assign alpha_w[16*i +: 16] = (i < bits[T+1]) ? y : 16'd0;
+            assign alpha_w[16*i +: 16] = (i < ((VEXT != 0) ? pln[T+1] : {1'b0, bits[T+1]})) ? y : 16'd0;
         end
     endgenerate
     reg [15:0]          al_zp;
@@ -174,6 +185,8 @@ module bqu #(
         // data
         x[1] <= in_x;
         for (k = 2; k <= T + 2; k = k + 1) x[k] <= x[k-1];
+        pln[1] <= in_planes;
+        for (k = 2; k <= T + 1; k = k + 1) pln[k] <= pln[k-1];
         set[1] <= in_set;
         for (k = 2; k <= NS - 1; k = k + 1) set[k] <= set[k-1];
         // zp, delta

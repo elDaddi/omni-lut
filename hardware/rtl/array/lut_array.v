@@ -23,6 +23,11 @@
 //   - Option own_lgu = 1: row r uses LGU r, for weights with one scale set per
 //     COLS*NRAC outputs. Tested, but not used by the reported configurations.
 //
+// E12 = 1 (extensions E1/E2, decode only, off by default): every OS-V FIFO
+// entry also carries the number of the PE's RACs that read the step (the first
+// ones: RAC n reads iff n < count, pe LANE_EN), and LGU 0's output is
+// brought out for the E2 bound unit (lgu0_valid, lgu0_lut). See lut_core.v.
+//
 // Timing: an LGU input in cycle t is in the LUT register of PE (r, 0) in t+4 and
 // the partial sum is visible in t+5; add c cycles for PE (r, c).
 `default_nettype none
@@ -37,7 +42,8 @@ module lut_array #(
     parameter EB = 16,            // LUT entry width, 16 when INT_LUT = 0
     parameter AB = 32,            // accumulator width with INT_LUT = 1
     parameter PREINV = 0,         // 1 = pre-inverted index, see lgu.v
-    parameter WS_OVERLAP = 0      // 1 = overlapped WS folds, see lut_core.v
+    parameter WS_OVERLAP = 0,     // 1 = overlapped WS folds, see lut_core.v
+    parameter E12 = 0             // 1 = extensions E1/E2 (lane enables in the FIFO entries)
 ) (
     input  wire                      clk,
     input  wire                      rst,
@@ -64,7 +70,8 @@ module lut_array #(
     input  wire [15:0]               seq_f,
     // OS-V Weight FIFOs: one entry holds the patterns of one step for all PEs
     input  wire                      fifo_push,
-    input  wire [4*NRAC*COLS*ROWS-1:0] fifo_din,
+    //   E12: PE P's part is 4*NRAC pattern bits, then the lane count ($clog2(NRAC) + 1 bits)
+    input  wire [(4*NRAC + ((E12 != 0) ? $clog2(NRAC) + 1 : 0))*COLS*ROWS-1:0] fifo_din,
     // clear the partial sums (OS-V)
     input  wire                      acc_clr,
     // OS-V output lines, lane r*COLS + c = PE (r, c)
@@ -76,9 +83,14 @@ module lut_array #(
     input  wire [AW-1:0]             acc_base,
     input  wire                      acc_first,
     input  wire [AW-1:0]             rd_addr,
-    output wire [32*NRAC*COLS-1:0]   rd_data
+    output wire [32*NRAC*COLS-1:0]   rd_data,
+    // LGU 0 output (E12: E2 bound unit in lut_core)
+    output wire                      lgu0_valid,
+    output wire [16*EB-1:0]          lgu0_lut
 );
     localparam PW = 4 * NRAC;            // pattern bits per PE
+    localparam CW = $clog2(NRAC) + 1;               // E12 lane count width
+    localparam FW = PW + ((E12 != 0) ? CW : 0);     // FIFO entry per PE: patterns [+ lane count]
     localparam FD = (COLS > 4) ? 1 << $clog2(COLS + 4) : 8;   // Weight FIFO depth: PE column c holds up to 4 + c entries
 
     // Nets between PEs are arrays, not one wide bus: this simulates much faster.
@@ -98,6 +110,9 @@ module lut_array #(
                        .out_lut(l_lut[r]));
         end
     endgenerate
+
+    assign lgu0_valid = l_valid[0];
+    assign lgu0_lut   = l_lut[0];
 
     // WS_OVERLAP: delay the fold and pass flags by the LGU latency (3 cycles)
     wire l_fold [0:ROWS-1];
@@ -127,7 +142,7 @@ module lut_array #(
     wire               p_pass  [0:ROWS*COLS-1];
     wire [4*NRAC-1:0]  p_w     [0:ROWS*COLS-1];
     wire [32*NRAC-1:0] p_psum  [0:ROWS*COLS-1];
-    wire [4*NRAC-1:0]  fifo_dout [0:ROWS*COLS-1];
+    wire [FW-1:0]      fifo_dout [0:ROWS*COLS-1];
     generate
         for (r = 0; r < ROWS; r = r + 1) begin : g_row
             for (c = 0; c < COLS; c = c + 1) begin : g_col
@@ -144,11 +159,20 @@ module lut_array #(
                 wire [4*NRAC-1:0]  w_src  = (WS_OVERLAP != 0 || r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
                 // this PE's part of the row's Weight FIFO
-                fifo #(.W(PW), .DEPTH(FD)) u_fifo (.clk(clk), .rst(rst),
-                    .push(fifo_push & pe_en[P]), .din(fifo_din[PW*P +: PW]),
+                fifo #(.W(FW), .DEPTH(FD)) u_fifo (.clk(clk), .rst(rst),
+                    .push(fifo_push & pe_en[P]), .din(fifo_din[FW*P +: FW]),
                     .pop(p_valid[P] & ~mode_ws), .dout(fifo_dout[P]), .empty(), .full());
+                wire [NRAC-1:0] l_en;
+                if (E12 != 0) begin : g_len
+                    genvar ln;
+                    for (ln = 0; ln < NRAC; ln = ln + 1) begin : g_ln
+                        assign l_en[ln] = (ln < fifo_dout[P][PW +: CW]);
+                    end
+                end else begin : g_nolen
+                    assign l_en = {NRAC{1'b1}};
+                end
                 pe #(.NRAC(NRAC), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
-                     .WS_OVERLAP(WS_OVERLAP)) u_pe (
+                     .WS_OVERLAP(WS_OVERLAP), .LANE_EN(E12 != 0)) u_pe (
                     .clk(clk), .rst(rst), .mode_ws(mode_ws),
                     .lut_load(src_valid & pe_en[P]), .lut_in(src_lut),
                     .first_in(src_first),
@@ -157,12 +181,13 @@ module lut_array #(
                     .fold_in(src_fold), .pass_in(src_pass),
                     .fold_out(p_fold[P]), .pass_out(p_pass[P]),
                     .w_load(w_en), .w_in(w_src), .w_out(p_w[P]),
-                    .w_stream(fifo_dout[P]),
+                    .w_stream(fifo_dout[P][PW-1:0]),
                     .rac_en(p_valid[P]),
                     .rac_pass(mode_ws & ws_pass[r]),
                     .acc_clr(acc_clr),
                     .psum_in(ps_src), .psum_out(p_psum[P]),
-                    .out_en(out_en), .out_sel(out_sel), .row_out(row_data[32*P +: 32]));
+                    .out_en(out_en), .out_sel(out_sel), .row_out(row_data[32*P +: 32]),
+                    .lane_en(l_en));
             end
         end
     endgenerate

@@ -239,8 +239,12 @@ All settings are off by default; the results above do not use them.
 | E3 integer LUT | energy table `energy_*_e4_eb24_ab32.yaml` | energy only; the cycles stay the same |
 | E4 batched decode | `workload.batch`, `*_dataflow: auto`, `weight_buffer_kb` | see "Batch > 1" below |
 
-The shares for E2 are measured in software on OPT-6.7B and entered as numbers. The cycles and energy of
-the control logic for E1 and E2 are not modelled. Run all combinations with
+The shares for E2 are measured in software on OPT-6.7B and entered as numbers. With
+`e12_hw: true` the simulator follows the RTL of E1 and E2 (`sim/e12.py`): Q·Kᵀ as a main and a ring
+pass, every key plane read (`e3_k_read_frac` is ignored), one more tile read-out per segment, FIFO
+entries with a lane count, the energy of the added logic and the leakage of its area (both from
+`hardware/syn/results_e12.json`). Without it E1 and E2 are averages and their logic is not counted;
+`sim_combinations.py` uses the averages. Run all combinations with
 `python hardware/scripts/sim_combinations.py`; results in
 [results/extensions/README.md](../../results/extensions/README.md#all-combinations).
 

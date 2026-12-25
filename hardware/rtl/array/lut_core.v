@@ -43,6 +43,27 @@
 //   WS, WS_OVERLAP    (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 9      (ROWS > COLS + 2)
 //   OS-V              M*CTV*(NS + NRAC + COLS + 5) + 3
 //
+// E12 = 1 (extensions E1 elastic bit-planes + E2 value-row skipping, decode
+// only, off by default; golden software/omnilut/lut/golden_model/elastic_hw.py).
+// Extra buffers, loaded like the others:
+//   step_e[s]      tiers (a prefix of the tile's tiers) that read step s
+//   step_seg[s]    1: step s ends a segment
+//   tier_cum[e]    lanes of the first e tiers (the tile's lanes are ordered by tier)
+//   nseg           segments per OS-V tile
+//   bound_en       feed the E2 bound unit (Q.K^T passes)
+//   vext, vb, row_planes[k]   value ladder: row k reads row_planes[k] planes; plane
+//                  i >= vb uses alpha_mem[k*B + vb-1] shifted right by i-vb+1
+//                  (fp16_exp_shift); alpha = 0 from row_planes[k] on
+// OS-V changes:
+//   - lane n reads step s iff n < tier_cum[step_e[s]]: every PE's FIFO entry
+//     carries how many of its RACs read the step (they are the first ones);
+//   - after a step with step_seg = 1 the tile is sent out to its own words,
+//     rd_row word ((m*CTV + ct)*nseg + seg)*NRAC + j, the partial sums are
+//     cleared and streaming resumes (COLS + NRAC + 5 cycles per extra segment);
+//   - LGU 0's output goes to e2_bound (token 0, tile 0 only); u_flat holds its U
+//     table after done.
+// WS (prefill) is unchanged.
+//
 // INT_LUT = 1 (extension E3): integer LUT entries and integer RACs, see lgu.v.
 // lsb_mem[m] holds the grid exponent of activation row m (fixed.choose_lsb), and
 // the result words are integers in units of 2^lsb_mem[m]. With PREINV = 1, w_mem
@@ -68,7 +89,10 @@ module lut_core #(
     parameter AB = 32,            // accumulator width with INT_LUT = 1
     parameter PREINV = 0,         // 1 = pre-inverted index
     parameter LSB_D = 1024,       // depth of lsb_mem (activation rows)
-    parameter WS_OVERLAP = 0      // 1 = overlapped WS folds
+    parameter WS_OVERLAP = 0,     // 1 = overlapped WS folds
+    parameter E12 = 0,            // 1 = extensions E1/E2 in OS-V, see above
+    parameter NT = 4,             // E2 bound unit: tiers per pass
+    parameter PMAX = 10           // E2 bound unit: planes
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -100,6 +124,9 @@ module lut_core #(
     input  wire [16*PW_B-1:0]        pw_alpha
 );
     localparam CN = COLS * NRAC;
+    localparam PW = 4 * NRAC;                        // FIFO entry per PE: patterns
+    localparam CW = $clog2(NRAC) + 1;
+    localparam FW = PW + ((E12 != 0) ? CW : 0);      //   [+ lane count]
 
     // ---------------- buffers ----------------
     reg [15:0] act_mem   [0:ACT_D-1];
@@ -109,6 +136,14 @@ module lut_core #(
     reg [7:0]  step_i    [0:STEP_D-1];
     reg [3:0]  w_mem     [0:W_D-1];
     reg [7:0]  lsb_mem   [0:LSB_D-1];   // grid exponent of activation row m (INT_LUT)
+    // E12 buffers and configuration (unused when E12 = 0)
+    reg [2:0]  step_e    [0:STEP_D-1];
+    reg        step_seg  [0:STEP_D-1];
+    reg [15:0] tier_cum  [0:NT];
+    reg [3:0]  row_planes [0:K_D-1];
+    reg [3:0]  nseg;
+    reg        bound_en, vext;
+    reg [3:0]  vb;
 
     integer wq, pr;
     always @(posedge clk) begin
@@ -146,6 +181,9 @@ module lut_core #(
     reg [15:0] ct, f, m;   // column tile, fold, token
     reg        mode;       // latched mode_ws
     reg        own;        // latched sets
+    reg [3:0]  seg;        // E12: segment of the current OS-V tile
+    reg        seg_more;   // E12: a segment is being sent, streaming resumes at kres
+    reg [15:0] kres;
 
     wire [15:0] CTW = (N + CN - 1) / CN;               // WS column tiles
     wire [15:0] F   = (NS + ROWS - 1) / ROWS;          // WS folds
@@ -158,6 +196,7 @@ module lut_core #(
         if (rst) begin
             state <= S_IDLE; fsm_done <= 0;
             k <= 0; ct <= 0; f <= 0; m <= 0; mode <= 0; own <= 0;
+            seg <= 0; seg_more <= 0; kres <= 0;
         end else begin
             fsm_done <= 0;
             case (state)
@@ -186,12 +225,20 @@ module lut_core #(
                 k <= 0; fsm_done <= 1; state <= S_IDLE;
             end else k <= k + 1;
             // ---- OS-V: clear, stream steps, wait, send results ----
-            S_OCLR:    begin k <= 0; state <= S_OSTREAM; end
-            S_OSTREAM: if (k == NS - 1) begin k <= 0; state <= S_OWAIT; end else k <= k + 1;
+            S_OCLR:    begin
+                state <= S_OSTREAM;
+                if (E12 != 0 && seg_more) begin k <= kres; seg <= seg + 1; seg_more <= 0; end
+                else begin k <= 0; seg <= 0; end
+            end
+            S_OSTREAM: if (k == NS - 1) begin k <= 0; state <= S_OWAIT; end
+                       else if (E12 != 0 && step_seg[k]) begin
+                           kres <= k + 1; seg_more <= 1; k <= 0; state <= S_OWAIT;
+                       end else k <= k + 1;
             S_OWAIT:   if (k == COLS + 3) begin k <= 0; state <= S_OSEND; end else k <= k + 1;
             S_OSEND:   if (k == NRAC - 1) begin
                 k <= 0;
-                if (ct + 1 < CTV) begin ct <= ct + 1; state <= S_OCLR; end
+                if (E12 != 0 && seg_more) state <= S_OCLR;      // next segment of this tile
+                else if (ct + 1 < CTV) begin ct <= ct + 1; state <= S_OCLR; end
                 else if (m + 1 < M) begin ct <= 0; m <= m + 1; state <= S_OCLR; end
                 else begin fsm_done <= 1; state <= S_IDLE; end
             end else k <= k + 1;
@@ -217,7 +264,10 @@ module lut_core #(
     reg                        out_en;
     reg  [7:0]                 out_sel;
     reg  [4*CN-1:0]            w_top;
-    reg  [4*CN*ROWS-1:0]       fifo_din;
+    reg  [FW*COLS*ROWS-1:0]    fifo_din;
+    reg  [4*4-1:0]             e1_sh;          // E12 value ladder: exponent shift of LGU 0's 4 alphas
+    reg                        sb_push;        // E12 bound side band, in step with LGU 0's input
+    reg  [11:0]                sb_din;         // {count, plane[3:0], e[2:0], pc[3:0]}
     reg  [AW-1:0]              acc_base, out_addr;
 
     // WS_OVERLAP control.
@@ -263,6 +313,7 @@ module lut_core #(
         w_load <= 0; fifo_push <= 0; acc_clr <= 0; out_en <= 0; out_sel <= 0; out_addr <= 0; acc_cnt_rst <= 0; acc_first <= 0;
         w_top <= 0; fifo_din <= 0; acc_base <= 0;
         w_row_we <= 0; lgu_fold <= 0; lgu_pass <= 0;
+        e1_sh <= 0; sb_push <= 0; sb_din <= 0;
         if (mode && WS_OVERLAP != 0) begin
             pe_en <= {ROWS*COLS{1'b1}};      // tiles overlap in time, so no PE is gated
         end else if (mode) begin
@@ -325,18 +376,42 @@ module lut_core #(
                         lgu_a[64*r + 16*j +: 16] <= act_mem[m*Kp + 4*g + j];
                         lgu_alpha[64*r + 16*j +: 16] <= alpha_mem[(sk + 4*g + j)*B + i];
                         lgu_zp[64*r + 16*j +: 16] <= zp_mem[sk + 4*g + j];
+                        if (E12 != 0 && vext && r == 0) begin
+                            // value ladder: native alpha, the last native one shifted, or 0
+                            if (i >= row_planes[4*g + j])
+                                lgu_alpha[16*j +: 16] <= 16'd0;
+                            else if (i >= vb) begin
+                                lgu_alpha[16*j +: 16] <= alpha_mem[(4*g + j)*B + vb - 1];
+                                e1_sh[4*j +: 4] <= i - vb + 1;
+                            end
+                        end
                     end
                 end
             fifo_push <= 1;
             for (q = 0; q < ROWS*CN; q = q + 1) begin
                 n = ct*ROWS*CN + q;
-                fifo_din[4*q +: 4] <= (n < N) ? w_mem[k*NST + n] : 4'd0;
+                if (E12 != 0) begin
+                    // PE P = q / NRAC holds FW bits: patterns, then its lane count
+                    fifo_din[FW*(q/NRAC) + 4*(q%NRAC) +: 4] <= (n < N) ? w_mem[k*NST + n] : 4'd0;
+                    if (q % NRAC == 0)
+                        fifo_din[FW*(q/NRAC) + PW +: CW] <= (tier_cum[step_e[k]] <= n) ? 0
+                            : (tier_cum[step_e[k]] - n >= NRAC) ? NRAC : tier_cum[step_e[k]] - n;
+                end else
+                    fifo_din[4*q +: 4] <= (n < N) ? w_mem[k*NST + n] : 4'd0;
+            end
+            if (E12 != 0) begin
+                sb_push <= 1;
+                sb_din[11]   <= bound_en && ct == 0 && m == 0;
+                sb_din[10:7] <= i;
+                sb_din[6:4]  <= step_e[k];
+                for (j = 0; j < 4; j = j + 1)      // pattern bit 3-j = 1 when c_j = a_j*alpha_j >= 0
+                    sb_din[3 - j] <= ~(act_mem[m*Kp + 4*g + j][15] ^ alpha_mem[(4*g + j)*B + i][15]);
             end
         end
         S_OSEND: begin
             out_en   <= 1;
             out_sel  <= k[7:0];
-            out_addr <= (m*CTV + ct) * NRAC + k;
+            out_addr <= (E12 != 0) ? ((m*CTV + ct)*nseg + seg) * NRAC + k : (m*CTV + ct) * NRAC + k;
         end
         default: ;
         endcase
@@ -373,20 +448,51 @@ module lut_core #(
         end
     end
 
+    // E12: LGU 0's alphas through the exponent shifters, bound unit
+    wire [64*ROWS-1:0]    lgu_alpha_eff;
+    wire                  bound_done;                // U table ready (pulse)
+    wire [32*NT*PMAX-1:0] u_flat;                    // U[t][n] at [32*(t*PMAX + n) +: 32]
+    wire                  lgu0_valid;
+    wire [16*EB-1:0]      lgu0_lut;
+    genvar gj;
+    generate if (E12 != 0) begin : g_e12
+        for (gj = 0; gj < 4; gj = gj + 1) begin : g_sh
+            fp16_exp_shift u_sh (.a(lgu_alpha[16*gj +: 16]), .k(e1_sh[4*gj +: 4]),
+                                 .y(lgu_alpha_eff[16*gj +: 16]));
+        end
+        if (ROWS > 1) begin : g_rest
+            assign lgu_alpha_eff[64*ROWS-1:64] = lgu_alpha[64*ROWS-1:64];
+        end
+        // side band, popped when LGU 0's output for that step appears
+        wire [11:0] sb_dout;
+        wire        sb_pop = lgu0_valid & ~mode;
+        fifo #(.W(12), .DEPTH(8)) u_sb (.clk(clk), .rst(rst), .push(sb_push), .din(sb_din),
+                                        .pop(sb_pop), .dout(sb_dout), .empty(), .full());
+        e2_bound #(.NT(NT), .PMAX(PMAX)) u_bound (
+            .clk(clk), .rst(rst), .clr(state == S_IDLE && start),
+            .valid(sb_pop & sb_dout[11]), .plane(sb_dout[10:7]), .e(sb_dout[6:4]), .pc(sb_dout[3:0]),
+            .lut(lgu0_lut[255:0]), .fin(fsm_done & bound_en), .done(bound_done), .u_flat(u_flat));
+    end else begin : g_no_e12
+        assign lgu_alpha_eff = lgu_alpha;
+        assign bound_done = 1'b0;
+        assign u_flat = 0;
+    end endgenerate
+
     wire [32*ROWS*COLS-1:0] row_data;
     lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW),
                 .ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
-                .WS_OVERLAP(WS_OVERLAP)) u_array (
+                .WS_OVERLAP(WS_OVERLAP), .E12(E12)) u_array (
         .clk(clk), .rst(rst), .mode_ws(mode), .own_lgu(own), .pe_en(pe_en),
         .lgu_valid(lgu_valid), .lgu_first(lgu_first),
-        .lgu_a(lgu_a), .lgu_alpha(lgu_alpha), .lgu_zp(lgu_zp), .lgu_lsb(lgu_lsb),
+        .lgu_a(lgu_a), .lgu_alpha(lgu_alpha_eff), .lgu_zp(lgu_zp), .lgu_lsb(lgu_lsb),
         .w_load(w_load), .w_top(w_top), .ws_pass(ws_pass),
         .w_row_we(w_row_we), .lgu_fold(lgu_fold), .lgu_pass(lgu_pass),
         .seq_on(mode && WS_OVERLAP != 0), .seq_m(M), .seq_f(F),
         .fifo_push(fifo_push), .fifo_din(fifo_din),
         .acc_clr(acc_clr), .out_en(out_en), .out_sel(out_sel), .row_data(row_data),
         .acc_cnt_rst(acc_cnt_rst), .acc_base(acc_base), .acc_first(acc_first),
-        .rd_addr(rd_addr), .rd_data(rd_data));
+        .rd_addr(rd_addr), .rd_data(rd_data),
+        .lgu0_valid(lgu0_valid), .lgu0_lut(lgu0_lut));
 
     // ---------------- OS-V output buffer ----------------
     reg [32*ROWS*COLS-1:0] out_mem [0:ACC_DEPTH-1];

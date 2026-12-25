@@ -12,6 +12,7 @@
 module tb_bqu;
     parameter D = 64;
     parameter BMAX = 5;
+    parameter VEXT = 0;           // E1: Value planes per token from planes.txt
     localparam SW = 5;
     localparam MAXT = 1024;
     localparam LAT = $clog2(D) + 3 + BMAX;     // tree levels, zp/delta, alpha, r, bit-planes
@@ -21,6 +22,7 @@ module tb_bqu;
 
     reg                  in_valid = 0, in_path = 0;
     reg  [2:0]           in_bits = 0;
+    reg  [3:0]           in_planes = 0;
     reg  [16*D-1:0]      in_x = 0;
     reg  [SW-1:0]        in_set = 0;
     wire [BMAX:0]        key_req;
@@ -43,8 +45,8 @@ module tb_bqu;
     wire [D*BMAX-1:0]    out_signs;
     wire [15:0]          out_zp;
     wire [16*BMAX-1:0]   out_alpha;
-    bqu #(.D(D), .BMAX(BMAX)) dut (
-        .clk(clk), .rst(rst), .in_valid(in_valid), .in_path(in_path), .in_bits(in_bits),
+    bqu #(.D(D), .BMAX(BMAX), .VEXT(VEXT)) dut (
+        .clk(clk), .rst(rst), .in_valid(in_valid), .in_path(in_path), .in_bits(in_bits), .in_planes(in_planes),
         .in_set(in_set), .in_x(in_x), .key_req(key_req), .key_set(key_set),
         .key_zp(key_zp), .key_alpha(key_alpha),
         .out_valid(out_valid), .out_signs(out_signs), .out_zp(out_zp), .out_alpha(out_alpha));
@@ -57,6 +59,7 @@ module tb_bqu;
     integer fd, rc, T, DD, BB, P, BITS, NSETS, t, g, n_out, errors, cyc;
     integer t_in [0:MAXT-1];                   // cycle in which each token was sampled
     integer set_m [0:MAXT-1];
+    integer pl_m  [0:MAXT-1];
 
     initial begin
         if (!$value$plusargs("dir=%s", dir)) begin $display("FAIL: give +dir=<case>"); $finish; end
@@ -79,12 +82,20 @@ module tb_bqu;
         fd = $fopen(f, "r");
         for (t = 0; t < T; t = t + 1) rc = $fscanf(fd, "%d", set_m[t]);
         $fclose(fd);
+        for (t = 0; t < T; t = t + 1) pl_m[t] = BITS;
+        if (VEXT != 0) begin
+            $sformat(f, "%0s/planes.txt", dir);
+            fd = $fopen(f, "r");
+            if (fd == 0) begin $display("FAIL: cannot open %0s", f); $finish; end
+            for (t = 0; t < T; t = t + 1) rc = $fscanf(fd, "%d", pl_m[t]);
+            $fclose(fd);
+        end
         errors = 0; n_out = 0;
         repeat (2) @(posedge clk);
         rst <= 0;
         for (t = 0; t < T; t = t + 1) begin
             @(posedge clk);
-            in_valid <= 1; in_path <= P; in_bits <= BITS; in_x <= x_m[t]; in_set <= set_m[t];
+            in_valid <= 1; in_path <= P; in_bits <= BITS; in_x <= x_m[t]; in_set <= set_m[t]; in_planes <= pl_m[t];
             t_in[t] = cyc + 1;
             if (t >= T/2) for (g = 0; g < t % 4; g = g + 1) begin @(posedge clk); idle; end
         end
@@ -102,7 +113,7 @@ module tb_bqu;
 
     task idle;
         begin
-            in_valid <= 0; in_path <= 1'bx; in_bits <= 3'bx; in_set <= {SW{1'bx}}; in_x <= {16*D{1'bx}};
+            in_valid <= 0; in_path <= 1'bx; in_bits <= 3'bx; in_set <= {SW{1'bx}}; in_planes <= 4'bx; in_x <= {16*D{1'bx}};
         end
     endtask
 

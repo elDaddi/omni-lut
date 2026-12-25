@@ -26,3 +26,12 @@ scenarios:
   # the value rows skipped, 3.663 of 4.066 key planes read, ppl 11.035
   - {name: "KV3 + E1 r64 + E3 tau8", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
       e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_v_skip: 0.3327, e3_k_read_frac: 0.9009}}
+  # The same policies as the RTL builds them (quant.e12_hw, hardware/sim/e12.py): main + ring
+  # Q.K^T passes, every key plane read (e3_k_read_frac ignored), segment read-outs, and the
+  # energy and area of the added logic (hardware/syn/results_e12.json).
+  - {name: "KV3 + E1 r64, RTL", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
+      e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e12_hw: true}}
+  - {name: "KV4 + E2 tau8, RTL", quant: {w_bits: 4, k_bits: 4, v_bits: 4, as_bit_frac: 0.25,
+      e3_v_skip: 0.5399, e12_hw: true}}
+  - {name: "KV3 + E1 r64 + E2 tau8, RTL", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
+      e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_v_skip: 0.3327, e12_hw: true}}

@@ -31,8 +31,8 @@ REQUIRED = [
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
             "fp_mac", "figlut_lut_build", "vpu_op", "out_convert"]
 
-COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
-COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
+COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "e12", "vpu", "sram", "dram", "static"]
+COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "e12"]   # e12: E1/E2 RTL logic (sim/e12.py)
 # vpu: non-GEMM operators (hardware/sim/vpu.py); only in SimResult.vpu / system_total, never in a GEMM op
 # fp_array: FP16 systolic array of the baselines (FPE, FIGLUT's AA backend), incl. FPE's INT4->FP16 dequantizers
 

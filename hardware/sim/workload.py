@@ -22,6 +22,7 @@ from collections import Counter
 from dataclasses import dataclass
 from math import ceil
 
+from . import e12
 from .models import FFN_NAMES
 
 
@@ -42,6 +43,9 @@ class GemmOp:
     bqu_key_vectors: int = 0   # head vectors the BQU quantizes on the key path
     bqu_value_vectors: int = 0  # ... and on the value path
     w_bytes: float = 0.0       # AW: DRAM bytes of the binary-coded weights of ONE instance (M5 re-fetch model)
+    seg_extra: int = 0         # E1/E2 RTL (quant.e12_hw): extra OS-V read-outs per tile (segments - 1)
+    fifo_scale: float = 1.0    # E1/E2 RTL: FIFO entry width / 4 bits per RAC
+    logic_pj: float = 0.0      # E1/E2 RTL: energy of the added logic, all instances
 
     @property
     def macs(self):
@@ -252,12 +256,43 @@ def decode_layer_ops(model, quant, hw, T_ctx, batch=1):
         av.dram_read = model.n_kv_heads * T_ctx * (v_vec + hd * d) * v_keep / 8
         qk.steps = max(1, round((key_steps(hd, quant, g) + ceil(hd / g) * d) * quant.e3_k_read_frac))
         av.steps = max(1, round(ceil(T_ctx / g) * (quant.v_bits + d) * v_keep))
+    att = [qk, av]
+    if e12.enabled(quant):
+        att = _e12_attention(model, quant, hw, T_ctx, qk, av)
     if hw.activations_in_dram:
-        qk.dram_read += q_bytes
+        att[0].dram_read += q_bytes
         av.dram_write = q_bytes
     if B > 1:
-        for op in (qk, av):
+        for op in att:
             op.count *= B
             op.dram_read *= B
             op.dram_write *= B
-    return ops + [qk, av]
+            op.logic_pj *= B
+    return ops + att
+
+
+def _e12_attention(model, quant, hw, T_ctx, qk, av):
+    """E1 / E2 as the RTL does it (hardware/sim/e12.py): Q.K^T as a MAIN and a RING
+    pass with every key plane read, segment read-outs, wider FIFO entries, and
+    the energy of the added logic. qk / av come from decode_layer_ops."""
+    g, hd = hw.group_size, model.head_dim
+    d = e1_mean_plane_offset(quant, T_ctx)
+    k_vec = key_bits_per_vector(hd, quant)
+    qk.dram_read = model.n_kv_heads * (T_ctx * (k_vec + hd * d)
+                                       + key_static_bits(hd, quant, hw.weights_scale_bits)) / 8
+    out, steps_tot, cyc = [], 0, 0
+    tile = hw.rows * hw.cols * hw.rac_per_pe
+    for k, (n, steps, segs) in enumerate(e12.passes(hd, quant, T_ctx, g, key_steps)):
+        op = GemmOp("qk" if k == 0 else "qk_ring", "AA", "decode", 1, hd, n, steps=steps,
+                    n_groups=ceil(hd / g), count=model.n_heads, seg_extra=segs - 1,
+                    fifo_scale=e12.FIFO_WIDTH)
+        out.append(op)
+        tiles = ceil(n / tile)
+        steps_tot += tiles * steps
+        cyc += tiles * (steps + segs * (hw.cols + hw.rac_per_pe + 5))
+    out[0].dram_read = qk.dram_read
+    av.fifo_scale = e12.FIFO_WIDTH
+    kept = round(T_ctx * (1.0 - quant.e3_v_skip))
+    out[0].logic_pj = model.n_heads * e12.logic_pj(hw, quant, T_ctx, kept, steps_tot, cyc, av.steps,
+                                                   bqu_vectors=2 * model.n_kv_heads / model.n_heads)
+    return out + [av]

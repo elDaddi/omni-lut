@@ -8,6 +8,10 @@
 //   OS-V (mode_ws = 0)   patterns come from w_stream (the Weight FIFO); each RAC
 //                        accumulates in place
 //
+// LANE_EN = 1 (extension E1, decode only, off by default): lane_en[n] = 0 makes
+// RAC n skip the step and keep its sum (its token does not have this bit-plane).
+// rac_pass ignores it. LANE_EN = 0: the port is unused.
+//
 // Timing: lut_load in cycle t, rac_en in t+1, new partial sums visible in t+2.
 // The next LUT can be loaded while the RACs read the current one, so the PE
 // does one step per cycle.
@@ -22,7 +26,8 @@ module pe #(
     parameter PREINV = 0,         // 1 = pre-inverted index
     parameter BFP_S = 0,          // largest shift of a block floating point table, 0 = off
     parameter SHW = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1,
-    parameter WS_OVERLAP = 0      // 1 = second weight register for overlapped WS folds, see lut_core.v
+    parameter WS_OVERLAP = 0,     // 1 = second weight register for overlapped WS folds, see lut_core.v
+    parameter LANE_EN = 0         // 1 = per-RAC enables (extension E1)
 ) (
     input  wire               clk,
     input  wire               rst,
@@ -55,7 +60,8 @@ module pe #(
     // OS-V result output: partial sum of RAC out_sel, 0 when out_en = 0
     input  wire               out_en,
     input  wire [7:0]         out_sel,
-    output wire [31:0]        row_out
+    output wire [31:0]        row_out,
+    input  wire [NRAC-1:0]    lane_en         // LANE_EN: RAC n reads only when lane_en[n] = 1
 );
     localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
     assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;
@@ -111,8 +117,9 @@ module pe #(
     genvar n;
     generate
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
+            wire en_n = (LANE_EN != 0) ? rac_en & (lane_en[n] | mode_ws | rac_pass) : rac_en;
             rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV), .BFP_S(BFP_S)) u_rac (
-                .clk(clk), .clr(rst | acc_clr), .en(rac_en), .pass(rac_pass | (mode_ws & pass_out)), .mode_ws(mode_ws),
+                .clk(clk), .clr(rst | acc_clr), .en(en_n), .pass(rac_pass | (mode_ws & pass_out)), .mode_ws(mode_ws),
                 .lut(lut_out), .first(first_out),
                 .pattern(pat[4*n +: 4]), .shamt(shamt_out), .psum_in(psum_in[32*n +: 32]),
                 .acc(psum_out[32*n +: 32]));

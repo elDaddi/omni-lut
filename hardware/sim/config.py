@@ -114,6 +114,10 @@ class QuantConfig:
     # (software/scripts/ppl.py fields e3_v_rows_skipped and e3_avg_k_planes / full planes).
     e3_v_skip: float = 0.0          # fraction of V rows never read in decode attention
     e3_k_read_frac: float = 1.0     # fraction of key bit-planes read (tokens exit after plane j)
+    # E1 + E2 as the RTL builds them (hardware/sim/e12.py): main + ring Q.K^T passes,
+    # every key plane read (e3_k_read_frac ignored), segment read-outs, added logic
+    # energy and area from hardware/syn/results_e12.json.
+    e12_hw: bool = False
 
     def __post_init__(self):
         if self.k_bits_high is None:

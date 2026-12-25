@@ -157,11 +157,11 @@ def fig_e2_bound():
 def fig_energy():
     fig, ax = plt.subplots(figsize=(5.6, 2.9))
     ctx = ["2K", "8K", "32K"]
-    ours = [0.96, 0.90, 0.81]
+    ours = [0.97, 0.92, 0.83]       # as the RTL builds it (e12_hw: logic, leakage, every key plane read)
     x = np.arange(3)
     w = 0.36
     ax.bar(x - w / 2, [1, 1, 1], w, color=G3, label="uniform KV4 (paper)")
-    ax.bar(x + w / 2, ours, w, color=ACC, label="KV3 + E1 elastic + E2 value skipping")
+    ax.bar(x + w / 2, ours, w, color=ACC, label="KV3 + E1 elastic + E2 value skipping (RTL)")
     for xi, v in zip(x, ours):
         ax.text(xi + w / 2, v + 0.015, f"{v:.2f}", ha="center", fontsize=9)
     ax.set_xticks(x, [c + " context" for c in ctx])

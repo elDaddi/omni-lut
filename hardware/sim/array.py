@@ -182,15 +182,20 @@ def osv(op, hw):
     cycles = _fold_time(op.M * col_tiles, op.steps, fill, drain, hw)
     if _rtl(hw):
         cycles = rtl_timing.osv_cycles(op.M, op.steps, op.N, R, C, rac)
+    # E1/E2 RTL: every extra segment reads the tile out once more (lut_core.v, E12)
+    cycles += op.M * col_tiles * getattr(op, "seg_extra", 0) * (C + rac + 5)
     cost = ArrayCost(cycles=cycles)
     cost.fifo_bits = op.M * op.steps * g * op.N
     cost.sram_weight_bits = cost.fifo_bits
+    cost.fifo_bits *= getattr(op, "fifo_scale", 1.0)
     luts = op.M * op.steps * col_tiles
     if op.scale_sets > 1:      # weights: every row with outputs builds its own LUT from the same activations
         cost.lut_builds = op.M * op.steps * ceil(op.N / (C * rac))
         return _common(op, hw, cost, min(C, ceil(op.N / rac)), act_reads=luts)
     cost.lut_builds = luts     # only row 0's LGU works, the rest are gated; its LUT goes to every row
-    return _common(op, hw, cost, min(R * C, ceil(op.N / rac)))
+    cost = _common(op, hw, cost, min(R * C, ceil(op.N / rac)))
+    cost.sram_out_bits *= 1 + getattr(op, "seg_extra", 0)     # one score word per segment
+    return cost
 
 
 DATAFLOWS = {"ws": ws, "os": os_, "osv": osv}

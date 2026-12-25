@@ -51,9 +51,11 @@ def _tree_reduce(x: torch.Tensor, pick_left) -> torch.Tensor:
     return x[..., 0]
 
 
-def tse(x: torch.Tensor, bits: int, b_max: int | None = None):
+def tse(x: torch.Tensor, bits: int, b_max: int | None = None, planes: int | None = None):
     """Token-Scale Estimator. x: (T, D) FP16, D a power of two.
-    Returns zp (T,), delta (T,), alpha (T, b_max) in FP16 (alpha = 0 for i >= bits)."""
+    Returns zp (T,), delta (T,), alpha (T, b_max) in FP16 (alpha = 0 for i >= planes).
+    planes (default bits) > bits is extension E1: the token is written with
+    extra planes, alpha_i = delta * 2^(bits-2-i) continues halving."""
     x = x.to(F16)
     b_max = b_max or bits
     xmin = _tree_reduce(x, lambda a, b: ~(b < a))      # keep a unless b < a
@@ -61,7 +63,7 @@ def tse(x: torch.Tensor, bits: int, b_max: int | None = None):
     zp = (xmax + xmin) * torch.tensor(0.5, dtype=F16)
     delta = (xmax - xmin) * recip_const(bits)
     alpha = torch.zeros(x.shape[0], b_max, dtype=F16)
-    for i in range(bits):
+    for i in range(planes or bits):
         alpha[:, i] = delta * torch.tensor(2.0 ** (bits - 2 - i), dtype=F16)
     return zp, delta, alpha
 
@@ -81,9 +83,9 @@ def bea(x: torch.Tensor, zp: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
     return torch.stack(out, dim=-1)
 
 
-def bqu_value(x: torch.Tensor, bits: int, b_max: int | None = None):
+def bqu_value(x: torch.Tensor, bits: int, b_max: int | None = None, planes: int | None = None):
     """Value path: per-token TSE + BEA. Returns (signs (T, D, b_max) bool, zp (T,), alpha (T, b_max))."""
-    zp, _, alpha = tse(x, bits, b_max)
+    zp, _, alpha = tse(x, bits, b_max, planes)
     return bea(x, zp[:, None], alpha[:, None, :]), zp, alpha
 
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, asdict
 
 import copy
 
-from . import array, bqu, fp_array, vpu
+from . import array, bqu, e12, fp_array, vpu
 from .config import load_config
 from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
 from .models import get_model
@@ -143,8 +143,9 @@ def _simulate_op(op, model, cfg, etable, dataflow):
     mem_cycles = dram / hw.dram_bytes_per_cycle
     latency = max(cost.cycles, mem_cycles)
     e = op_energy_pj(cost, bq, dram_read, op.dram_write, etable, hw)
+    e["e12"] = op.logic_pj
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
-    e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni
+    e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni * _e12_leak(cfg)
     df = (dataflow or omni_dataflow(op, hw, op.phase)) if cfg.design == "omni" else ""
     return OpResult(op.name, op.kind, op.phase, op.M, op.K, op.N, op.count, op.macs,
                     cost.cycles, dram, mem_cycles, latency, cost.utilization, e, df)
@@ -197,6 +198,11 @@ class SimResult:
             "decode": phase(self.decode),
             "total": phase(self.total),
         }
+
+
+def _e12_leak(cfg):
+    """E1/E2 RTL: leakage grows with the added area (results_e12.json, relative to the core)."""
+    return 1.0 + e12.logic()["area_rel"] if cfg.design == "omni" and e12.enabled(cfg.quant) else 1.0
 
 
 def run(cfg, etable=None):
@@ -268,7 +274,7 @@ def vpu_total(model, cfg, etable, T_in, T_out, batch=1):
     t.latency_cycles = t.compute_cycles = vpu.cycles(work, hw)
     t.energy_pj["vpu"], t.energy_pj["sram"] = vpu.energy_pj(work, etable)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
-    t.energy_pj["static"] = static_energy_pj(t.latency_cycles, etable, hw) * area / hw.area_mm2_omni
+    t.energy_pj["static"] = static_energy_pj(t.latency_cycles, etable, hw) * area / hw.area_mm2_omni * _e12_leak(cfg)
     return t
 
 

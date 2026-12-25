@@ -1,0 +1,291 @@
+{
+ "period_ps": 2000,
+ "activity": 0.1,
+ "lanes": 32,
+ "blocks": {
+  "fifo": {
+   "desc": "OS-V Weight FIFO of one PE (baseline)",
+   "top": "fifo",
+   "params": {
+    "W": 128,
+    "DEPTH": 8
+   },
+   "area_um2": 564.87294,
+   "cells": 5048,
+   "wns_ps": -322.06,
+   "power_w_estimate": {
+    "internal": 0.00079276,
+    "switching": 7.0062e-05,
+    "leakage": 4.3714e-07,
+    "total": 0.00086326
+   },
+   "crit_ps": 2267.5
+  },
+  "fifo_e12": {
+   "desc": "OS-V Weight FIFO + 6-bit lane count",
+   "top": "fifo",
+   "params": {
+    "W": 134,
+    "DEPTH": 8
+   },
+   "area_um2": 591.02946,
+   "cells": 5282,
+   "wns_ps": -423.49,
+   "power_w_estimate": {
+    "internal": 0.00083178,
+    "switching": 7.3341e-05,
+    "leakage": 4.5738e-07,
+    "total": 0.00090557
+   },
+   "crit_ps": 2367.1
+  },
+  "e1_lane_gate": {
+   "desc": "LANE_EN: lane count -> read enables, one PE",
+   "top": "e1_lane_gate",
+   "params": {
+    "NRAC": 32
+   },
+   "area_um2": 4.03866,
+   "cells": 52,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 4.0581e-07,
+    "switching": 5.6285e-07,
+    "leakage": 2.764e-09,
+    "total": 9.7143e-07
+   },
+   "crit_ps": 141.1
+  },
+  "e1_lane_count": {
+   "desc": "lane counts of one step, all PEs",
+   "top": "e1_lane_count",
+   "params": {
+    "NPE": 128,
+    "NRAC": 32
+   },
+   "area_um2": 575.26848,
+   "cells": 6749,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 0.00010656,
+    "switching": 0.00016116,
+    "leakage": 4.8848e-07,
+    "total": 0.00026821
+   },
+   "crit_ps": 1157.3
+  },
+  "fp16_exp_shift": {
+   "desc": "FP16 a * 2^-k, RNE",
+   "top": "fp16_exp_shift",
+   "params": {},
+   "area_um2": 15.39648,
+   "cells": 202,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 2.6858e-06,
+    "switching": 4.4645e-06,
+    "leakage": 1.2705e-08,
+    "total": 7.163e-06
+   },
+   "crit_ps": 558.6
+  },
+  "sideband_fifo": {
+   "desc": "bound side band FIFO",
+   "top": "fifo",
+   "params": {
+    "W": 12,
+    "DEPTH": 8
+   },
+   "area_um2": 59.18022,
+   "cells": 524,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 7.6531e-05,
+    "switching": 6.7012e-06,
+    "leakage": 4.5404e-08,
+    "total": 8.3278e-05
+   },
+   "crit_ps": 353.3
+  },
+  "e2_bound": {
+   "desc": "E2 bound unit",
+   "top": "e2_bound",
+   "params": {
+    "NT": 4,
+    "PMAX": 10
+   },
+   "area_um2": 1957.84614,
+   "cells": 17449,
+   "wns_ps": -9040.38,
+   "power_w_estimate": {
+    "internal": 0.0020233,
+    "switching": 0.00038352,
+    "leakage": 1.4939e-06,
+    "total": 0.0024083
+   },
+   "crit_ps": 11003.1
+  },
+  "e2_skip": {
+   "desc": "E2 skip unit, one lane, 8-slot table",
+   "top": "e2_skip",
+   "params": {
+    "J": 4,
+    "NSEG": 5,
+    "NSLOT": 8
+   },
+   "area_um2": 1959.05628,
+   "cells": 20828,
+   "wns_ps": -17125.15,
+   "power_w_estimate": {
+    "internal": 0.0014951,
+    "switching": 0.00073391,
+    "leakage": 1.6165e-06,
+    "total": 0.0022306
+   },
+   "crit_ps": 19095.0
+  },
+  "e2_skip_1slot": {
+   "desc": "E2 skip unit, one lane, 1 slot",
+   "top": "e2_skip",
+   "params": {
+    "J": 4,
+    "NSEG": 5,
+    "NSLOT": 1
+   },
+   "area_um2": 1326.9987,
+   "cells": 15266,
+   "wns_ps": -17108.92,
+   "power_w_estimate": {
+    "internal": 0.00064737,
+    "switching": 0.00061992,
+    "leakage": 1.1026e-06,
+    "total": 0.0012684
+   },
+   "crit_ps": 19078.8
+  },
+  "e12_walk": {
+   "desc": "E1/E2 address generator",
+   "top": "e12_walk",
+   "params": {
+    "TMAX": 16
+   },
+   "area_um2": 166.18284,
+   "cells": 1845,
+   "wns_ps": 0.0,
+   "power_w_estimate": {
+    "internal": 7.769e-05,
+    "switching": 5.2773e-05,
+    "leakage": 1.4389e-07,
+    "total": 0.00013061
+   },
+   "crit_ps": 1347.9
+  },
+  "bqu_e12": {
+   "desc": "BQU, D = 128, 9 planes, VEXT",
+   "top": "bqu",
+   "params": {
+    "D": 128,
+    "BMAX": 9,
+    "VEXT": 1
+   },
+   "area_um2": 80206.35876,
+   "cells": 882405,
+   "wns_ps": -7162.1,
+   "power_w_estimate": {
+    "internal": 0.06171,
+    "switching": 0.044155,
+    "leakage": 7.0417e-05,
+    "total": 0.10594
+   },
+   "crit_ps": 9154.1
+  }
+ },
+ "parts": [
+  {
+   "part": "Weight FIFOs: + 6-bit lane count",
+   "block": "fifo_e12",
+   "count": 128,
+   "area_mm2": 0.00334803456,
+   "power_mw_estimate": 5.415679999999995
+  },
+  {
+   "part": "LANE_EN: lane count -> read enables, one PE",
+   "block": "e1_lane_gate",
+   "count": 128,
+   "area_mm2": 0.00051694848,
+   "power_mw_estimate": 0.12434303999999999
+  },
+  {
+   "part": "lane counts of one step, all PEs",
+   "block": "e1_lane_count",
+   "count": 1,
+   "area_mm2": 0.0005752684799999999,
+   "power_mw_estimate": 0.26821
+  },
+  {
+   "part": "FP16 a * 2^-k, RNE",
+   "block": "fp16_exp_shift",
+   "count": 4,
+   "area_mm2": 6.158592e-05,
+   "power_mw_estimate": 0.028652
+  },
+  {
+   "part": "bound side band FIFO",
+   "block": "sideband_fifo",
+   "count": 1,
+   "area_mm2": 5.918022e-05,
+   "power_mw_estimate": 0.08327799999999999
+  },
+  {
+   "part": "E2 bound unit",
+   "block": "e2_bound",
+   "count": 1,
+   "area_mm2": 0.00195784614,
+   "power_mw_estimate": 2.4083
+  },
+  {
+   "part": "E2 skip unit: shared 8-slot configuration table",
+   "block": "e2_skip",
+   "count": 1,
+   "area_mm2": 0.00063205758,
+   "power_mw_estimate": 0.9621999999999999
+  },
+  {
+   "part": "E2 skip unit, one lane, 1 slot",
+   "block": "e2_skip_1slot",
+   "count": 32,
+   "area_mm2": 0.0424639584,
+   "power_mw_estimate": 40.5888
+  },
+  {
+   "part": "E1/E2 address generator",
+   "block": "e12_walk",
+   "count": 1,
+   "area_mm2": 0.00016618284,
+   "power_mw_estimate": 0.13061
+  },
+  {
+   "part": "BQU: 9 planes + VEXT instead of 5",
+   "block": "bqu_e12",
+   "count": 1,
+   "area_mm2": 0.03208171536,
+   "power_mw_estimate": 41.98300000000001
+  }
+ ],
+ "total": {
+  "area_mm2": 0.08186277798,
+  "area_rel": 0.08497840900144119,
+  "power_mw_estimate": 91.99307304,
+  "power_rel": 0.09615719096504227
+ },
+ "without_bqu": {
+  "area_mm2": 0.049781062620000004,
+  "area_rel": 0.05167568954088303,
+  "power_mw_estimate": 50.010073039999995,
+  "power_rel": 0.052273806978836754
+ },
+ "core_ref": {
+  "area_mm2": 0.9633362043599999,
+  "power_mw_estimate": 956.69468
+ }
+}

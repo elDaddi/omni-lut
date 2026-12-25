@@ -38,6 +38,28 @@ def tokenize_corpus(tokenizer, text: str) -> torch.Tensor:
     return tokenizer(text, return_tensors="pt").input_ids  # (1, N)
 
 
+LOGIT_BLOCK = 2048
+
+
+@torch.no_grad()
+def chunk_nll(model, batch: torch.Tensor) -> float:
+    """Mean NLL of token t+1 given the tokens <= t, for one chunk (1, T). Chunks
+    longer than LOGIT_BLOCK go through the output layer in parts: the logits of
+    32K tokens x 150K words do not fit next to the model on one GPU."""
+    T = batch.shape[1]
+    ce = torch.nn.functional.cross_entropy
+    if T <= LOGIT_BLOCK:
+        logits = model(batch, use_cache=False).logits.float()
+        return ce(logits[0, :-1], batch[0, 1:], reduction="mean").item()
+    h = model.base_model(batch, use_cache=False).last_hidden_state[0]
+    head = model.get_output_embeddings()
+    tot = 0.0
+    for a in range(0, T - 1, LOGIT_BLOCK):
+        b = min(T - 1, a + LOGIT_BLOCK)
+        tot += ce(head(h[a:b]).float(), batch[0, a + 1:b + 1], reduction="sum").item()
+    return tot / (T - 1)
+
+
 @torch.no_grad()
 def perplexity(model, input_ids: torch.Tensor, seqlen: int = 2048,
                max_chunks: int | None = None, device=None, log_every: int = 0):
@@ -51,11 +73,7 @@ def perplexity(model, input_ids: torch.Tensor, seqlen: int = 2048,
     t0 = time.time()
     for i in range(n_chunks):
         batch = input_ids[:, i * seqlen:(i + 1) * seqlen].to(device)
-        logits = model(batch, use_cache=False).logits.float()
-        # Predict token t+1 from tokens <= t.
-        loss = torch.nn.functional.cross_entropy(
-            logits[0, :-1], batch[0, 1:], reduction="mean")
-        nlls.append(loss.item())
+        nlls.append(chunk_nll(model, batch))
         if log_every and (i + 1) % log_every == 0:
             print(f"  chunk {i+1}/{n_chunks}  running ppl "
                   f"{math.exp(sum(nlls)/len(nlls)):.3f}  ({time.time()-t0:.0f}s)",

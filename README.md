@@ -387,6 +387,8 @@ Code: `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`, opt
 `e3_tau`, `e3_mass_cap` (the code still uses the study's working name "E3" for this);
 configs `software/configs/e3_vskip_asbit50_opt1.3b.yaml`, `e1e3_opt1.3b.yaml`,
 `hpc14_e2_opt6.7b.yaml`, `e1e2_llama2-7b.yaml`, `e1e2_bcuq_llama2-7b.yaml`.
+Ready to run, no results yet: LLaMA3-8B, Qwen3-8B and Mistral-7B (grouped K/V heads) at 2K tokens,
+8K (`*_8k.yaml`) and 32K (`e1e2_qwen3-8b_32k_*.yaml`); run them with `--dtype bf16`.
 
 #### E1 + E2 in the simulator
 

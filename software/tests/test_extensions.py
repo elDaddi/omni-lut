@@ -387,6 +387,3 @@ def test_e1_key_rope_must_fit_the_model(tiny, tiny_llama):
     with pytest.raises(ValueError, match="needs a RoPE model"):
         with KVHook(opt, post, _kqs(ostats, post)):
             pass
-    with pytest.raises(ValueError, match="grouped"):
-        with KVHook(_tiny_llama(kv_heads=2), post, _kqs(stats, post)):
-            pass

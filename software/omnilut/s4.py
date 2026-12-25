@@ -43,7 +43,7 @@ import torch
 import torch.nn as nn
 
 from omnilut.elastic import (avg_planes, check_block, decode_keys, decode_values,
-                             heads_of, project_qkv)
+                             heads_of, kv_heads_of, project_qkv)
 from omnilut.patch_attention import KVQuantConfig
 
 
@@ -298,6 +298,8 @@ class _TableCollector:
         for name in self.kqs:
             attn = mods[name]
             check_block(name, attn, self.cfg.key_rope)
+            if kv_heads_of(attn) != heads_of(attn):
+                raise ValueError(f"the E1 policy search has no grouped K/V heads ({name})")
             self.handles.append(attn.register_forward_hook(self.hook_fn(name), with_kwargs=True))
         return self
 

@@ -1,0 +1,23 @@
+# E1 and E2 on Mistral-7B v0.1 (grouped K/V heads), 2048 tokens; last two rows BCQ keys.
+# Paper, WikiText-2 at 2048 tokens, FP16 / KV4 / KV3 with BC-UQ keys: 5.31 / 5.34 / 5.48 (BCQ keys: KV4 5.44, KV3 5.70).
+# E1 rows: "3 bits, newest 64 tokens at 4" (hand-set) and "4 bits aged to 3, newest 16 at 6"
+# (auto-tuned on OPT-1.3B, used unchanged). e3_tau is E2. Keys are quantized after RoPE and
+# calibrated on windows as long as the test chunks, so every rotation angle is in range.
+# models/ is a folder of downloaded checkpoints; run with --dtype bf16, the released format.
+models:
+  - models/Mistral-7B-v0.1
+seqlen: 2048
+out: results/extensions/e1e2_mistral-7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcuq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[16, 6]], e1_old_planes: 3}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[16, 6]], e1_old_planes: 3, e3_tau: 8}
+  - {k_quant: bcq, k_bits: 4, v_bits: 4}
+  - {k_quant: bcq, k_bits: 3, v_bits: 3}

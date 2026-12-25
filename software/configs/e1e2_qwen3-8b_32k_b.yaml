@@ -1,0 +1,14 @@
+# Qwen3-8B, 32768 tokens: KV4 + E2.
+# Paper, WikiText-2 at 2048 tokens, FP16 / KV4 / KV3 with BC-UQ keys: 9.85 / 9.91 / 10.04.
+# E1 rows: "3 bits, newest 64 tokens at 4" (hand-set) and "4 bits aged to 3, newest 16 at 6"
+# (auto-tuned on OPT-1.3B, used unchanged). e3_tau is E2. Keys are quantized after RoPE and
+# calibrated on windows as long as the test chunks, so every rotation angle is in range.
+# models/ is a folder of downloaded checkpoints; run with --dtype bf16, the released format.
+models:
+  - models/Qwen3-8B
+seqlen: 32768
+out: results/extensions/e1e2_qwen3-8b_32k_b.jsonl
+calib: {nsamples: 16, seqlen: 32768, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcuq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}

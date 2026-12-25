@@ -37,10 +37,11 @@ distinct plane count, and per (query, key) pair uses the tier's copy:
     S[t, s] = q_t . K_hat_{p(t,s)}[s]          (causal)
     O[t]    = sum_s softmax(S)[t, s] V_hat_{p(t,s)}[s]
 
-This is exact for OPT and for the Llama family without grouped K/V heads
-(LLaMA2-7B/13B), batch 1 without padding, as in the perplexity script. It is
-what a decode loop over a cache with these tiers would compute for each query
-position. RoPE models need key_rope "post": the cache holds rotated keys, so the
+This is exact for OPT and for the Llama family (Llama, Mistral, Qwen3; grouped
+K/V heads are read by every query head of their group), batch 1 without padding,
+as in the perplexity script. It is what a decode loop over a cache with these
+tiers would compute for each query position. Queries are processed in blocks of
+rows and every tier only over the columns it covers, so 32K contexts fit. RoPE models need key_rope "post": the cache holds rotated keys, so the
 planes are planes of the rotated key and dropping one never needs a new rotation.
 
 E3 as V-row skipping (e3_tau set; native planes only, no E1 tiers): the same
@@ -78,13 +79,22 @@ def tier_offsets(cfg) -> dict:
     return out
 
 
-def tier_matrix(cfg, T: int, device=None) -> torch.Tensor:
+QUERY_BLOCK = 2048      # queries per block
+
+
+def causal_rows(a: int, b: int, device=None) -> torch.Tensor:
+    """(b-a, b) bool: the keys 0..b-1 that the queries a..b-1 can see."""
+    return torch.ones(b - a, b, dtype=torch.bool, device=device).tril(a)
+
+
+def tier_matrix(cfg, T: int, device=None, rows=None) -> torch.Tensor:
     """(T, T) long: plane offset d for query t (row) and key s (column).
-    Entries above the diagonal are unused (causal mask)."""
+    Entries above the diagonal are unused (causal mask).
+    rows = (a, b): only the queries a..b-1 and the keys they can see, (b-a, b)."""
     old = cfg.e1_old_planes if cfg.e1_old_planes is not None else cfg.k_bits
-    t = torch.arange(T, device=device)
-    age = t[:, None] - t[None, :]
-    d = torch.full((T, T), old - cfg.k_bits, dtype=torch.long, device=device)
+    a, b = rows or (0, T)
+    age = torch.arange(a, b, device=device)[:, None] - torch.arange(b, device=device)[None, :]
+    d = torch.full(age.shape, old - cfg.k_bits, dtype=torch.long, device=device)
     # Largest window first, so the smallest window containing the age wins.
     for w, p in sorted(cfg.e1_recent or [], key=lambda x: -x[0]):
         d = torch.where(age < w, torch.full_like(d, p - cfg.k_bits), d)
@@ -95,16 +105,20 @@ def tier_matrix(cfg, T: int, device=None) -> torch.Tensor:
 
 def planes_per_token(cfg, L: int) -> torch.Tensor:
     """Planes of each of the L cached tokens seen by the query at position L-1."""
-    return tier_matrix(cfg, L)[L - 1] + cfg.k_bits
+    return tier_matrix(cfg, L, rows=(L - 1, L))[0] + cfg.k_bits
 
 
 def avg_planes(cfg, L: int) -> dict:
     """Average planes per cached token (base k_bits, before AS-Bit) at context
     L ("at_L") and averaged over the query positions 1..L of one chunk
     ("chunk_mean", the average a perplexity chunk actually reads)."""
-    d = tier_matrix(cfg, L).float() + cfg.k_bits
-    causal = torch.tril(torch.ones(L, L, dtype=torch.bool))
-    per_q = (d * causal).sum(1) / causal.sum(1)
+    per_q = []
+    for a in range(0, L, QUERY_BLOCK):
+        b = min(L, a + QUERY_BLOCK)
+        d = tier_matrix(cfg, L, rows=(a, b)).float() + cfg.k_bits
+        causal = causal_rows(a, b)
+        per_q.append((d * causal).sum(1) / causal.sum(1))
+    per_q = torch.cat(per_q)
     return dict(at_L=round(per_q[-1].item(), 4), chunk_mean=round(per_q.mean().item(), 4))
 
 
@@ -198,6 +212,11 @@ def heads_of(mod) -> int:
     return getattr(mod, "num_heads", None) or mod.config.num_attention_heads
 
 
+def kv_heads_of(mod) -> int:
+    """K/V heads of a block (fewer than heads_of with grouped heads)."""
+    return mod.k_proj.out_features // mod.head_dim
+
+
 def out_projection(mod) -> nn.Module:
     return mod.out_proj if hasattr(mod, "out_proj") else mod.o_proj
 
@@ -212,21 +231,35 @@ def check_block(name: str, mod, key_rope: str):
         raise ValueError(f"E1/E2 on a RoPE model needs key_rope 'post' ({name})")
     if not rope and key_rope == "post":
         raise ValueError(f"key_rope 'post' needs a RoPE model ({name})")
-    if mod.k_proj.out_features != heads_of(mod) * mod.head_dim:
-        raise ValueError(f"E1/E2 emulation has no grouped K/V heads ({name})")
+    if heads_of(mod) % kv_heads_of(mod):
+        raise ValueError(f"query heads are not a multiple of the K/V heads ({name})")
+
+
+def check_window(name: str, mod, T: int):
+    """The emulation is fully causal: refuse a context a sliding window would cut."""
+    # Llama's config has no sliding_window; Qwen3 sets it per block, None when unused.
+    w = mod.sliding_window if hasattr(mod, "sliding_window") \
+        else getattr(getattr(mod, "config", None), "sliding_window", None)
+    if w is not None and T > w:
+        raise ValueError(f"E1/E2 emulation has no sliding-window attention: {T} tokens, "
+                         f"window {w} ({name})")
 
 
 def project_qkv(mod, h: torch.Tensor, kwargs: dict):
-    """q (B, H, T, D) float and scaled; k, v (B, T, H*D) as the KV cache holds
-    them (Llama: k after RoPE, rotated in the model's dtype like the model does)."""
+    """q (B, H, T, D) float and scaled; k, v (B, T, KH*D) as the KV cache holds
+    them, KH the K/V heads (Llama: k after RoPE, rotated in the model's dtype like
+    the model does; Qwen3: q and k after their norms)."""
     B, T, _ = h.shape
     H, D = heads_of(mod), mod.head_dim
     q, k, v = mod.q_proj(h), mod.k_proj(h), mod.v_proj(h)
+    if hasattr(mod, "q_norm"):
+        q = mod.q_norm(q.view(B, T, H, D)).reshape(B, T, H * D)
+        k = mod.k_norm(k.view(B, T, -1, D)).reshape(B, T, -1)
     q = q.view(B, T, H, D).transpose(1, 2)
     apply = getattr(sys.modules[type(mod).__module__], "apply_rotary_pos_emb", None)
     if apply is not None:
         cos, sin = kwargs["position_embeddings"]
-        q, k = apply(q, k.view(B, T, H, D).transpose(1, 2), cos, sin)
+        q, k = apply(q, k.view(B, T, -1, D).transpose(1, 2), cos, sin)
         k = btc(k)
     return q.float() * getattr(mod, "scaling", D ** -0.5), k, v
 
@@ -234,22 +267,39 @@ def project_qkv(mod, h: torch.Tensor, kwargs: dict):
 # ---------------------------------------------------------------- attention hook
 
 class ElasticAttention:
-    """Installs the E1 attention emulation on every attention block (OPT, Llama)."""
+    """Installs the E1 attention emulation on every attention block (OPT, Llama family)."""
 
     def __init__(self, model: nn.Module, cfg, key_quantizers: dict, key_ext: dict,
-                 head_chunk: int = 8):
+                 head_chunk: int = 8, query_block: int = QUERY_BLOCK):
         self.model, self.cfg = model, cfg
         self.kq, self.ext = key_quantizers, key_ext
-        self.head_chunk = head_chunk
+        self.head_chunk, self.query_block = head_chunk, query_block
         self.handles = []
-        self._tiers = {}
+        self._blocks = {}
         self.e3_counts = dict(pairs=0, dropped=0, k_planes=0, max_planes=0, full_planes=0)
 
-    def _tier(self, T, device):
+    def _query_blocks(self, T, device):
+        """[(a, b, causal, tiers)] for the query rows a..b-1 against the keys 0..b-1;
+        tiers = [(d, mask, lo, hi)]: the pairs with plane offset d and the column
+        range they lie in, mask cut to that range."""
         key = (T, str(device))
-        if key not in self._tiers:
-            self._tiers = {key: tier_matrix(self.cfg, T, device)}
-        return self._tiers[key]
+        if key not in self._blocks:
+            blocks = []
+            for a in range(0, T, self.query_block):
+                b = min(T, a + self.query_block)
+                causal = causal_rows(a, b, device)
+                tab = tier_matrix(self.cfg, T, device, (a, b)) if self.cfg.e1 \
+                    else torch.zeros(b - a, b, dtype=torch.long, device=device)
+                tiers = []
+                for d in sorted(set(tab.unique().tolist())):
+                    m = (tab == d) & causal
+                    cols = m.any(0).nonzero()
+                    if len(cols):
+                        lo, hi = int(cols[0]), int(cols[-1]) + 1
+                        tiers.append((d, m[:, lo:hi].clone(), lo, hi))
+                blocks.append((a, b, causal, tiers))
+            self._blocks = {key: blocks}
+        return self._blocks[key]
 
     def hook_fn(self, name):
         cfg = self.cfg
@@ -258,32 +308,33 @@ class ElasticAttention:
         def hook(mod, args, kwargs, output):
             h = kwargs.get("hidden_states", args[0] if args else None)
             B, T, _ = h.shape
-            H, D = heads_of(mod), mod.head_dim
-            if cfg.e3_tau is not None:
-                return self._e3(mod, name, h, kwargs, output)
-            d_tab = self._tier(T, h.device)
-            offs = sorted(set(d_tab.unique().tolist()))
-            extra = max(0, max(offs))
+            check_window(name, mod, T)
+            H, D, KH = heads_of(mod), mod.head_dim, kv_heads_of(mod)
             q, k, v = project_qkv(mod, h, kwargs)
-            kh = decode_keys(k, self.kq[name], self.ext[name], offs,
-                             drop_zp=cfg.k_drop_zp)
+            blocks = self._query_blocks(T, h.device)
+            offs = sorted({d for bl in blocks for d, *_ in bl[3]})
+            extra = max(0, max(offs))
             vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
-            kh = {d: x.view(B, T, H, D).transpose(1, 2) for d, x in kh.items()}
-            vh = {d: x.float().view(B, T, H, D).transpose(1, 2) for d, x in vh.items()}
-            causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=h.device))
-            masks = {d: (d_tab == d) & causal for d in offs}
+            vh = {d: x.float().view(B, T, KH, D).transpose(1, 2) for d, x in vh.items()}
             out = torch.empty(B, H, T, D, device=h.device)
-            for h0 in range(0, H, self.head_chunk):
-                sl = slice(h0, h0 + self.head_chunk)
-                s = torch.full((B, min(H, h0 + self.head_chunk) - h0, T, T), float("-inf"),
-                               device=h.device)
-                for d in offs:
-                    s = torch.where(masks[d], q[:, sl] @ kh[d][:, sl].transpose(-1, -2), s)
-                p = torch.softmax(s, dim=-1)
-                o = 0
-                for d in offs:
-                    o = o + (p * masks[d]) @ vh[d][:, sl]
-                out[:, sl] = o
+            if cfg.e3_tau is not None:
+                self._e3(name, q, k, vh, blocks, offs, extra, KH, out)
+            else:
+                kh = decode_keys(k, self.kq[name], self.ext[name], offs,
+                                 drop_zp=cfg.k_drop_zp)
+                kh = {d: x.view(B, T, KH, D).transpose(1, 2) for d, x in kh.items()}
+                for h0 in range(0, H, self.head_chunk):
+                    h1 = min(H, h0 + self.head_chunk)
+                    kv = torch.arange(h0, h1, device=h.device) // (H // KH)  # K/V head of each query head
+                    for a, b, _causal, tiers in blocks:
+                        s = torch.full((B, h1 - h0, b - a, b), float("-inf"), device=h.device)
+                        for d, m, lo, hi in tiers:
+                            s[..., lo:hi] = torch.where(
+                                m, q[:, h0:h1, a:b] @ kh[d][:, kv, lo:hi].transpose(-1, -2),
+                                s[..., lo:hi])
+                        p = torch.softmax(s, dim=-1)
+                        out[:, h0:h1, a:b] = sum((p[..., lo:hi] * m) @ vh[d][:, kv, lo:hi]
+                                                 for d, m, lo, hi in tiers)
             attn = out.transpose(1, 2).reshape(B, T, H * D).to(h.dtype)
             new = out_projection(mod)(attn)
             if isinstance(output, tuple):
@@ -291,22 +342,16 @@ class ElasticAttention:
             return new
         return hook
 
-    @torch.no_grad()
-    def _e3(self, mod, name, h, kwargs, output):
-        """E3 V-row skipping, on the native planes or on E1's plane tiers.
+    def _e3(self, name, q, k, vh, blocks, offs, extra, KH, out):
+        """E3 V-row skipping, on the native planes or on E1's plane tiers. Fills out.
 
         Plane-major scoring: plane j adds q . (s_j alpha_j) for every pair whose
         tier still has plane j (per channel: j < bits_c + d). U for a pair is the
         |q|-weighted alpha of the planes its tier has left. A pair is tested only
         while it has planes left; dropped pairs leave the softmax and P.V."""
         cfg, kq = self.cfg, self.kq[name]
-        B, T, _ = h.shape
-        H, D = heads_of(mod), mod.head_dim
-        dev = h.device
-        q, k, v = project_qkv(mod, h, kwargs)
-        d_tab = self._tier(T, dev) if cfg.e1 else torch.zeros(T, T, dtype=torch.long, device=dev)
-        offs = sorted(set(d_tab.unique().tolist()))
-        extra = max(0, max(offs))
+        B, H, T, D = q.shape
+        dev = q.device
         ext = self.ext.get(name) if cfg.e1 else None
         if ext is None or ext.shape[1] < extra:
             ext = torch.zeros(kq.channels, extra)
@@ -314,73 +359,63 @@ class ElasticAttention:
         full, bits = full.to(dev), bits.to(dev)
         W = full.shape[1]
         zp = kq.zp.to(dev).float()
-        signs = greedy_encode(k.float(), zp, full)          # (B, T, C, W)
-        vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
-        vh = {d: x.float().view(B, T, H, D).transpose(1, 2) for d, x in vh.items()}
-        causal = torch.tril(torch.ones(T, T, dtype=torch.bool, device=dev))
-        masks = {d: (d_tab == d) & causal for d in offs}
+        signs = greedy_encode(k.float(), zp, full).view(B, T, KH, D, W)
         col = torch.arange(W, device=dev)
         # per tier: alpha with the planes that tier does not have zeroed out
-        a_t = {d: full * (col[None] < (bits + d).clamp(1, W)[:, None]) for d in offs}
+        a_t = {d: (full * (col[None] < (bits + d).clamp(1, W)[:, None])).view(KH, D, W) for d in offs}
         p_t = {d: int((bits.max() + d).clamp(1, W).item()) for d in offs}   # planes of the tier
-        pair_planes = torch.zeros(T, T, dtype=torch.long, device=dev)
-        for d in offs:
-            pair_planes[masks[d]] = p_t[d]
         n_planes = max(p_t.values())
-        out = torch.empty(B, H, T, D, device=dev)
         hc = max(1, self.head_chunk // 2)
         cnt = self.e3_counts
-        for h0 in range(0, H, hc):
-            h1 = min(H, h0 + hc)
-            nh = h1 - h0
-            qh = q[:, h0:h1]                                             # (B, h, T, D)
-            sg = signs[:, :, h0 * D:h1 * D].view(B, T, nh, D, W).permute(0, 2, 1, 3, 4)
-            ah = {d: a[h0 * D:h1 * D].view(nh, D, W) for d, a in a_t.items()}
-            mag = {d: torch.einsum("bhtd,hdp->bhtp", qh.abs(), a) for d, a in ah.items()}
-            s = torch.zeros(B, nh, T, T, device=dev)
-            alive = causal.expand(B, nh, T, T).clone()
-            dropped_at = torch.zeros(B, nh, T, T, dtype=torch.long, device=dev)
-            bound = torch.full((B, nh, T, T), float("inf"), device=dev)
-            for j in range(n_planes):
-                u = torch.zeros(B, nh, T, T, device=dev)
-                for d in offs:
-                    if j >= p_t[d]:
+        for a, b, causal, tiers in blocks:
+            pair_planes = torch.zeros(b - a, b, dtype=torch.int8, device=dev)
+            for d, m, lo, hi in tiers:
+                pair_planes[:, lo:hi][m] = p_t[d]
+            for h0 in range(0, H, hc):
+                h1 = min(H, h0 + hc)
+                kv = torch.arange(h0, h1, device=dev) // (H // KH)           # K/V head of each query head
+                shape = (B, h1 - h0, b - a, b)
+                qh = q[:, h0:h1, a:b]                                        # (B, h, Tq, D)
+                sg = signs[:, :b, kv].permute(0, 2, 1, 3, 4)                 # (B, h, Tk, D, W)
+                ah = {d: x[kv] for d, x in a_t.items()}                      # (h, D, W)
+                mag = {d: torch.einsum("bhtd,hdp->bhtp", qh.abs(), x) for d, x in ah.items()}
+                s = torch.zeros(shape, device=dev)
+                alive = causal.expand(shape).clone()
+                dropped_at = torch.zeros(shape, dtype=torch.int8, device=dev)
+                bound = None if cfg.e3_mass_cap is None else torch.full(shape, float("inf"), device=dev)
+                for j in range(n_planes):
+                    u = torch.zeros(shape, device=dev)
+                    for d, m, lo, hi in tiers:
+                        if j >= p_t[d]:
+                            continue
+                        kj = sg[:, :, lo:hi, :, j] * ah[d][None, :, None, :, j]    # (B, h, Tk, D)
+                        s[..., lo:hi] += (qh @ kj.transpose(-1, -2)) * m
+                        u[..., lo:hi] += mag[d][..., j + 1:].sum(-1, keepdim=True) * m
+                    testable = alive & (pair_planes > j + 1)
+                    if not testable.any():
                         continue
-                    kj = sg[..., j] * ah[d][None, :, None, :, j]          # (B, h, T, D)
-                    s = s + (qh @ kj.transpose(-1, -2)) * masks[d]
-                    u = u + mag[d][..., j + 1:].sum(-1, keepdim=True) * masks[d]
-                testable = alive & (pair_planes > j + 1)
-                if not testable.any():
-                    continue
-                lower = (s - u).masked_fill(~alive, float("-inf"))
-                m = lower.amax(-1, keepdim=True)
-                drop = testable & (s + u < m - cfg.e3_tau)
-                dropped_at[drop] = j + 1
-                bound = torch.where(drop, torch.exp(s + u - m), bound)
-                alive = alive & ~drop
-            dropped = dropped_at > 0
-            if cfg.e3_mass_cap is not None:
-                srt, idx = bound.sort(-1)
-                ok_sorted = srt.cumsum(-1) <= cfg.e3_mass_cap
-                ok = torch.zeros_like(ok_sorted).scatter(-1, idx, ok_sorted)
-                dropped = dropped & ok
-            keep = causal & ~dropped
-            p = torch.softmax(s.masked_fill(~keep, float("-inf")), -1)
-            o = 0
-            for d in offs:
-                o = o + (p * masks[d]) @ vh[d][:, h0:h1]
-            out[:, h0:h1] = o
-            planes = torch.where(dropped, dropped_at, pair_planes.expand_as(dropped_at))
-            cnt["pairs"] += int(causal.sum().item()) * B * nh
-            cnt["dropped"] += int(dropped.sum().item())
-            cnt["k_planes"] += int((planes * causal).sum().item())
-            cnt["full_planes"] += int((pair_planes * causal).sum().item()) * B * nh
+                    m_low = (s - u).masked_fill(~alive, float("-inf")).amax(-1, keepdim=True)
+                    drop = testable & (s + u < m_low - cfg.e3_tau)
+                    dropped_at[drop] = j + 1
+                    if bound is not None:
+                        bound = torch.where(drop, torch.exp(s + u - m_low), bound)
+                    alive = alive & ~drop
+                dropped = dropped_at > 0
+                if bound is not None:
+                    srt, idx = bound.sort(-1)
+                    ok_sorted = srt.cumsum(-1) <= cfg.e3_mass_cap
+                    ok = torch.zeros_like(ok_sorted).scatter(-1, idx, ok_sorted)
+                    dropped = dropped & ok
+                p = torch.softmax(s.masked_fill(~(causal & ~dropped), float("-inf")), -1)
+                out[:, h0:h1, a:b] = sum((p[..., lo:hi] * m) @ vh[d][:, kv, lo:hi]
+                                         for d, m, lo, hi in tiers)
+                planes = torch.where(dropped, dropped_at, pair_planes.expand_as(dropped_at))
+                n = B * (h1 - h0)
+                cnt["pairs"] += int(causal.sum().item()) * n
+                cnt["dropped"] += int(dropped.sum().item())
+                cnt["k_planes"] += int(planes.sum().item())
+                cnt["full_planes"] += int(pair_planes.sum().item()) * n
         cnt["max_planes"] = max(cnt["max_planes"], n_planes)
-        attn = out.transpose(1, 2).reshape(B, T, H * D).to(h.dtype)
-        new = out_projection(mod)(attn)
-        if isinstance(output, tuple):
-            return (new,) + tuple(output[1:])
-        return new
 
     def e3_summary(self) -> dict:
         c = self.e3_counts

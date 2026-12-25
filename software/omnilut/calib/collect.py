@@ -226,7 +226,8 @@ def collect_calibration(model: nn.Module, tokenizer, cfg: CalibConfig,
                 state["keep"] = torch.randperm(T, generator=g)[:cfg.tokens_per_sample].sort().values
             else:
                 state["keep"] = None
-            model(w.to(device), use_cache=False)
+            # the blocks only: calibration needs no logits, and those of a 32K window are huge
+            getattr(model, "base_model", model)(w.to(device), use_cache=False)
             stats.n_tokens += T
             print(f"  calib window {i+1}/{len(windows)} ({time.time()-t0:.0f}s)", flush=True)
     finally:

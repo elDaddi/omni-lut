@@ -4,7 +4,7 @@
     python hardware/scripts/sim_combinations.py --json results/extensions/combinations.json
 
 Simulator only. OPT-6.7B with W4 weights, 512 output tokens, 500 MHz, with the
-calibrated cycle model. Every value is relative to the paper's design with KV4 at
+calibrated cycle model (--model, with --skip-kv4 and --skip-e1, for another one). Every value is relative to the paper's design with KV4 at
 batch 1; batched runs are counted per request.
 
   E1  KV3, 8 planes for the first token, 4 planes for the newest 64 tokens
@@ -48,29 +48,34 @@ CORE, CORE_E3 = 0.963, 0.504     # mm2: hardware/syn/results.json, results_e4.md
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]
 
 
-def make_config(combo, context, energy, batch, average=False):
+# E2's (skipped value rows, key planes read) without E1 (KV4) and with E1, OPT-6.7B
+SKIP_KV4, SKIP_E1 = (0.5399, 0.8527), (0.3327, 0.9009)
+
+
+def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
+                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1):
     e1, e2, e3, e4 = (x in combo for x in "1234")
     bits = 3 if e1 else 4
     quant = dict(w_bits=4, k_bits=bits, v_bits=bits, as_bit_frac=0.25)
     if e1:
         quant.update(e1_sink_tokens=1, e1_sink_planes=8, e1_recent=[[64, 4]])
     if e2:
-        quant.update(e3_v_skip=0.3327, e3_k_read_frac=0.9009) if e1 else \
-            quant.update(e3_v_skip=0.5399, e3_k_read_frac=0.8527)
+        skip, planes = skip_e1 if e1 else skip_kv4
+        quant.update(e3_v_skip=skip, e3_k_read_frac=planes)
     if (e1 or e2) and not average:
         quant.update(e12_hw=True)
     hw = dict(fold_pipelining=True, psum_drain_per_cycle=4, e12_core_mm2=CORE_E3 if e3 else CORE)
     if e4:
         hw.update(weight_buffer_kb=256.0, decode_aw_dataflow="auto",
                   prefill_aw_dataflow="auto", prefill_aa_dataflow="auto")
-    return dict(model="opt-6.7b", quant=quant, hardware=hw,
+    return dict(model=model, quant=quant, hardware=hw,
                 energy=ENERGY[energy].format("_e4_eb24_ab32" if e3 else ""),
                 workload=dict(input_tokens=context, output_tokens=512, batch=batch if e4 else 1))
 
 
 def simulate(job):
     os.chdir(ROOT)   # the energy tables are given relative to the repository root
-    combo, context, energy, batch, average = job
+    combo, context, energy, batch, average, *_ = job
     cfg = load_config(make_config(*job))
     r = run(cfg)
     n = r.config.workload.batch
@@ -86,18 +91,25 @@ def main():
     ap.add_argument("--batch", type=int, default=16, help="requests served together with E4")
     ap.add_argument("--json", help="also write all rows to this file")
     ap.add_argument("--average", action="store_true", help="E1 / E2 as averages, without the RTL's costs")
+    ap.add_argument("--model", default="opt-6.7b", help="a preset of hardware/sim/models.py")
+    ap.add_argument("--contexts", type=int, nargs="+", default=CONTEXTS)
+    for name, d, what in (("--skip-kv4", SKIP_KV4, "without E1 (KV4)"), ("--skip-e1", SKIP_E1, "with E1")):
+        ap.add_argument(name, type=float, nargs=2, default=d, metavar=("ROWS", "PLANES"),
+                        help=f"E2 {what}: share of value rows skipped, share of key planes read; "
+                             "pass the values measured on --model (default: OPT-6.7B's)")
     a = ap.parse_args()
-    jobs = [(c, t, e, a.batch, a.average) for t in CONTEXTS for c in COMBOS for e in ENERGY]
+    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1))
+    jobs = [(c, t, e, a.batch, a.average, *extra) for t in a.contexts for c in COMBOS for e in ENERGY]
     with ProcessPoolExecutor() as pool:
         res = dict(zip(jobs, pool.map(simulate, jobs)))
     rows = []
-    for t in CONTEXTS:
+    for t in a.contexts:
         print(f"\n{t} input tokens, 512 output tokens")
         print(f"{'':<16}{'decode speed':>13}{'whole run':>11}{'energy, assumed':>17}{'energy, synthesis':>19}"
               f"{'KV bytes':>10}{'core mm2':>10}")
         for c in COMBOS:
-            r = {e: res[c, t, e, a.batch, a.average] for e in ENERGY}
-            b = {e: res["", t, e, a.batch, a.average] for e in ENERGY}
+            r = {e: res[(c, t, e, a.batch, a.average, *extra)] for e in ENERGY}
+            b = {e: res[("", t, e, a.batch, a.average, *extra)] for e in ENERGY}
             row = dict(context=t, extensions=[f"E{x}" for x in c], batch=a.batch if "4" in c else 1,
                        **{k: round(v, 4) for k, v in r["assumed"].items() if k not in ("total_j", "kv_bytes", "core_mm2")},
                        decode_speedup=round(b["assumed"]["decode_s"] / r["assumed"]["decode_s"], 5),

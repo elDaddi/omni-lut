@@ -12,7 +12,7 @@ for the three GEMM kinds of Omni-LUT:
          AS-Bit as the PPL rows), causal: each sampled query against its prefix
     PV   softmax probabilities (from the quantized scores) x per-token BC-UQ values
     AW   layer inputs x W4 BCQ weights in the LGU layout (w_scale_dir in,
-         128-column blocks), for q_proj / fc1 / fc2 of the sampled layers
+         128-column blocks), for q_proj and the MLP (fc1 / fc2, or up / down) of the sampled layers
 Nothing in the model is changed. Printed per GEMM kind and EB: relative
 error vs fp64 (mean over samples), the same for fp16, and for QK the mean
 total-variation distance between the softmax of exact and E4 scores; also the
@@ -26,6 +26,7 @@ then no PPL run is needed. If it is above fp16 but well below the
 quantization error, a PPL check decides.
 
   python software/scripts/e4_accuracy.py --model facebook/opt-1.3b
+  python software/scripts/e4_accuracy.py --model Qwen/Qwen3-8B --key-rope post --k-quant bcuq --eb 24
 """
 from __future__ import annotations
 
@@ -117,6 +118,8 @@ def build_parser(description=None):
     p.add_argument("--queries", type=int, default=8, help="query positions sampled per head")
     p.add_argument("--aw-tokens", type=int, default=8)
     p.add_argument("--no-aw", action="store_true")
+    p.add_argument("--key-rope", default="pre", choices=["pre", "post"],
+                   help="post: keys after RoPE, as the cache of a Llama-family model holds them")
     p.add_argument("--calib-cache", default="results/calib_cache")
     p.add_argument("--calib-keep-first", type=int, default=1)
     p.add_argument("--data-file", default=None)
@@ -133,6 +136,7 @@ def collect(a, meas):
     on every sampled GEMM. Returns (acc, layers)."""
     from omnilut.calib.collect import CalibConfig
     from omnilut.calib.keys import build_key_quantizers
+    from omnilut.elastic import check_block, heads_of, kv_heads_of, project_qkv
     from omnilut.eval.perplexity import load_wikitext2_test
     from omnilut.patch_attention import KVQuantConfig, find_kv_projections
     from omnilut.runner import default_device_dtype, get_calib_stats, load_model
@@ -140,9 +144,11 @@ def collect(a, meas):
     torch.manual_seed(a.seed)
     device, dtype = default_device_dtype(a.device, a.dtype)
     model, tok = load_model(a.model, dtype, device)
-    calib = CalibConfig(seqlen=a.seqlen, keep_first=a.calib_keep_first, data_file=a.calib_data_file)
+    calib = CalibConfig(seqlen=a.seqlen, keep_first=a.calib_keep_first, data_file=a.calib_data_file,
+                        key_rope=a.key_rope)
     stats = get_calib_stats(model, tok, a.model, calib, device, a.calib_cache or None)
-    cfg = KVQuantConfig("omni", a.bits, a.bits, k_quant=a.k_quant, v_quant="bcuq", as_bit_frac=a.as_bit_frac)
+    cfg = KVQuantConfig("omni", a.bits, a.bits, k_quant=a.k_quant, v_quant="bcuq", as_bit_frac=a.as_bit_frac,
+                        key_rope=a.key_rope)
     kqs = {n: q.to("cpu") for n, q in build_key_quantizers(stats, cfg).items()}
     projs = list(find_kv_projections(model))
     layers = a.layers if a.layers is not None else list(range(0, len(projs), 4))
@@ -154,27 +160,29 @@ def collect(a, meas):
     for li in layers:
         name = projs[li][0]
         mod = mods[name]
+        check_block(name, mod, a.key_rope)
 
         @torch.no_grad()
         def hook(m, args, kwargs, output, name=name, li=li):
             h = kwargs.get("hidden_states", args[0] if args else None)
             T = h.shape[1]
             D = m.head_dim
-            H = m.q_proj.out_features // D
-            q = (m.q_proj(h).float() * getattr(m, "scaling", D ** -0.5))[0].cpu()
-            k = m.k_proj(h).float()[0].cpu()
-            v = m.v_proj(h).float()[0].cpu()
+            H, share = heads_of(m), heads_of(m) // kv_heads_of(m)    # query heads per K/V head
+            q, k, v = project_qkv(m, h, kwargs)
+            q = q.transpose(1, 2).reshape(1, T, H * D)
+            q, k, v = (x[0].float().cpu() for x in (q, k, v))
             for hh in torch.randperm(H)[:a.heads].tolist():
                 sl = slice(hh * D, (hh + 1) * D)
-                kq = key_quantizer_head(kqs[name], hh, D)
+                kv = slice(hh // share * D, (hh // share + 1) * D)
+                kq = key_quantizer_head(kqs[name], hh // share, D)
                 for t in sorted(torch.randint(T // 4, T, (a.queries,)).tolist()):
-                    Wk = BitPlaneMatrix.from_keys(k[:t + 1, sl], kq)
+                    Wk = BitPlaneMatrix.from_keys(k[:t + 1, kv], kq)
                     qi = q[t:t + 1, sl]
-                    meas("QK", qi, Wk, qi.double() @ k[:t + 1, sl].double().T, acc,
+                    meas("QK", qi, Wk, qi.double() @ k[:t + 1, kv].double().T, acc,
                          probs_of=lambda s: torch.softmax(s, -1))
                     pr = torch.softmax(qi.double() @ Wk.dequant(), -1).float()
-                    Wv = BitPlaneMatrix.from_values_bcuq(v[:t + 1, sl], a.bits)
-                    meas("PV", pr, Wv, pr.double() @ v[:t + 1, sl].double(), acc)
+                    Wv = BitPlaneMatrix.from_values_bcuq(v[:t + 1, kv], a.bits)
+                    meas("PV", pr, Wv, pr.double() @ v[:t + 1, kv].double(), acc)
             if not a.no_aw:
                 rows = torch.randint(0, T, (a.aw_tokens,))
                 x_attn = h[0, rows].float().cpu()

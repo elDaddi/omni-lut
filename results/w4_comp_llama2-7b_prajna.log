@@ -1,0 +1,9 @@
+# LLaMA2-7B, W4 rows with one scale set per input channel for all outputs (w_fit: comp),
+# keys after RoPE, value groups of 128. Prajna, one L40S, FP16, 2026-12-25
+# configs/w4_comp_ppl_llama2-7b.yaml (166 chunks of 2048 tokens), configs/w4_comp_zs_llama2-7b.yaml
+"config": "W4-bcq-gch-in-initbest-comp128_none" "ppl": 5.7847
+"config": "W4-bcq-gch-in-initbest-comp128_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 5.925
+"config": "W4-bcq-gch-in-initbest-comp128_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 5.7806
+RESULT piqa 79.11  winogrande 67.88  hellaswag 74.54  | W4-bcq-gch-in-initbest-comp128_none
+RESULT piqa 78.84  winogrande 68.82  hellaswag 73.62  | W4-bcq-gch-in-initbest-comp128_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope
+RESULT piqa 79.05  winogrande 67.32  hellaswag 74.31  | W4-bcq-gch-in-initbest-comp128_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope

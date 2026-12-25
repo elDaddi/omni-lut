@@ -4,7 +4,7 @@
 
 Inputs are the result rows in results/extensions/ (V-row skipping, batched decode)
 and, for the elastic bit-plane and synthesis figures, the measured numbers quoted in
-the README (they come from several logs: e1_e7, s3_*, s4_e1, hpc7-9, e4_*).
+the README (they come from several logs: e1_e7, s3_*, s4_e1, hpc7-9, hpc13, hpc14, e4_*).
 """
 import csv
 import json
@@ -46,15 +46,24 @@ def fig_e1():
                          head=[(3.167, 15.156), (3.25, 15.046)],
                          asbit=[(3.25, 15.036)]),
         "OPT-6.7B": dict(kv3=11.304, kv4=10.920,
-                         e1=[(3.16, 11.035), (3.25, 11.020), (3.38, 10.954)],
+                         # first point E1 alone (hpc14), the other two with E2 on top (hpc7)
+                         e1=[(3.16, 11.039), (3.25, 11.020), (3.38, 10.954)],
                          layer=[(3.156, 11.304), (3.25, 11.266), (3.375, 11.196)],
                          head=[(3.156, 11.284), (3.25, 11.206)]),
+        "LLaMA2-7B": dict(kv3=5.874, kv4=5.628,
+                          e1=[(3.16, 5.681), (3.25, 5.674), (3.38, 5.624)],
+                          tuned=[(3.151, 5.620), (3.205, 5.606)],
+                          layer=[(3.25, 5.838)],
+                          head=[(3.156, 5.855), (3.25, 5.826)],
+                          asbit=[(3.25, 5.865)]),
     }
-    fig, axs = plt.subplots(1, 2, figsize=(10, 3.6))
+    fig, axs = plt.subplots(1, 3, figsize=(14, 3.8))
     for ax, (name, d) in zip(axs, data.items()):
         for k in ("kv3", "kv4"):
             ax.axhline(d[k], color=G2, lw=1, ls="--")
-            ax.text(3.395, d[k], f"uniform {k.upper()} {d[k]:.2f}", va="bottom", ha="right",
+            low = (name, k) == ("LLaMA2-7B", "kv4")      # there the E1 line crosses the KV4 line
+            ax.text(3.345 if low else 3.395, d[k], f"uniform {k.upper()} {d[k]:.2f}", ha="right",
+                    va="top" if low else "bottom",
                     fontsize=8.5, color=G1)
 
         def pl(key, label, **kw):
@@ -69,13 +78,13 @@ def fig_e1():
         if "tuned" in d:
             # arrow from each hand-set point to the auto-tuned pick of the same bit budget
             for (xh, yh), (xt, yt) in zip(d["e1"], d["tuned"]):
-                ax.annotate("", xy=(xt, yt + 0.006), xytext=(xh, yh - 0.006),
-                            arrowprops=dict(arrowstyle="->", color=ACC, lw=1.1))
+                ax.annotate("", xy=(xt, yt), xytext=(xh, yh),
+                            arrowprops=dict(arrowstyle="->", color=ACC, lw=1.1, shrinkA=4, shrinkB=6))
                 mx, my = (xh + xt) / 2, (yh + yt) / 2
-                ax.text(mx + 0.003, my - 0.004, f"{yt - yh:+.2f}".replace("-", "\u2212"), fontsize=9,
+                ax.text(mx + 0.004, my, f"{yt - yh:+.2f}".replace("-", "\u2212"), fontsize=9,
                         color=ACC, va="top", ha="left", fontweight="bold")
         else:
-            ax.text(0.03, 0.12, "auto-tuned policy searched on OPT-1.3B only", transform=ax.transAxes,
+            ax.text(0.03, 0.12, "no auto-tuned policy for this model", transform=ax.transAxes,
                     fontsize=8, color=G1)
         ax.set_title(name + ", WikiText-2", fontsize=10.5, color="#222")
         ax.set_xlabel("average K/V bits per element (2K cache)")

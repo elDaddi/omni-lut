@@ -1,0 +1,11 @@
+# OPT-6.7B, E1 alone, E2 alone and E1 + E2, Prajna batch 14, one L40S each, FP16, 2026-12-24/25
+# BCQ keys AS-Bit 25%, BC-UQ values g128, tau 8 without mass cap (code names: E1 = e1, E2 = e3).
+# WikiText-2 PPL, seqlen 2048, 140 chunks. Configs hpc14_e1_opt6.7b.yaml, hpc14_e2_opt6.7b.yaml
+# columns: ppl | config | V rows skipped | K planes read / tier planes | avg KV bits at 2048 (chunk mean) | seconds
+RESULT ppl 11.0394 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-e1-s1x8-r64x4 | -      | -          | 3.1587 (3.282) | 937
+RESULT ppl 10.9190 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128               | -      | -          | 4.125          | 682
+RESULT ppl 10.9065 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-e3t8          | 53.99% | 4.2634/5.0 | 4.125          | 1222
+# compare (hpc7_e1e3_opt6.7b_prajna.log): KV4 10.9200, KV3 11.3039, E1 r64 + E2 11.0348
+# Zero-shot accuracy (%), full test sets. Config hpc14zs_e1e2_opt6.7b.yaml
+RESULT piqa 76.55  winogrande 64.96  hellaswag 66.21  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-e3t8-e1-s1x8-r64x4
+# compare (results/hpc5_opt6.7b_prajna.log, same key/value settings): KV4 76.44 65.19 66.30, KV3 76.22 63.38 64.97

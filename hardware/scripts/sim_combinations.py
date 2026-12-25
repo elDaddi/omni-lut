@@ -8,9 +8,9 @@ calibrated cycle model. Every value is relative to the paper's design with KV4 a
 batch 1; batched runs are counted per request.
 
   E1  KV3, 8 planes for the first token, 4 planes for the newest 64 tokens
-  E2  tau = 8. Shares of skipped value rows and of key planes read, measured at 2048 tokens:
-      with E1 on OPT-6.7B (hpc7_e1e3_opt6.7b_prajna.log), without E1 (KV4) on OPT-1.3B
-      (e3_vskip_asbit50_opt1.3b.jsonl), because KV4 + E2 was not run on OPT-6.7B
+  E2  tau = 8. Shares of skipped value rows and of key planes read, measured on OPT-6.7B at
+      2048 tokens: with E1 in hpc7_e1e3_opt6.7b_prajna.log, without E1 (KV4) in
+      hpc14_e1_e2_opt6.7b_prajna.log
   E3  energy tables of the 24-bit integer LUT datapath
   E4  16 requests together (--batch), the fastest dataflow for each operation
 
@@ -43,7 +43,7 @@ def make_config(combo, context, energy, batch):
         quant.update(e1_sink_tokens=1, e1_sink_planes=8, e1_recent=[[64, 4]])
     if e2:
         quant.update(e3_v_skip=0.3327, e3_k_read_frac=0.9009) if e1 else \
-            quant.update(e3_v_skip=0.541, e3_k_read_frac=0.8501)
+            quant.update(e3_v_skip=0.5399, e3_k_read_frac=0.8527)
     hw = dict(fold_pipelining=True, psum_drain_per_cycle=4)
     if e4:
         hw.update(weight_buffer_kb=256.0, decode_aw_dataflow="auto",

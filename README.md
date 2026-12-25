@@ -181,9 +181,11 @@ are listed at the end. Every extension is an option that is off by default, so t
 default path gives exactly the `main` results.
 
 All numbers are measured on this reimplementation: WikiText-2 perplexity (PPL) at
-2K tokens, OPT-1.3B unless noted, BCQ keys with AS-Bit 25 % and BC-UQ values. The
+2K tokens, OPT-1.3B unless noted, BCQ keys with AS-Bit 25 % and BC-UQ values (on
+LLaMA2-7B the keys are quantized after RoPE). The
 **baseline is the paper's own method as reproduced here**: KV4 = 14.73 (paper 14.74)
-and KV3 = 15.27 on OPT-1.3B; KV4 = 10.92 and KV3 = 11.30 on OPT-6.7B. Hardware
+and KV3 = 15.27 on OPT-1.3B; KV4 = 10.92 and KV3 = 11.30 on OPT-6.7B;
+KV4 = 5.63 and KV3 = 5.87 on LLaMA2-7B. Hardware
 numbers come from the ASAP7 synthesis flow and the cycle and energy simulator in
 `hardware/`.
 
@@ -199,9 +201,9 @@ Verilog, and the simulator does not count its cycles, area or energy.
 
 | | Extension | Headline result vs the paper's baseline |
 |---|---|---|
-| **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B) and **11.04** (OPT-6.7B), closing **55 % / 70 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. |
-| **E2** | Value-row skipping | **34–54 % of P·V value rows never read**, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). No extra loss on top of E1. |
-| E1 + E2 | Together (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.81×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.91× / 0.84× with synthesis energies, at PPL 11.04 (KV4 10.92). Decode reads 0.60× the KV-cache bytes of KV4. |
+| **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
+| **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
+| E1 + E2 | Together (simulator) | KV3 + E1 + E2 on OPT-6.7B: total energy **0.96× / 0.90× / 0.81×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.91× / 0.84× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.60× the KV-cache bytes of KV4. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −14 % with synthesis energies, −3 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.1× / 12.7× less energy per token** (OPT-6.7B, 1K context, assumed energies). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -214,7 +216,7 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 | Extensions | Decode speed at 1K / 8K / 32K input | Total energy at 1K / 8K / 32K, synthesis energies | Total energy, assumed energies |
 |---|---|---|---|
 | E1 | 1.02× / 1.08× / 1.18× | −1 % / −6 % / −12 % | −1 % / −6 % / −13 % |
-| E2 | 1.03× / 1.14× / 1.33× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
+| E2 | 1.03× / 1.14× / 1.32× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
 | E3 | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
 | E1 + E2 | 1.03× / 1.15× / 1.37× | −2 % / −9 % / −16 % | −2 % / −10 % / −19 % |
@@ -230,10 +232,9 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 * **E4** gives the largest gain, and only when several requests run together. At 8K context the
   KV cache of 16 KV4 requests takes 19.4 GB, more than a 16 GB memory holds. With 8 requests E4 gives
   2.22× and all four together 3.10× the decode speed.
-* These are simulator estimates. The share of rows that E2 skips was measured with 2K tokens and applied
-  at every context length: on OPT-6.7B for the rows with E1 and E2 together (33.3 %), on OPT-1.3B for
-  the rows with E2 but without E1 (54.1 %). KV4 with E2 alone was not run on OPT-6.7B, so do not
-  read the difference between these two groups as the effect of E1.
+* These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
+  and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
+  with E2 but without E1.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.
@@ -254,9 +255,10 @@ rather than by hand (see "Auto-tuned policy" below).
 ![E1 elastic bit-planes vs static allocations](results/extensions/figures/fig_e1_elastic_planes.png)
 
 *Orange: E1. Dashed circles: the hand-set policy; solid stars: the auto-tuned policy
-(arrows: the PPL gain at the same bit budget, see below; searched on OPT-1.3B only).
+(arrows: the PPL gain at the same bit budget, see below; searched on OPT-1.3B and LLaMA2-7B).
 Grey: static allocations that give the extra bits to fixed channels (AS-Bit 50 %),
-layers or heads. At equal average bits E1 is better on both model sizes.*
+layers or heads. At equal average bits E1 is better on all three models. The two OPT-6.7B points at
+3.25 and 3.38 bits also have E2 on, which changes PPL by less than 0.01.*
 
 | OPT-1.3B, bits per element | 3.125 (KV3) | 3.16 | 3.25 | 3.38 | 4.125 (KV4) |
 |---|---|---|---|---|---|
@@ -268,8 +270,21 @@ layers or heads. At equal average bits E1 is better on both model sizes.*
 On OPT-6.7B the hand-set schedules give 11.04 / 11.02 / 10.95 (static: 11.28 / 11.21 /
 11.20; KV3 11.30, KV4 10.92).
 
+| LLaMA2-7B, bits per element | 3.125 (KV3) | 3.16 | 3.25 | 3.38 | 4.125 (KV4) |
+|---|---|---|---|---|---|
+| Uniform, BCQ keys | 5.87 | | | | 5.63 |
+| Best static (layer / head / channel) | | 5.85 | 5.83 | | |
+| E1, hand-set policy | | 5.68 | 5.67 | 5.62 | |
+| **E1, auto-tuned policy** | | **5.62** (3.15) | **5.61** (3.21) | | |
+| Uniform, BC-UQ keys | 5.65 | | | | 5.50 |
+| E1, hand-set policy, BC-UQ keys | | 5.53 | 5.52 | | |
+
+Full precision gives 5.47 on LLaMA2-7B, so the whole KV3→KV4 gap is only 0.25 (0.15 with BC-UQ keys).
+E1 closes 78 % of it at 3.16 bits (82 % with BC-UQ keys). The bits are those of a full 2,048-token cache.
+Averaged over all the queries of a window the newest tokens weigh more: 3.28 bits for the 3.16-bit row.
+
 Code: `software/omnilut/elastic.py`, options `e1*`; configs `software/configs/e1_e7_opt1.3b.yaml`,
-`e1e3_opt1.3b.yaml`, static baselines `s3_static_opt1.3b.yaml`, `s3_heads_opt1.3b.yaml`.
+`e1e3_opt1.3b.yaml`, `hpc14_e1_opt6.7b.yaml`, `e1_llama2-7b.yaml`, static baselines `s3_static_opt1.3b.yaml`, `s3_heads_opt1.3b.yaml`.
 
 ##### Why position: where attention goes
 
@@ -287,11 +302,20 @@ and heads):
 | 65–512 back | 33.3 % | 0.074 % | 1.1× |
 | 513 or more back | 18.3 % | 0.018 % | 0.27× |
 
-Per token, attention falls with age in all 24 layers. The first token plus the newest 64,
+On OPT-1.3B, attention per token falls with age in all 24 layers. The first token plus the newest 64,
 4 % of the cached tokens, get 48 % of the attention. Limits: the sink is weak in layer 0;
 only the very first token is a sink; and old tokens still matter as a group (52 % of
 attention goes more than 64 tokens back, much of it to a few of them), which age alone
-cannot see. Method, checks and details:
+cannot see.
+
+![Attention by token position, three models](results/extensions/attention/fig_attention_models.png)
+
+OPT-6.7B behaves like OPT-1.3B. **LLaMA2-7B does not fully**: its sink is twice as strong (31 %) and the
+newest 64 tokens still get far more per token than an average old one, but attention does not keep falling
+after that. Tokens 513 or more back get 0.040 % each, more than those 65–512 back (0.024 %), and ten tokens
+per query hold 85 % of that old group's attention. The first token plus the newest 64 get 48 % of the
+attention on all three models, so this share does not explain why E1 closes more of the gap on the larger
+ones. Method, checks and details:
 [attention by position](results/extensions/attention/attention_by_position.md).
 Code: `software/scripts/attention_by_position.py`.
 
@@ -310,8 +334,21 @@ picks run on the test split.
 | ≤ 3.25 bits | 14.92 @ 3.25 | **14.87 @ 3.20** | as above, sink 8 planes, next 48 tokens at 5 |
 | KV3 quality | — | **15.20 @ 2.75** | cheapest schedule with held-out ΔNLL ≤ KV3's |
 
+The same search on LLaMA2-7B (Spearman 0.99):
+
+| Budget | Hand-set policy | **Auto-tuned policy** | Pick |
+|---|---|---|---|
+| ≤ 3.16 bits | 5.68 @ 3.16 | **5.62 @ 3.15** | 4-bit code aged to 3 planes, sink 8 planes, 16 newest at 6 |
+| ≤ 3.25 bits | 5.67 @ 3.25 | **5.61 @ 3.21** | as above, 4 sink tokens at 8 planes, next 48 tokens at 5 |
+| KV3 quality | — | **5.74 @ 2.29** | cheapest schedule tested with held-out ΔNLL ≤ KV3's (KV3: 5.87 @ 3.125) |
+
+The first pick also has a held-out ΔNLL no higher than KV4's, so on this model E1 matches KV4 (5.63 at
+4.125 bits) with one bit less. The policy carries over between models: the two OPT-1.3B picks, used
+unchanged on LLaMA2-7B, give 5.63 and 5.61.
+
 Code: `software/omnilut/s4.py`, `software/scripts/s4_search.py`,
-`software/configs/s4_e1_opt1.3b.yaml` (working name "S4"); log `results/extensions/s4_e1_opt1.3b.log`.
+`software/configs/s4_e1_opt1.3b.yaml`, `s4_e1_llama2-7b.yaml` (working name "S4"); logs
+`results/extensions/s4_e1_opt1.3b.log`, `hpc13_s4_llama2-7b_prajna.log`.
 
 #### E2: Bound-guided value-row skipping
 
@@ -330,12 +367,25 @@ never fetched** in P·V. An optional cap keeps the total dropped probability mas
 more than a third of the value rows are skipped with no loss; on top of E1 it skips
 28–39 % and changes PPL by less than 0.01.*
 
+The larger models agree (τ = 8, no cap):
+
+| | Value rows skipped | PPL with E2 | PPL without |
+|---|---|---|---|
+| OPT-6.7B, KV4 | 54.0 % | 10.91 | 10.92 |
+| OPT-6.7B, KV3 + E1 (3.16 bits) | 33.3 % | 11.03 | 11.04 |
+| LLaMA2-7B, KV4 | 57.3 % | 5.632 | 5.628 |
+| LLaMA2-7B, KV3 | 42.4 % | 5.874 | 5.874 |
+| LLaMA2-7B, KV3 + E1 (3.16 bits) | 37.6 % | 5.683 | 5.681 |
+| LLaMA2-7B, KV4, BC-UQ keys | 59.1 % | 5.504 | 5.504 |
+| LLaMA2-7B, KV3 + E1 (3.16 bits), BC-UQ keys | 32.3 % | 5.532 | 5.531 |
+
 The surprise: exiting early on the **key** planes barely happens (only 3–8 % of tokens
 are decided by plane 2), so the saving is on the value side, not the key side.
 
 Code: `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`, options
 `e3_tau`, `e3_mass_cap` (the code still uses the study's working name "E3" for this);
-configs `software/configs/e3_vskip_asbit50_opt1.3b.yaml`, `e1e3_opt1.3b.yaml`.
+configs `software/configs/e3_vskip_asbit50_opt1.3b.yaml`, `e1e3_opt1.3b.yaml`,
+`hpc14_e2_opt6.7b.yaml`, `e1e2_llama2-7b.yaml`, `e1e2_bcuq_llama2-7b.yaml`.
 
 #### E1 + E2 in the simulator
 
@@ -343,6 +393,14 @@ configs `software/configs/e3_vskip_asbit50_opt1.3b.yaml`, `e1e3_opt1.3b.yaml`.
 
 *OPT-6.7B, W4 weights, batch 1, simulator. The saving grows with context because the
 KV cache becomes a larger share of DRAM traffic. Assumed energies.*
+
+Accuracy of this setting on OPT-6.7B (KV3 + E1 at 3.16 bits + E2, FP16 weights):
+
+| | PIQA | WinoGrande | HellaSwag | Average | PPL |
+|---|---|---|---|---|---|
+| KV4 | 76.44 | 65.19 | 66.30 | 69.31 | 10.92 |
+| **KV3 + E1 + E2** | 76.55 | 64.96 | 66.21 | **69.24** | 11.03 |
+| KV3 | 76.22 | 63.38 | 64.97 | 68.19 | 11.30 |
 
 Code: `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml`.
 

@@ -15,12 +15,14 @@ python results/extensions/make_e3_stats_figures.py # figures/fig_e3_lut_stats.pn
 python hardware/scripts/plot_e2_m5.py              # fig_e2_m5_*.png (batched decode, both models)
 python hardware/scripts/plot_pim_study.py          # pim/fig_pim_*.png
 python software/scripts/attention_by_position.py --plot-only      # attention/fig_attention_opt-1.3b.png
+python software/scripts/attention_by_position.py --compare results/extensions/attention/attention_{opt-1.3b,opt-6.7b,llama-2-7b-hf}.json  # attention/fig_attention_models.png
 ```
 
 | Figure | Shows | Data |
 |---|---|---|
-| `figures/fig_e1_elastic_planes.png` | E1 (hand-set and auto-tuned policy) vs static allocations, PPL vs bits, OPT-1.3B and OPT-6.7B | `e1_e7_opt1.3b.jsonl`, `s3_*.jsonl`, `s4_e1_opt1.3b.log`, `hpc7-9_*_prajna.log` |
+| `figures/fig_e1_elastic_planes.png` | E1 (hand-set and auto-tuned policy) vs static allocations, PPL vs bits, OPT-1.3B, OPT-6.7B and LLaMA2-7B | `e1_e7_opt1.3b.jsonl`, `s3_*.jsonl`, `s4_e1_opt1.3b.log`, `hpc7-9_*_prajna.log`, `hpc13_*_prajna.log`, `hpc14_*_prajna.log` |
 | `attention/fig_attention_opt-1.3b.png` | why E1 goes by position: attention share of the first, recent and old tokens | `attention/attention_opt-1.3b.json` |
+| `attention/fig_attention_models.png` | the same measurement on OPT-1.3B, OPT-6.7B and LLaMA2-7B | `attention/attention_*.json` |
 | `figures/fig_e2_bound.png` | how the bound drops tokens (illustration) | none |
 | `figures/fig_e2_value_skip.png` | E2 value rows skipped and PPL per τ | `e3_vskip_asbit50_opt1.3b.jsonl` |
 | `figures/fig_e1e2_energy.png` | E1 + E2 total energy vs KV4, 2K–32K context | `hardware/scripts/sim_extensions.py` |
@@ -33,10 +35,11 @@ python software/scripts/attention_by_position.py --plot-only      # attention/fi
 
 | Extension | Files |
 |---|---|
-| E1 elastic bit-planes | `e1_e7_opt1.3b.jsonl`, `e1e3_opt1.3b.jsonl`, `hpc7_e1e3_opt6.7b_prajna.log`; static baselines `s3_static_opt1.3b.jsonl`, `s3_heads_opt1.3b.jsonl`, `hpc8_s3_opt6.7b_prajna.log`, `hpc9_s3h_opt6.7b_prajna.log` |
-| E1, attention by token position (measurement behind the policy) | `attention/attention_by_position.md`, `attention/attention_opt-1.3b.json` |
-| E2 value-row skipping | `e3_vskip_asbit50_opt1.3b.jsonl`, `e3_exit_stats.jsonl`, `e3_log.txt`, `e1e3_opt1.3b.jsonl` |
-| E1 auto-tuned policy | `s4_e1_opt1.3b.log` |
+| E1 elastic bit-planes | `e1_e7_opt1.3b.jsonl`, `e1e3_opt1.3b.jsonl`, `hpc7_e1e3_opt6.7b_prajna.log`, `hpc14_e1_e2_opt6.7b_prajna.log`, `hpc13_e1e2_llama2-7b_prajna.log`; static baselines `s3_static_opt1.3b.jsonl`, `s3_heads_opt1.3b.jsonl`, `hpc8_s3_opt6.7b_prajna.log`, `hpc9_s3h_opt6.7b_prajna.log` |
+| E1, attention by token position (measurement behind the policy) | `attention/attention_by_position.md`, `attention/attention_{opt-1.3b,opt-6.7b,llama-2-7b-hf}.json` |
+| E2 value-row skipping | `e3_vskip_asbit50_opt1.3b.jsonl`, `e3_exit_stats.jsonl`, `e3_log.txt`, `e1e3_opt1.3b.jsonl`, `hpc14_e1_e2_opt6.7b_prajna.log`, `hpc13_e1e2_llama2-7b_prajna.log` |
+| E1 auto-tuned policy | `s4_e1_opt1.3b.log`, `hpc13_s4_llama2-7b_prajna.log` |
+| zero-shot accuracy of E1 + E2 | `hpc14_e1_e2_opt6.7b_prajna.log` |
 | all combinations of E1 to E4 | `combinations.json` (`hardware/scripts/sim_combinations.py`) |
 | E3 integer LUT | `e4_accuracy_opt1.3b.log`, `e4_sim.json`, `e4_sim_eb24.json` |
 | E3, other formats for the LUT entries | report `E3_lut_formats.md`; `e3_lut_formats_opt1.3b.log`, `e3_gsum_opt1.3b.log`, `e3_expb_opt1.3b.log`, `e3_formats_sim.json`, `e3_lut_stats_opt1.3b.json`, `e3_lut_stats_opt1.3b.log` |
@@ -55,19 +58,19 @@ Simulator, OPT-6.7B with W4 weights, 512 output tokens, 500 MHz. Each cell gives
 | Extensions | Decode speed | Whole-run speed | Total energy, synthesis energies | Total energy, assumed energies |
 |---|---|---|---|---|
 | E1 | 1.02× / 1.08× / 1.18× | 1.01× / 1.06× / 1.13× | −1 % / −6 % / −12 % | −1 % / −6 % / −13 % |
-| E2 | 1.03× / 1.14× / 1.33× | 1.02× / 1.08× / 1.09× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
+| E2 | 1.03× / 1.14× / 1.32× | 1.02× / 1.08× / 1.09× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
 | E3 | 1.00× / 1.00× / 1.00× | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
 | E1 + E2 | 1.03× / 1.15× / 1.37× | 1.02× / 1.10× / 1.18× | −2 % / −9 % / −16 % | −2 % / −10 % / −19 % |
 | E1 + E3 | 1.02× / 1.08× / 1.18× | 1.01× / 1.06× / 1.13× | −5 % / −19 % / −37 % | −2 % / −9 % / −20 % |
 | E1 + E4 | 6.94× / 3.26× / 1.92× | 4.58× / 1.76× / 1.28× | −84 % / −55 % / −29 % | −87 % / −64 % / −37 % |
-| E2 + E3 | 1.03× / 1.14× / 1.33× | 1.02× / 1.08× / 1.09× | −5 % / −21 % / −37 % | −3 % / −11 % / −21 % |
-| E2 + E4 | 7.45× / 3.82× / 2.33× | 4.76× / 1.81× / 1.23× | −84 % / −56 % / −27 % | −88 % / −66 % / −37 % |
+| E2 + E3 | 1.03× / 1.14× / 1.32× | 1.02× / 1.08× / 1.09× | −5 % / −21 % / −37 % | −3 % / −11 % / −21 % |
+| E2 + E4 | 7.44× / 3.81× / 2.32× | 4.76× / 1.80× / 1.23× | −84 % / −56 % / −27 % | −88 % / −66 % / −37 % |
 | E3 + E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −86 % / −64 % / −45 % | −87 % / −61 % / −32 % |
 | E1 + E2 + E3 | 1.03× / 1.15× / 1.37× | 1.02× / 1.10× / 1.18× | −6 % / −23 % / −41 % | −3 % / −13 % / −26 % |
 | E1 + E2 + E4 | 7.49× / 3.93× / 2.47× | 4.79× / 1.87× / 1.35× | −84 % / −58 % / −34 % | −88 % / −68 % / −43 % |
 | E1 + E3 + E4 | 6.94× / 3.26× / 1.92× | 4.58× / 1.76× / 1.28× | −87 % / −69 % / −54 % | −88 % / −67 % / −44 % |
-| E2 + E3 + E4 | 7.45× / 3.82× / 2.33× | 4.76× / 1.81× / 1.23× | −88 % / −70 % / −54 % | −88 % / −69 % / −45 % |
+| E2 + E3 + E4 | 7.44× / 3.81× / 2.32× | 4.76× / 1.80× / 1.23× | −88 % / −70 % / −54 % | −88 % / −69 % / −45 % |
 | E1 + E2 + E3 + E4 | 7.49× / 3.93× / 2.47× | 4.79× / 1.87× / 1.35× | −88 % / −72 % / −58 % | −89 % / −71 % / −50 % |
 
 How to reproduce (a few seconds):
@@ -79,10 +82,9 @@ What the rows assume:
 
 * **E1**: KV3 with 8 planes for the first token and 4 planes for the newest 64 (the hand-set policy).
   Its speed is that of plain KV3; the gain is accuracy (OPT-6.7B: PPL 11.04 instead of 11.30).
-* **E2**: τ = 8, shares measured with 2K tokens. Together with E1 it skips 33.3 % of the value rows and
-  reads 90.1 % of the key planes, measured on OPT-6.7B (`hpc7_e1e3_opt6.7b_prajna.log`). Without E1
-  (KV4) it skips 54.1 % and reads 85.0 %, measured on OPT-1.3B, because KV4 with E2 alone was not run
-  on OPT-6.7B. Do not read the difference between these two groups of rows as the effect of E1.
+* **E2**: τ = 8, shares measured on OPT-6.7B with 2K tokens. Together with E1 it skips 33.3 % of the value
+  rows and reads 90.1 % of the key planes (`hpc7_e1e3_opt6.7b_prajna.log`). Without E1 (KV4) it skips
+  54.0 % and reads 85.3 % (`hpc14_e1_e2_opt6.7b_prajna.log`).
 * **E3**: 24-bit entries and a 32-bit accumulator. It changes energy and area, not the cycle count.
 * **E4**: needs overlapped folds (RTL option `WS_OVERLAP`). Head-parallel P·V is not used. The KV cache
   of 16 requests at 8K context takes 19.4 GB with KV4, more than a 16 GB memory holds; 8 requests fit.
@@ -92,14 +94,15 @@ What the rows assume:
 
 Every study with its exact settings, numbers and code locations. Perplexity is
 WikiText-2, OPT-1.3B unless noted, BCQ keys with AS-Bit 25 % and BC-UQ values; KV4 =
-14.73 and KV3 = 15.27 (OPT-6.7B: 10.92 and 11.30).
+14.73 and KV3 = 15.27 (OPT-6.7B: 10.92 and 11.30; LLaMA2-7B with keys
+quantized after RoPE: 5.63 and 5.87).
 
 | Extension | What it does | Where | Result | Verdict |
 |---|---|---|---|---|
-| E1 elastic bit-planes (`e1*`) | per-token plane count: attention-sink and recent tokens get extra planes, old tokens fewer | `software/omnilut/elastic.py`; `e1*` options; `software/configs/e1_e7_opt1.3b.yaml` | sink + 64 recent at 3.16 bits: 14.98 (closes 55 % of the KV3→KV4 gap; 70 % on OPT-6.7B, 11.04). Beats every static policy at the same bits: AS-Bit 50 % 15.04, best 3 layers +1 bit 15.08, best 96 heads +1 bit 15.05 (OPT-6.7B: 0.19–0.27 better) | go |
+| E1 elastic bit-planes (`e1*`) | per-token plane count: attention-sink and recent tokens get extra planes, old tokens fewer | `software/omnilut/elastic.py`; `e1*` options; `software/configs/e1_e7_opt1.3b.yaml`, `hpc14_e1_opt6.7b.yaml`, `e1_llama2-7b.yaml` | sink + 64 recent at 3.16 bits: 14.98 (closes 55 % of the KV3→KV4 gap; 69 % on OPT-6.7B, 11.04; 78 % on LLaMA2-7B, 5.68). Beats every static policy at the same bits: AS-Bit 50 % 15.04, best 3 layers +1 bit 15.08, best 96 heads +1 bit 15.05 (OPT-6.7B: 0.19–0.27 better; LLaMA2-7B: 0.15–0.17) | go |
 | E1 + E2 in the simulator | decode KV traffic and energy with E1 and E2 | `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml` | KV3 + E1 + E2 on OPT-6.7B: total energy 0.96× of KV4 at 2K context, 0.90× at 8K, 0.81× at 32K (assumed energies); 0.97×, 0.91×, 0.84× (synthesis energies). E2 shares measured on OPT-6.7B | supports E1 and E2 |
-| E2 value-row skipping (code: `e3_*`) | bound each score after each key plane; skip tokens that cannot matter | `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`; `e3_tau`, `e3_mass_cap` | as key-plane saving: only 3–8 % of tokens exit by plane 2 (no-go for key-plane exit). As V-row skipping: 34–54 % of P·V rows skipped with no perplexity loss (KV4 14.71, KV3 15.27); no extra loss on top of E1 | go as V-row skipping |
-| E1 auto-tuned policy (code: `S4`) | picks E1's sink / recent-window / ageing settings instead of setting them by hand: a cheap proxy (the attention-weighted error carried to the attention output, from FP calibration windows) scores ~780 grid points, the simulator gives each one's decode KV bytes and energy, the best per bit budget get a held-out NLL on WikiText-2 validation (gate: dNLL vs FP16 ≤ that of KV3 / KV4), and only the picks run on the test split | `software/omnilut/s4.py`, `software/scripts/s4_search.py`, `software/configs/s4_e1_opt1.3b.yaml` | Picks chosen on validation, PPL on test: at the r64 budget (≤ 3.16 bits at 2048 / 3.28 chunk mean) native 4-bit code aged to 3 planes, 4 sink tokens at 5 planes, 16 newest at 6 planes: **14.91 vs hand-set 14.98** at 3.152 bits; at the r256 budget (≤ 3.25 / 3.53) 4-bit aged to 3, sink 8 planes, 16 newest at 6, next 48 at 5: **14.87 vs 14.92** at 3.198 bits. Both also use less simulator decode energy than the hand-set rows. KV3 15.27, KV4 14.73. Cheapest setting with held-out dNLL ≤ KV3: 15.20 at 2.75 bits at 2048 (sim decode KV −8 % vs KV3; its chunk mean is 3.72, so the saving only shows at long contexts). No setting reached KV4's held-out dNLL. Proxy vs held-out dNLL Spearman 0.87 (14 settings). Log `results/extensions/s4_e1_opt1.3b.log` | go (−0.05 to −0.07 PPL vs hand-set E1 at equal or fewer bits; the best E1 is the aged 4-bit code, not 3-bit + extension planes) |
+| E2 value-row skipping (code: `e3_*`) | bound each score after each key plane; skip tokens that cannot matter | `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`; `e3_tau`, `e3_mass_cap` | as key-plane saving: only 3–8 % of tokens exit by plane 2 (no-go for key-plane exit). As V-row skipping: 34–54 % of P·V rows skipped with no perplexity loss (KV4 14.71, KV3 15.27); no extra loss on top of E1. OPT-6.7B KV4: 54.0 % skipped, 10.91 vs 10.92; LLaMA2-7B KV4: 57.3 %, 5.63 vs 5.63. Zero-shot average of E1 + E2 on OPT-6.7B 69.24 % (KV4 69.31 %, KV3 68.19 %) | go as V-row skipping |
+| E1 auto-tuned policy (code: `S4`) | picks E1's sink / recent-window / ageing settings instead of setting them by hand: a cheap proxy (the attention-weighted error carried to the attention output, from FP calibration windows) scores ~780 grid points, the simulator gives each one's decode KV bytes and energy, the best per bit budget get a held-out NLL on WikiText-2 validation (gate: dNLL vs FP16 ≤ that of KV3 / KV4), and only the picks run on the test split | `software/omnilut/s4.py`, `software/scripts/s4_search.py`, `software/configs/s4_e1_opt1.3b.yaml` | Picks chosen on validation, PPL on test: at the r64 budget (≤ 3.16 bits at 2048 / 3.28 chunk mean) native 4-bit code aged to 3 planes, 4 sink tokens at 5 planes, 16 newest at 6 planes: **14.91 vs hand-set 14.98** at 3.152 bits; at the r256 budget (≤ 3.25 / 3.53) 4-bit aged to 3, sink 8 planes, 16 newest at 6, next 48 at 5: **14.87 vs 14.92** at 3.198 bits. Both also use less simulator decode energy than the hand-set rows. KV3 15.27, KV4 14.73. Cheapest setting with held-out dNLL ≤ KV3: 15.20 at 2.75 bits at 2048 (sim decode KV −8 % vs KV3; its chunk mean is 3.72, so the saving only shows at long contexts). No setting reached KV4's held-out dNLL. Proxy vs held-out dNLL Spearman 0.87 (14 settings). Log `results/extensions/s4_e1_opt1.3b.log`. On LLaMA2-7B (`s4_e1_llama2-7b.yaml`): **5.62 vs hand-set 5.68** at 3.151 bits and **5.61 vs 5.67** at 3.205 bits; the first has a held-out dNLL within KV4's (0.0243 vs 0.0246; KV4 PPL 5.63). KV3 quality: 5.74 at 2.29 bits. Spearman 0.99 (16 settings). Log `hpc13_s4_llama2-7b_prajna.log` | go (−0.05 to −0.07 PPL vs hand-set E1 at equal or fewer bits; the best E1 is the aged 4-bit code, not 3-bit + extension planes) |
 | E3 integer LUT entries + integer RAC (code: `E4`) | the LGU converts its scaled activations to EB-bit integers on a per-row grid 2^lsb (lsb from an offline weight/key bound × max|a|), builds the table and folds z with integer adders; every RAC is an integer adder (−e as ~e + carry-in); one int → FP32 conversion per output. Integer sums are order-independent, so WS and OS-V give identical bits | `software/omnilut/lut/fixed.py`; `lgu`/`rac`/`pe`/`lut_array`/`lut_core #(.INT_LUT(1), .EB, .AB, .PREINV)`, `hardware/rtl/fix/`; `hardware/scripts/*e4*`, `software/scripts/e4_accuracy.py` | Accuracy on OPT-1.3B tensors (KV4 BCQ, W4): with the cheap bound exponent, 24-bit entries match the FP16-LUT datapath on QK, P·V and AW (0.56–1.17× its error); 16-bit entries are 2.5× (QK), 12× (AW) and 147× (P·V, as large as the KV4 quantization error) because one exponent per row wastes bits on small probabilities. Hardware (ASAP7, same flow), EB 24 / AB 32: RAC 167.9 → 66.4 µm², 32×4 core 0.963 → 0.504 mm² (−48 %), core power −52 %, RAC path 4.7 → 1.1 ns (EB 16: −53 %). Sim OPT-6.7B 8K/512 KV4: total energy −14 % (synthesis energies) / −3.4 % (assumed energies), from prefill; decode −1 % (DRAM-bound); batched decode with M5 (B = 4–64): −11 to −30 % per request. Narrow AW entries and the pre-inverted index save ≤ 2.5 % more | go on hardware with EB = 24, AB = 32 (low novelty: a design choice) |
 | E4 batched decode (code: `M5`, with `E2`) | serve B requests together; each kernel picks WS / OS / OS-V (M5, after MxGLUT's per-kernel mode switch), so batched decode linears run in the existing WS mode and read each weight once per step; E2 on top for P·V | `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`; simulator `workload.batch`, `*_dataflow: auto`, `weight_buffer_kb` | OPT-6.7B / LLaMA2-7B KV4 vs paper at batch 1: the paper's OS-V gains nothing from batching (weights re-read per token). M5 at B=16: decode 6.3× tokens/s, 8.1× less energy/token (1K context); 2.6× / 3.1× at 8K (assumed energies). E2 adds 1.03–1.23× throughput on top at B ≥ 4 (energy ±1 %). Both modes are in the RTL; the speedups need overlapped WS folds (`WS_OVERLAP`, about 1 % core area, estimated) | go (as a system feature, not a paper contribution) |
 | wider key range (code: `e6_fixed`) | multiply every offline BCQ key alpha by one fixed factor (folds into the stored alphas: no hardware change, no run-time cost) | `e6_fixed` (with `e6_tokens: 0`); `software/configs/e6v_val_opt1.3b.yaml` (factor picked on WikiText-2 **validation**, `eval_data: wikitext2_val`), `e6v_test_opt1.3b.yaml`, `e6v_test_c4_opt1.3b.yaml` | Validation picks: KV3 ×1.15 (15.58 vs 15.79), KV4 ×1.05 (15.20 vs 15.24). Test, WikiText-2 / C4: KV3 **15.06 / 16.88** vs 15.27 / 17.06; KV4 **14.69 / 16.59** vs 14.73 / 16.65. Logs `results/extensions/e6v_*.jsonl` | go as a calibration tweak (−0.21 / −0.18 at KV3, −0.03 / −0.06 at KV4); off by default so main stays paper-faithful |

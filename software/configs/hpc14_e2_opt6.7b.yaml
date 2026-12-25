@@ -1,0 +1,11 @@
+# E2 alone (value-row skipping, tau 8, no mass cap) on KV4, OPT-6.7B, WikiText-2.
+# Same settings as batch 7 (hpc7_e1e3_opt6.7b). The first row is the reference without
+# skipping and should repeat batch 7: PPL 10.920.
+models: [facebook/opt-6.7b]
+seqlen: 2048
+out: results/hpc14_e2_opt6.7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25}
+kv_configs:
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}

@@ -140,6 +140,8 @@ python software/scripts/attention_by_position.py                                
 # E2 value-row skipping (e3)
 python software/scripts/ppl.py --config software/configs/e3_vskip_asbit50_opt1.3b.yaml
 python software/scripts/ppl.py --config software/configs/e1e3_opt1.3b.yaml               # E1 and E2 together
+python software/scripts/ppl.py --config software/configs/hpc14_e2_opt6.7b.yaml            # E2 alone, OPT-6.7B (E1 alone: hpc14_e1_opt6.7b.yaml)
+python software/scripts/zeroshot.py --config software/configs/hpc14zs_e1e2_opt6.7b.yaml   # E1 and E2, zero-shot, OPT-6.7B
 python software/scripts/e3_exit_stats.py                                                 # how many tokens the bound decides
 
 # E3 integer LUT (e4): error on real tensors

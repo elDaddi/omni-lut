@@ -239,7 +239,7 @@ All settings are off by default; the results above do not use them.
 | E3 integer LUT | energy table `energy_*_e4_eb24_ab32.yaml` | energy only; the cycles stay the same |
 | E4 batched decode | `workload.batch`, `*_dataflow: auto`, `weight_buffer_kb` | see "Batch > 1" below |
 
-The shares for E2 are measured in software and entered as numbers: on OPT-6.7B for E1 + E2, on OPT-1.3B for E2 alone. The cycles and energy of
+The shares for E2 are measured in software on OPT-6.7B and entered as numbers. The cycles and energy of
 the control logic for E1 and E2 are not modelled. Run all combinations with
 `python hardware/scripts/sim_combinations.py`; results in
 [results/extensions/README.md](../../results/extensions/README.md#all-combinations).

@@ -1,0 +1,12 @@
+# Zero-shot accuracy of E1 + E2 on OPT-6.7B: the policy of the 11.035 perplexity row
+# (batch 7: KV3, first token 8 planes, newest 64 tokens 4 planes, tau 8, no mass cap).
+# Compare with batch 5 (hpc5_zs_opt6.7b_vg128, same key/value settings, no E1/E2):
+#   KV4 BCQ 76.44/65.19/66.30 avg 69.31    KV3 BCQ 76.22/63.38/64.97 avg 68.19
+models: [facebook/opt-6.7b]
+tasks: [piqa, winogrande, hellaswag]
+batch_size: 16
+out: results/hpc14zs_e1e2_opt6.7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8}

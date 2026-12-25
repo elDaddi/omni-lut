@@ -1,0 +1,9 @@
+# E1 alone (KV3, first token 8 planes, newest 64 tokens 4 planes) on OPT-6.7B,
+# WikiText-2. With E2 on top (batch 7) the PPL was 11.035; KV3 11.304, KV4 10.920.
+models: [facebook/opt-6.7b]
+seqlen: 2048
+out: results/hpc14_e1_opt6.7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}

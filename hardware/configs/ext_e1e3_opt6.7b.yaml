@@ -1,11 +1,10 @@
 # Decode KV traffic and energy for the core extensions (E1 elastic planes, E3
 # V-row skipping), Omni-LUT on OPT-6.7B, paper workload (8192 in, 512 out),
 # B2-calibrated hardware. Used by hardware/scripts/sim_extensions.py.
-# Skip shares and key-plane fractions are MEASURED on OPT-1.3B, WikiText-2,
-# 2048-token chunks (results/extensions/e3_vskip_asbit50_opt1.3b.jsonl, e1e3_opt1.3b.jsonl)
-# and applied unchanged to OPT-6.7B at 8K context: ASSUMPTION (longer contexts
-# usually make attention sparser, so this is likely conservative for E3).
-# Exception: the KV3 + E1 + E3 scenario uses the shares measured on OPT-6.7B itself.
+# Skip shares and key-plane fractions are MEASURED on WikiText-2, 2048-token chunks, and
+# applied unchanged at 8K context: ASSUMPTION. The scenarios without a mass cap use the
+# shares of OPT-6.7B itself (hpc14_e1_e2_opt6.7b_prajna.log, hpc7_e1e3_opt6.7b_prajna.log);
+# the two with "cap1%" use those of OPT-1.3B (e3_vskip_asbit50_opt1.3b.jsonl).
 # e3_k_read_frac = e3_avg_k_planes / planes of the tier (5 for K4 AS25, 4 for K3).
 base:
   model: opt-6.7b
@@ -18,7 +17,7 @@ scenarios:
   - {name: "KV3 + E1 sink8 + r64x4", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,
       e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}}
   - {name: "KV4 + E3 tau8", quant: {w_bits: 4, k_bits: 4, v_bits: 4, as_bit_frac: 0.25,
-      e3_v_skip: 0.541, e3_k_read_frac: 0.8501}}
+      e3_v_skip: 0.5399, e3_k_read_frac: 0.8527}}
   - {name: "KV4 + E3 tau8 cap1%", quant: {w_bits: 4, k_bits: 4, v_bits: 4, as_bit_frac: 0.25,
       e3_v_skip: 0.3655, e3_k_read_frac: 0.8964}}
   - {name: "KV3 + E3 tau8 cap1%", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25,

@@ -1,0 +1,29 @@
+# LLaMA2-7B, auto-tuned E1 policy (code name S4), Prajna batch 13, L40S, FP16, 2026-12-25
+# config software/configs/s4_e1_llama2-7b.yaml: BCQ keys after RoPE, AS-Bit 25%, BC-UQ values g128
+# names: b = native bits, sNxP = first N tokens at P planes, rNxP = newest N at P planes, oP = old tokens aged to P planes
+S4 budget r64: at <= 3.1587, chunk <= 3.282: 201 candidates
+S4 budget r256: at <= 3.2524, chunk <= 3.5268: 339 candidates
+# held-out loss on WikiText-2 validation: name | bits at 2048 | bits, chunk mean | proxy | nll | dnll vs FP16 | simulated decode energy (J)
+HELDOUT FP16                      | -         | -         | -         | 1.49418   | 0.0       | -
+HELDOUT KV3                       | 3.125     | 3.125     | 5.581568  | 1.56248   | 0.0683    | 67.95179
+HELDOUT KV4                       | 4.125     | 4.125     | 2.348587  | 1.51877   | 0.02459   | 69.13321
+HELDOUT b3 s1x8 r64x4             | 3.1587    | 3.282     | 3.712584  | 1.52861   | 0.03444   | 67.99698
+HELDOUT b3 s1x8 r256x4            | 3.2524    | 3.5268    | 3.603748  | 1.52546   | 0.03129   | 68.12292
+HELDOUT b4 s1x8 r16x6 o3          | 3.1509    | 3.2765    | 2.580187  | 1.51851   | 0.02433   | 67.99229
+HELDOUT b4 s1x6 r16x6 o3          | 3.1499    | 3.2685    | 2.641188  | 1.52076   | 0.02658   | 67.99105
+HELDOUT b4 s4x8 r16x5 o3          | 3.1504    | 3.2762    | 2.643267  | 1.51916   | 0.02499   | 67.99167
+HELDOUT b4 s1x8 r32x6 r64x5 o3    | 3.2056    | 3.4974    | 2.433899  | 1.5168    | 0.02262   | 68.06575
+HELDOUT b4 s4x8 r16x6 r64x5 o3    | 3.2051    | 3.4996    | 2.438313  | 1.51617   | 0.02199   | 68.06513
+HELDOUT b4 s1x8 r16x6 r64x5 o3    | 3.1978    | 3.4629    | 2.438917  | 1.51694   | 0.02277   | 68.05525
+HELDOUT b3 o2                     | 2.125     | 2.125     | 12.926744 | 1.73417   | 0.24      | 66.80328
+HELDOUT b3 s4x8 r64x5 r128x4 o2   | 2.293     | 2.7946    | 5.284488  | 1.53839   | 0.04421   | 67.02326
+HELDOUT b4 s1x5 o3                | 3.126     | 3.133     | 3.881191  | 1.54025   | 0.04607   | 67.95891
+HELDOUT b4 s4x8 r32x6 r128x5 o3   | 3.2754    | 3.7231    | 2.365859  | 1.51512   | 0.02094   | 68.15955
+HELDOUT b4 s1x8 r256x6 r512x5 o3  | 3.7524    | 4.7129    | 2.154711  | 1.51317   | 0.01899   | 68.80035
+HELDOUT b4 s4x8 r32x6 r128x5      | 4.2109    | 4.4821    | 1.67171   | 1.51004   | 0.01586   | 69.24863
+Spearman, proxy vs dnll: 0.9868
+# picks (chosen on validation), PPL on the test split, 166 chunks
+PICK budget r64            | b4 s1x8 r16x6 o3        | 3.1509 (3.2765) | test ppl 5.6204 | hand-set b3 s1x8 r64x4 5.6813
+PICK budget r256           | b4 s4x8 r16x6 r64x5 o3  | 3.2051 (3.4996) | test ppl 5.6060 | hand-set b3 s1x8 r256x4 5.6744
+PICK dnll <= KV3 (0.0683)  | b3 s4x8 r64x5 r128x4 o2 | 2.2930 (2.7946) | test ppl 5.7415 | KV3 5.8745
+PICK dnll <= KV4 (0.0246)  | b4 s1x8 r16x6 o3        | 3.1509 (3.2765) | test ppl 5.6204 | KV4 5.6283

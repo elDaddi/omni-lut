@@ -84,3 +84,40 @@ def test_batching_does_not_change_quantized_scores(model, tok):
         assert not torch.allclose(s1, fp, atol=1e-4)
     # Hook removed: back to FP scores.
     assert torch.allclose(_scores(model, tok, 4), fp, atol=1e-4)
+
+
+def test_padding_does_not_change_e1_e2_scores(model, tok):
+    """E1 tiers + E2 skipping on right-padded batches, as lm-eval sends them.
+
+    Other text in the padding must leave every real position bit-identical.
+    Batch 1 against batch 8 is checked on tiers without extension planes: a value
+    exactly on a native level (the group's min or max) has a zero residual, and
+    the last float bit then picks the sign of its extension plane. Both signs
+    are equally far from the value."""
+    from omnilut.runner import key_quantizers_for
+    ids = tok(TEXT, return_tensors="pt").input_ids
+    stats = collect_calibration(model, tok, CalibConfig(nsamples=4, seqlen=64,
+                                tokens_per_sample=32), ids=ids)
+    base = dict(k_quant="bcq", v_quant="bcuq", as_bit_frac=0.25)
+    e1 = dict(base, e1=True, e1_sink_tokens=1, e1_sink_planes=8, e1_recent=[[4, 4]])
+
+    cfg = KVQuantConfig("omni", 3, 3, **dict(e1, e1_sink_planes=3, e1_recent=[[4, 3]],
+                                             e1_old_planes=2))
+    kqs, _ = key_quantizers_for(cfg, stats, {}, "cpu")
+    with KVHook(model, cfg, kqs):
+        assert torch.allclose(_scores(model, tok, 1), _scores(model, tok, 8), atol=1e-4)
+
+    x = ids[0, :96].view(4, 24).clone()
+    n_real = [24, 17, 9, 3]
+    pad, other = x.clone(), x.clone()
+    for r, n in enumerate(n_real):
+        pad[r, n:] = tok.pad_token_id
+        other[r, n:] = ids[0, 200:200 + 24 - n]
+    # Small tau, so this random model really drops tokens.
+    cfg = KVQuantConfig("omni", 3, 3, e3_tau=0.02, **e1)
+    kqs, _ = key_quantizers_for(cfg, stats, {}, "cpu")
+    with KVHook(model, cfg, kqs) as h, torch.no_grad():
+        a, b = model(pad).logits, model(other).logits
+        assert h._stack.e3_summary()["e3_v_rows_skipped"] > 0
+    for r, n in enumerate(n_real):
+        assert torch.equal(a[r, :n], b[r, :n])

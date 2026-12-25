@@ -128,7 +128,11 @@ def main():
              f"{nobqu_p:.1f} ({nobqu_p / core_mw:+.1%}) |")
     L += ["", f"Skip unit: {LANES} lanes with one slot's configuration each, plus one shared 8-slot table "
           "(the RTL has one lane). The lane counts are combinational here (WNS above); "
-          "they can be registered, they go into the FIFO. Buffers (SRAM) are not counted, like in results.json."]
+          "they can be registered, they go into the FIFO. Buffers (SRAM) are not counted, like in results.json.",
+          "", "Timing: the bound and skip units are pipelined to at most one FP32 add per stage. Their remaining "
+          "negative slack is that add plus unbuffered fan-out of the stage's select bits, the same as the "
+          "array's own PE and RAC in results.md (this flow does no gate sizing or buffering; DC is needed "
+          "to close 500 MHz)."]
     open(os.path.join(SYN, "results_e12.md"), "w").write("\n".join(L) + "\n")
     print("\n".join(L[-len(parts) - 6:]))
 

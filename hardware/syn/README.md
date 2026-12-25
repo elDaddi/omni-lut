@@ -91,7 +91,7 @@ Same flow and same clock as above. Every table compares with the paper's FP16-en
 | `run_synth_formats.py` | other formats for the entries: narrower integers, block floating point, mini-floats | `results_formats.md` | none clearly better than 24-bit integers |
 | `run_synth_pclass.py` | several accumulators per RAC, split by magnitude; a unit that finds the grid from exponents | `results_pclass.md` | several accumulators make the core 9 to 46 % larger. Not used. |
 | `run_synth_e10.py` | LGU with mantissa-limited scale multipliers | `results_e10.md` | core −0.7 %. Not used. |
-| `run_synth_e12.py` | E1 + E2 logic: lane counts in the FIFOs, lane enables, bound unit, skip unit (32 lanes), address generator, exponent shifters, BQU with 9 planes | `results_e12.md` | core +0.082 mm² (+8.5 %), power estimate +9.6 %. Most of it: the 32 skip-unit lanes (+4.4 %) and the BQU's 4 extra planes (+3.3 %). |
+| `run_synth_e12.py` | E1 + E2 logic: lane counts in the FIFOs, lane enables, bound unit, skip unit (32 lanes), address generator, exponent shifters, BQU with 9 planes | `results_e12.md` | core +0.094 mm² (+9.7 %), power estimate +11.8 %. Most of it: the 32 skip-unit lanes (+5.6 %) and the BQU's 4 extra planes (+3.3 %). The bound and skip units are pipelined to one FP32 add per stage (worst slack −3.6 ns, like the array's PE in this unsized flow). |
 
 The scripts are in `hardware/scripts/`; the wrappers in `wrappers/` other than `acc_adders.v` belong to
 them. Each script says at the top how long it takes. What the formats mean and how accurate they are:

@@ -159,7 +159,7 @@ module tb_e12;
                     sk_segs[32*l +: 32] <= (l < pNSEG[tp[t]]) ? segbuf[tp[t]][l*pN[tp[t]] + tl[t]] : 32'd0;
             end
             @(posedge clk); sk_valid <= 0;
-            repeat (2) @(posedge clk);
+            repeat (2) @(posedge clk);          // >= 2 cycles before thr_go (skip unit is pipelined)
         end
     endtask
 
@@ -235,7 +235,8 @@ module tb_e12;
         T = ntok;
         @(posedge clk); sk_clr <= 1; @(posedge clk); sk_clr <= 0;
         feed_tokens(0);
-        @(posedge clk); sk_thr <= 1; @(posedge clk); sk_thr <= 0; @(posedge clk);
+        @(posedge clk); sk_thr <= 1; @(posedge clk); sk_thr <= 0;
+        repeat (8) @(posedge clk);              // th through the pipeline
         $sformat(f, "%0s/skip_mth.txt", dir); fd = $fopen(f, "r");
         for (jj = 0; jj < nj; jj = jj + 1) begin
             rc = $fscanf(fd, "%h %h", mh, th);
@@ -247,6 +248,7 @@ module tb_e12;
         end
         $fclose(fd);
         feed_tokens(1);
+        repeat (8) @(posedge clk);              // last outputs through the pipeline
         if (nout != ntok) begin errors = errors + 1; $display("MISMATCH skip: %0d outputs, want %0d", nout, ntok); end
         cnt = 0;
         for (t = 0; t < ntok; t = t + 1) cnt = cnt + tk[t];

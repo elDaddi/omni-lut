@@ -219,11 +219,15 @@ score cannot matter, so those rows are never fetched. Golden model:
 4. **Bound unit** (`e12/e2_bound.v`). For token 0 of tile 0 it takes LGU 0's output: the most a
    plane can add, `B = Σ|a_j·α_j|`, is the half-LUT entry at the sign pattern of the products, so no
    adder is needed. FP32 sums per (tier, plane), then the suffix sums U[t][n] (what the remaining
-   planes can still add).
+   planes can still add). Two pipeline stages (table read, then one FP32 add per cycle); U is ready
+   PMAX cycles after the pass ends.
 5. **Skip unit** (`e12/e2_skip.v`, one lane; the simulator uses 32). Pass 1 (with the softmax max):
    `M_j = max(x_j − U_j)` over all tokens. Then `th_j = M_j − tau`. Pass 2: a token is kept unless
    `x_jt + U_jt < th_jt`. This gives the same decisions as the software rule (maximum over survivors,
    test after every plane); `elastic_hw.py` has the argument and `test_elastic_hw.py` checks it.
+   Pipelined with at most one FP32 add per stage: NSEG − 1 stages for the running segment sums, one
+   for `x_j − U_j` and `x_jt + U_jt` side by side, one for the maximum or the keep bit (6 cycles from
+   token to keep bit; the slot's configuration is read one stage early).
 6. **P·V** on the kept rows only, listed by the address generator, sorted by planes. Planes beyond the
    native ones use the last native alpha halved, made by four exponent shifters in front of LGU 0
    (`fp/fp16_exp_shift.v`, `vext`, `vb`, `row_planes`).

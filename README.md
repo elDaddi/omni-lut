@@ -203,7 +203,7 @@ Verilog, and the simulator does not count its cycles, area or energy.
 |---|---|---|
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
-| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.92× / 0.83×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.92× / 0.85× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 8.5 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
+| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.92× / 0.83×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.92× / 0.85× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 9.7 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −14 % with synthesis energies, −3 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.1× / 12.7× less energy per token** (OPT-6.7B, 1K context, assumed energies). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -235,7 +235,7 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 * These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
   and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
   with E2 but without E1. E1 and E2 include the costs of their RTL: every key plane is read, and the added
-  logic (8.5 % of the core area for both) uses energy and leaks.
+  logic (9.7 % of the core area for both) uses energy and leaks.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.

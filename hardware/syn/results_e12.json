@@ -114,16 +114,16 @@
     "NT": 4,
     "PMAX": 10
    },
-   "area_um2": 1957.84614,
-   "cells": 17449,
-   "wns_ps": -9040.38,
+   "area_um2": 2080.72638,
+   "cells": 18761,
+   "wns_ps": -3550.08,
    "power_w_estimate": {
-    "internal": 0.0020233,
-    "switching": 0.00038352,
-    "leakage": 1.4939e-06,
-    "total": 0.0024083
+    "internal": 0.0021049,
+    "switching": 0.00033972,
+    "leakage": 1.5778e-06,
+    "total": 0.0024462
    },
-   "crit_ps": 11003.1
+   "crit_ps": 5512.8
   },
   "e2_skip": {
    "desc": "E2 skip unit, one lane, 8-slot table",
@@ -133,16 +133,16 @@
     "NSEG": 5,
     "NSLOT": 8
    },
-   "area_um2": 1959.05628,
-   "cells": 20828,
-   "wns_ps": -17125.15,
+   "area_um2": 2200.31154,
+   "cells": 21398,
+   "wns_ps": -3208.15,
    "power_w_estimate": {
-    "internal": 0.0014951,
-    "switching": 0.00073391,
-    "leakage": 1.6165e-06,
-    "total": 0.0022306
+    "internal": 0.0022798,
+    "switching": 0.00081903,
+    "leakage": 1.8101e-06,
+    "total": 0.0031006
    },
-   "crit_ps": 19095.0
+   "crit_ps": 5178.1
   },
   "e2_skip_1slot": {
    "desc": "E2 skip unit, one lane, 1 slot",
@@ -152,16 +152,16 @@
     "NSEG": 5,
     "NSLOT": 1
    },
-   "area_um2": 1326.9987,
-   "cells": 15266,
-   "wns_ps": -17108.92,
+   "area_um2": 1700.50914,
+   "cells": 17610,
+   "wns_ps": -3244.59,
    "power_w_estimate": {
-    "internal": 0.00064737,
-    "switching": 0.00061992,
-    "leakage": 1.1026e-06,
-    "total": 0.0012684
+    "internal": 0.0013367,
+    "switching": 0.00056635,
+    "leakage": 1.4236e-06,
+    "total": 0.0019045
    },
-   "crit_ps": 19078.8
+   "crit_ps": 5214.5
   },
   "e12_walk": {
    "desc": "E1/E2 address generator",
@@ -240,22 +240,22 @@
    "part": "E2 bound unit",
    "block": "e2_bound",
    "count": 1,
-   "area_mm2": 0.00195784614,
-   "power_mw_estimate": 2.4083
+   "area_mm2": 0.00208072638,
+   "power_mw_estimate": 2.4462
   },
   {
    "part": "E2 skip unit: shared 8-slot configuration table",
    "block": "e2_skip",
    "count": 1,
-   "area_mm2": 0.00063205758,
-   "power_mw_estimate": 0.9621999999999999
+   "area_mm2": 0.0004998024000000003,
+   "power_mw_estimate": 1.1960999999999997
   },
   {
    "part": "E2 skip unit, one lane, 1 slot",
    "block": "e2_skip_1slot",
    "count": 32,
-   "area_mm2": 0.0424639584,
-   "power_mw_estimate": 40.5888
+   "area_mm2": 0.054416292479999996,
+   "power_mw_estimate": 60.943999999999996
   },
   {
    "part": "E1/E2 address generator",
@@ -273,16 +273,16 @@
   }
  ],
  "total": {
-  "area_mm2": 0.08186277798,
-  "area_rel": 0.08497840900144119,
-  "power_mw_estimate": 91.99307304,
-  "power_rel": 0.09615719096504227
+  "area_mm2": 0.09380573712,
+  "area_rel": 0.09737590749256703,
+  "power_mw_estimate": 112.62007304000001,
+  "power_rel": 0.11771788366169238
  },
  "without_bqu": {
-  "area_mm2": 0.049781062620000004,
-  "area_rel": 0.05167568954088303,
-  "power_mw_estimate": 50.010073039999995,
-  "power_rel": 0.052273806978836754
+  "area_mm2": 0.06172402176,
+  "area_rel": 0.06407318803200887,
+  "power_mw_estimate": 70.63707303999999,
+  "power_rel": 0.07383449967548684
  },
  "core_ref": {
   "area_mm2": 0.9633362043599999,

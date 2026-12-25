@@ -15,7 +15,11 @@ offset, e3_v_skip, e3_k_read_frac). With it:
   - P.V reads only the kept rows (e3_v_skip), as before.
   - Logic energy and area from hardware/syn/results_e12.json
     (hardware/scripts/run_synth_e12.py): block power (OpenSTA estimate) x the
-    cycles the block works, and the core's leakage scaled by the added area.
+    cycles the block works, and the core's leakage scaled by the added area
+    (relative to hw.e12_core_mm2: 0.963 mm2, 0.504 with E3's integer LUT).
+    Only the blocks the policy needs are counted: E1 alone has no bound / skip
+    unit and no segments; E2 alone has no ring pass, lane counts, exponent
+    shifters or wider BQU.
 """
 from __future__ import annotations
 
@@ -30,14 +34,32 @@ SYNTH = os.path.join(ROOT, "hardware", "syn", "results_e12.json")
 FIFO_WIDTH = (4 * 32 + 6) / (4 * 32)   # FIFO entry: 4 pattern bits per RAC + a 6-bit lane count
 
 
+# blocks of results_e12.json "parts" that each extension needs (the walker serves both)
+E1_BLOCKS = {"fifo_e12", "e1_lane_gate", "e1_lane_count", "fp16_exp_shift", "bqu_e12", "e12_walk"}
+E2_BLOCKS = {"e2_bound", "sideband_fifo", "e2_skip", "e2_skip_1slot", "e12_walk"}
+
+
 @lru_cache(maxsize=None)
 def logic(path=SYNTH):
-    """Power (mW) of each block and the area added to the core."""
+    """Power (mW) of each block, and the area of each part added to the core."""
     r = json.load(open(path))
     p = {n: b["power_w_estimate"]["total"] * 1e3 for n, b in r["blocks"].items()}
-    return dict(power_mw=p, lanes=r["lanes"], area_rel=r["total"]["area_rel"],
-                area_mm2=r["total"]["area_mm2"], bqu_mw_delta=next(
-                    x["power_mw_estimate"] for x in r["parts"] if x["block"] == "bqu_e12"))
+    return dict(power_mw=p, lanes=r["lanes"], core_mm2=r["core_ref"]["area_mm2"],
+                part_mm2={x["block"]: x["area_mm2"] for x in r["parts"]},
+                bqu_mw_delta=next(x["power_mw_estimate"] for x in r["parts"] if x["block"] == "bqu_e12"))
+
+
+def uses(quant):
+    """(E1, E2): which of the two the policy uses."""
+    e1 = bool(quant.e1_sink_tokens or quant.e1_recent or quant.e1_old_planes is not None)
+    return e1, quant.e3_v_skip > 0
+
+
+def added_mm2(quant):
+    """Core area the E1 / E2 logic of this policy adds (mm2)."""
+    e1, e2 = uses(quant)
+    blocks = (E1_BLOCKS if e1 else set()) | (E2_BLOCKS if e2 else set())
+    return sum(a for b, a in logic()["part_mm2"].items() if b in blocks)
 
 
 def enabled(quant):
@@ -82,7 +104,7 @@ def passes(hd, quant, T, g, key_steps):
         if n <= 0:
             continue
         P = planes + bmax - quant.k_bits                   # planes of the pass incl. AS-Bit
-        segs = 1 + sum(1 for t in taps if t < P)
+        segs = 1 + sum(1 for t in taps if t < P) if uses(quant)[1] else 1    # segments only for E2
         out.append((n, max(1, _steps(hd, quant, planes, g, key_steps)), segs))
     return out
 
@@ -92,14 +114,16 @@ def logic_pj(hw, quant, T, kept, qk_steps_total, qk_cycles, pv_steps, bqu_vector
     qk_steps_total: LUT steps of both passes (all tiles); qk_cycles: their cycles."""
     L = logic()
     p = L["power_mw"]
+    e1, e2 = uses(quant)
     ps = 1e6 / hw.freq_mhz                         # ps per cycle
     e = lambda mw, cycles: mw * 1e-3 * cycles * ps   # W x ps = pJ
-    out = 0.0
-    out += e(p["e2_skip_1slot"], 2 * T)            # one lane-cycle per token and pass (max, keep)
-    out += e(p["e12_walk"], 2 * T + kept)          # main + ring lists, P.V row list
-    out += e(p["e2_bound"] + p["sideband_fifo"], qk_steps_total)
-    out += e(p["e1_lane_count"], qk_steps_total)
-    out += e(128 * p["e1_lane_gate"], qk_cycles)
-    out += e(4 * p["fp16_exp_shift"], pv_steps)
-    out += e(L["bqu_mw_delta"], bqu_vectors)       # 9 instead of 5 BQU planes, one cycle per vector
+    out = e(p["e12_walk"], 2 * T + kept)           # main + ring lists, P.V row list
+    if e2:
+        out += e(p["e2_skip_1slot"], 2 * T)        # one lane-cycle per token and pass (max, keep)
+        out += e(p["e2_bound"] + p["sideband_fifo"], qk_steps_total)
+    if e1:
+        out += e(p["e1_lane_count"], qk_steps_total)
+        out += e(128 * p["e1_lane_gate"], qk_cycles)
+        out += e(4 * p["fp16_exp_shift"], pv_steps)
+        out += e(L["bqu_mw_delta"], bqu_vectors)   # 9 instead of 5 BQU planes, one cycle per vector
     return out

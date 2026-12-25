@@ -215,26 +215,27 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 
 | Extensions | Decode speed at 1K / 8K / 32K input | Total energy at 1K / 8K / 32K, synthesis energies | Total energy, assumed energies |
 |---|---|---|---|
-| E1 | 1.02× / 1.08× / 1.18× | −1 % / −6 % / −12 % | −1 % / −6 % / −13 % |
-| E2 | 1.03× / 1.14× / 1.32× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
+| E1 | 1.01× / 1.07× / 1.18× | −1 % / −6 % / −12 % | −1 % / −6 % / −12 % |
+| E2 | 1.02× / 1.11× / 1.26× | −1 % / −5 % / −7 % | −1 % / −6 % / −10 % |
 | E3 | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.03× / 1.15× / 1.37× | −2 % / −9 % / −16 % | −2 % / −10 % / −19 % |
-| E1 + E2 + E3 | 1.03× / 1.15× / 1.37× | −6 % / −23 % / −41 % | −3 % / −13 % / −26 % |
-| E1 + E2 + E4 | 7.49× / 3.93× / 2.47× | −84 % / −58 % / −34 % | −88 % / −68 % / −43 % |
-| E1 + E2 + E3 + E4 | 7.49× / 3.93× / 2.47× | −88 % / −72 % / −58 % | −89 % / −71 % / −50 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −8 % / −15 % | −1 % / −8 % / −17 % |
+| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −5 % / −22 % / −40 % | −2 % / −11 % / −23 % |
+| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −57 % / −33 % | −87 % / −66 % / −41 % |
+| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −88 % / −71 % / −57 % | −88 % / −69 % / −47 % |
 
 * **E1 and E2** read less of the KV cache, so they help more as the context grows. At short
   contexts decode time is mostly reading the weights, which they do not change.
-* **E1's speed is that of plain KV3.** What E1 adds is accuracy: on OPT-6.7B, PPL
+* **E1's speed is about that of plain KV3.** What E1 adds is accuracy: on OPT-6.7B, PPL
   11.04 instead of 11.30.
 * **E3** never changes the speed. It saves energy and area.
 * **E4** gives the largest gain, and only when several requests run together. At 8K context the
   KV cache of 16 KV4 requests takes 19.4 GB, more than a 16 GB memory holds. With 8 requests E4 gives
-  2.22× and all four together 3.10× the decode speed.
+  2.22× and all four together 2.97× the decode speed.
 * These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
   and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
-  with E2 but without E1.
+  with E2 but without E1. E1 and E2 include the costs of their RTL: every key plane is read, and the added
+  logic (8.5 % of the core area for both) uses energy and leaks.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.

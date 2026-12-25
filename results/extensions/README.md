@@ -57,21 +57,21 @@ Simulator, OPT-6.7B with W4 weights, 512 output tokens, 500 MHz. Each cell gives
 
 | Extensions | Decode speed | Whole-run speed | Total energy, synthesis energies | Total energy, assumed energies |
 |---|---|---|---|---|
-| E1 | 1.02× / 1.08× / 1.18× | 1.01× / 1.06× / 1.13× | −1 % / −6 % / −12 % | −1 % / −6 % / −13 % |
-| E2 | 1.03× / 1.14× / 1.32× | 1.02× / 1.08× / 1.09× | −2 % / −7 % / −9 % | −2 % / −8 % / −13 % |
+| E1 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −1 % / −6 % / −12 % | −1 % / −6 % / −12 % |
+| E2 | 1.02× / 1.11× / 1.26× | 1.02× / 1.07× / 1.07× | −1 % / −5 % / −7 % | −1 % / −6 % / −10 % |
 | E3 | 1.00× / 1.00× / 1.00× | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.03× / 1.15× / 1.37× | 1.02× / 1.10× / 1.18× | −2 % / −9 % / −16 % | −2 % / −10 % / −19 % |
-| E1 + E3 | 1.02× / 1.08× / 1.18× | 1.01× / 1.06× / 1.13× | −5 % / −19 % / −37 % | −2 % / −9 % / −20 % |
-| E1 + E4 | 6.94× / 3.26× / 1.92× | 4.58× / 1.76× / 1.28× | −84 % / −55 % / −29 % | −87 % / −64 % / −37 % |
-| E2 + E3 | 1.03× / 1.14× / 1.32× | 1.02× / 1.08× / 1.09× | −5 % / −21 % / −37 % | −3 % / −11 % / −21 % |
-| E2 + E4 | 7.44× / 3.81× / 2.32× | 4.76× / 1.80× / 1.23× | −84 % / −56 % / −27 % | −88 % / −66 % / −37 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −2 % / −8 % / −15 % | −1 % / −8 % / −17 % |
+| E1 + E3 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −5 % / −19 % / −37 % | −1 % / −9 % / −19 % |
+| E1 + E4 | 6.54× / 3.20× / 1.91× | 4.42× / 1.75× / 1.28× | −84 % / −55 % / −29 % | −87 % / −64 % / −36 % |
+| E2 + E3 | 1.02× / 1.11× / 1.26× | 1.02× / 1.07× / 1.07× | −5 % / −20 % / −35 % | −2 % / −9 % / −17 % |
+| E2 + E4 | 7.24× / 3.56× / 2.13× | 4.68× / 1.77× / 1.21× | −84 % / −55 % / −24 % | −87 % / −64 % / −34 % |
 | E3 + E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −86 % / −64 % / −45 % | −87 % / −61 % / −32 % |
-| E1 + E2 + E3 | 1.03× / 1.15× / 1.37× | 1.02× / 1.10× / 1.18× | −6 % / −23 % / −41 % | −3 % / −13 % / −26 % |
-| E1 + E2 + E4 | 7.49× / 3.93× / 2.47× | 4.79× / 1.87× / 1.35× | −84 % / −58 % / −34 % | −88 % / −68 % / −43 % |
-| E1 + E3 + E4 | 6.94× / 3.26× / 1.92× | 4.58× / 1.76× / 1.28× | −87 % / −69 % / −54 % | −88 % / −67 % / −44 % |
-| E2 + E3 + E4 | 7.44× / 3.81× / 2.32× | 4.76× / 1.80× / 1.23× | −88 % / −70 % / −54 % | −88 % / −69 % / −45 % |
-| E1 + E2 + E3 + E4 | 7.49× / 3.93× / 2.47× | 4.79× / 1.87× / 1.35× | −88 % / −72 % / −58 % | −89 % / −71 % / −50 % |
+| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −5 % / −22 % / −40 % | −2 % / −11 % / −23 % |
+| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | 4.53× / 1.84× / 1.34× | −84 % / −57 % / −33 % | −87 % / −66 % / −41 % |
+| E1 + E3 + E4 | 6.54× / 3.20× / 1.91× | 4.42× / 1.75× / 1.28× | −87 % / −69 % / −54 % | −88 % / −67 % / −43 % |
+| E2 + E3 + E4 | 7.24× / 3.56× / 2.13× | 4.68× / 1.77× / 1.21× | −87 % / −69 % / −52 % | −88 % / −67 % / −41 % |
+| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | 4.53× / 1.84× / 1.34× | −88 % / −71 % / −57 % | −88 % / −69 % / −47 % |
 
 How to reproduce (a few seconds):
 
@@ -81,14 +81,17 @@ How to reproduce (a few seconds):
 What the rows assume:
 
 * **E1**: KV3 with 8 planes for the first token and 4 planes for the newest 64 (the hand-set policy).
-  Its speed is that of plain KV3; the gain is accuracy (OPT-6.7B: PPL 11.04 instead of 11.30).
-* **E2**: τ = 8, shares measured on OPT-6.7B with 2K tokens. Together with E1 it skips 33.3 % of the value
-  rows and reads 90.1 % of the key planes (`hpc7_e1e3_opt6.7b_prajna.log`). Without E1 (KV4) it skips
-  54.0 % and reads 85.3 % (`hpc14_e1_e2_opt6.7b_prajna.log`).
+  Its speed is about that of plain KV3; the gain is accuracy (OPT-6.7B: PPL 11.04 instead of 11.30).
+* **E2**: τ = 8, value-row shares measured on OPT-6.7B with 2K tokens. Together with E1 it skips 33.3 % of
+  the value rows (`hpc7_e1e3_opt6.7b_prajna.log`); without E1 (KV4) 54.0 %
+  (`hpc14_e1_e2_opt6.7b_prajna.log`). Every key plane is read: the hardware has no key-plane early exit.
 * **E3**: 24-bit entries and a 32-bit accumulator. It changes energy and area, not the cycle count.
 * **E4**: needs overlapped folds (RTL option `WS_OVERLAP`). Head-parallel P·V is not used. The KV cache
   of 16 requests at 8K context takes 19.4 GB with KV4, more than a 16 GB memory holds; 8 requests fit.
-* The cycles, area and energy of the control logic for E1 and E2 are not counted.
+* **E1 and E2 as the RTL builds them** (`hardware/rtl/e12/`, `sim/e12.py`): main and ring Q·Kᵀ passes,
+  a tile read-out per E2 test plane, and the energy and leakage of the added logic. Core area: E1 adds
+  0.037 mm², E2 0.045 mm², both 0.082 mm² (on 0.963 mm², or 0.504 mm² with E3). `--average` gives the
+  older model without these costs.
 
 ## Full details
 

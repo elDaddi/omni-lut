@@ -37,6 +37,8 @@ class HardwareConfig:
     area_mm2_omni: float = 0.53      # Table I. Leakage (static_power_mw, given for Omni-LUT) is scaled by
     area_mm2_fpe: float = 0.64       # area for the baselines. ASSUMPTION: leakage proportional to area.
     area_mm2_figlut: float = 1.03    # FIGLUT incl. its FP backend (Table I footnote)
+    e12_core_mm2: float = 0.963      # synthesized core the E1/E2 logic is added to (quant.e12_hw):
+                                     # 0.963 (hardware/syn/results.json), 0.504 with E3's integer LUT
     figlut_lut_adds: int = 14        # FIGLUT LUT generator: 14 additions per 4-input LUT, no multipliers (FIGLUT paper)
     # --- ASSUMPTIONS (not in the paper) --------------------------------
     fold_pipelining: bool = False     # Do consecutive folds overlap (double-buffered weight registers in WS,

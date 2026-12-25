@@ -202,7 +202,9 @@ class SimResult:
 
 def _e12_leak(cfg):
     """E1/E2 RTL: leakage grows with the added area (results_e12.json, relative to the core)."""
-    return 1.0 + e12.logic()["area_rel"] if cfg.design == "omni" and e12.enabled(cfg.quant) else 1.0
+    if cfg.design != "omni" or not e12.enabled(cfg.quant):
+        return 1.0
+    return 1.0 + e12.added_mm2(cfg.quant) / cfg.hardware.e12_core_mm2
 
 
 def run(cfg, etable=None):

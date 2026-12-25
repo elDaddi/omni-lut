@@ -14,7 +14,15 @@ batch 1; batched runs are counted per request.
   E3  energy tables of the 24-bit integer LUT datapath
   E4  16 requests together (--batch), the fastest dataflow for each operation
 
-The logic that E1 and E2 add to the controller is not modelled.
+E1 and E2 are simulated as the RTL builds them (quant.e12_hw, hardware/sim/e12.py):
+every key plane is read (the RTL has no key-plane early exit, so the measured
+key-plane share is not used), Q.K^T runs as a main and a ring pass, E2 reads the
+tile out once per test plane, and the added logic costs energy and leakage
+(hardware/syn/results_e12.json). --average gives the older model: E1 and E2 as
+averages, key planes read as measured, logic not counted.
+
+Columns also give the decode KV-cache bytes and the core area relative to the
+paper's design (synthesized core 0.963 mm2; E3 0.504 mm2; + E1 / E2 logic).
 """
 import argparse
 import itertools
@@ -27,15 +35,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "hardware"))
 
 from sim.config import load_config  # noqa: E402
+from sim import e12  # noqa: E402
 from sim.simulate import run  # noqa: E402
+
+sys.path.insert(0, os.path.join(ROOT, "hardware", "scripts"))
+from sim_extensions import decode_kv_bytes  # noqa: E402
 
 ENERGY = {"assumed": "hardware/configs/energy_pratyush{}.yaml",
           "synthesis": "hardware/configs/energy_synth_asap7{}.yaml"}
 CONTEXTS = (1024, 8192, 32768)
+CORE, CORE_E3 = 0.963, 0.504     # mm2: hardware/syn/results.json, results_e4.md (EB 24)
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]
 
 
-def make_config(combo, context, energy, batch):
+def make_config(combo, context, energy, batch, average=False):
     e1, e2, e3, e4 = (x in combo for x in "1234")
     bits = 3 if e1 else 4
     quant = dict(w_bits=4, k_bits=bits, v_bits=bits, as_bit_frac=0.25)
@@ -44,7 +57,9 @@ def make_config(combo, context, energy, batch):
     if e2:
         quant.update(e3_v_skip=0.3327, e3_k_read_frac=0.9009) if e1 else \
             quant.update(e3_v_skip=0.5399, e3_k_read_frac=0.8527)
-    hw = dict(fold_pipelining=True, psum_drain_per_cycle=4)
+    if (e1 or e2) and not average:
+        quant.update(e12_hw=True)
+    hw = dict(fold_pipelining=True, psum_drain_per_cycle=4, e12_core_mm2=CORE_E3 if e3 else CORE)
     if e4:
         hw.update(weight_buffer_kb=256.0, decode_aw_dataflow="auto",
                   prefill_aw_dataflow="auto", prefill_aa_dataflow="auto")
@@ -55,40 +70,47 @@ def make_config(combo, context, energy, batch):
 
 def simulate(job):
     os.chdir(ROOT)   # the energy tables are given relative to the repository root
-    combo, context, energy, batch = job
-    r = run(load_config(make_config(*job)))
+    combo, context, energy, batch, average = job
+    cfg = load_config(make_config(*job))
+    r = run(cfg)
     n = r.config.workload.batch
     s = n * r.config.hardware.freq_mhz * 1e6
+    area = (CORE_E3 if "3" in combo else CORE) + (e12.added_mm2(cfg.quant) if e12.enabled(cfg.quant) else 0.0)
     return dict(prefill_s=r.prefill.latency_cycles / s, decode_s=r.decode.latency_cycles / s,
-                total_s=r.total.latency_cycles / s, total_j=r.total.energy_j / n)
+                total_s=r.total.latency_cycles / s, total_j=r.total.energy_j / n,
+                kv_bytes=decode_kv_bytes(r), core_mm2=area)   # per request
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch", type=int, default=16, help="requests served together with E4")
     ap.add_argument("--json", help="also write all rows to this file")
+    ap.add_argument("--average", action="store_true", help="E1 / E2 as averages, without the RTL's costs")
     a = ap.parse_args()
-    jobs = [(c, t, e, a.batch) for t in CONTEXTS for c in COMBOS for e in ENERGY]
+    jobs = [(c, t, e, a.batch, a.average) for t in CONTEXTS for c in COMBOS for e in ENERGY]
     with ProcessPoolExecutor() as pool:
         res = dict(zip(jobs, pool.map(simulate, jobs)))
     rows = []
     for t in CONTEXTS:
         print(f"\n{t} input tokens, 512 output tokens")
-        print(f"{'':<16}{'decode speed':>13}{'whole run':>11}{'energy, assumed':>17}{'energy, synthesis':>19}")
+        print(f"{'':<16}{'decode speed':>13}{'whole run':>11}{'energy, assumed':>17}{'energy, synthesis':>19}"
+              f"{'KV bytes':>10}{'core mm2':>10}")
         for c in COMBOS:
-            r = {e: res[c, t, e, a.batch] for e in ENERGY}
-            b = {e: res["", t, e, a.batch] for e in ENERGY}
+            r = {e: res[c, t, e, a.batch, a.average] for e in ENERGY}
+            b = {e: res["", t, e, a.batch, a.average] for e in ENERGY}
             row = dict(context=t, extensions=[f"E{x}" for x in c], batch=a.batch if "4" in c else 1,
-                       **{k: round(v, 4) for k, v in r["assumed"].items() if k != "total_j"},
+                       **{k: round(v, 4) for k, v in r["assumed"].items() if k not in ("total_j", "kv_bytes", "core_mm2")},
                        decode_speedup=round(b["assumed"]["decode_s"] / r["assumed"]["decode_s"], 5),
-                       total_speedup=round(b["assumed"]["total_s"] / r["assumed"]["total_s"], 5))
+                       total_speedup=round(b["assumed"]["total_s"] / r["assumed"]["total_s"], 5),
+                       kv_bytes_rel=round(r["assumed"]["kv_bytes"] / b["assumed"]["kv_bytes"], 4),
+                       core_mm2=round(r["assumed"]["core_mm2"], 4))
             for e in ENERGY:
                 row[f"total_j_{e}"] = round(r[e]["total_j"], 2)
                 row[f"energy_change_{e}"] = round(r[e]["total_j"] / b[e]["total_j"] - 1, 4)
             rows.append(row)
             print(f"{' + '.join(row['extensions']) or 'paper, KV4':<16}{row['decode_speedup']:>12.2f}x"
                   f"{row['total_speedup']:>10.2f}x{row['energy_change_assumed']:>17.0%}"
-                  f"{row['energy_change_synthesis']:>19.0%}")
+                  f"{row['energy_change_synthesis']:>19.0%}{row['kv_bytes_rel']:>9.2f}x{row['core_mm2']:>10.3f}")
     if a.json:
         with open(a.json, "w", encoding="utf-8", newline="\n") as f:
             json.dump(rows, f, indent=1)

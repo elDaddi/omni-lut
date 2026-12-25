@@ -198,6 +198,42 @@
     "total": 0.10594
    },
    "crit_ps": 9154.1
+  },
+  "e2_final": {
+   "desc": "E2 skip unit, final-score rule, all 32 lanes",
+   "top": "e2_final",
+   "params": {
+    "LANES": 32,
+    "OWN_MAX": 1
+   },
+   "area_um2": 1656.84204,
+   "cells": 14812,
+   "wns_ps": -1794.41,
+   "power_w_estimate": {
+    "internal": 0.0015708,
+    "switching": 0.00025834,
+    "leakage": 1.3614e-06,
+    "total": 0.0018305
+   },
+   "crit_ps": 3773.0
+  },
+  "e2_final_extmax": {
+   "desc": "the same, maximum from the VPU",
+   "top": "e2_final",
+   "params": {
+    "LANES": 32,
+    "OWN_MAX": 0
+   },
+   "area_um2": 771.7923,
+   "cells": 6294,
+   "wns_ps": -1713.03,
+   "power_w_estimate": {
+    "internal": 0.00079804,
+    "switching": 0.00013427,
+    "leakage": 6.2915e-07,
+    "total": 0.00093294
+   },
+   "crit_ps": 3688.6
   }
  },
  "parts": [
@@ -270,6 +306,22 @@
    "count": 1,
    "area_mm2": 0.03208171536,
    "power_mw_estimate": 41.98300000000001
+  }
+ ],
+ "alternative": [
+  {
+   "part": "E2 skip unit, final-score rule, all 32 lanes",
+   "block": "e2_final",
+   "count": 1,
+   "area_mm2": 0.00165684204,
+   "power_mw_estimate": 1.8305
+  },
+  {
+   "part": "the same, maximum from the VPU",
+   "block": "e2_final_extmax",
+   "count": 1,
+   "area_mm2": 0.0007717923,
+   "power_mw_estimate": 0.9329400000000001
   }
  ],
  "total": {

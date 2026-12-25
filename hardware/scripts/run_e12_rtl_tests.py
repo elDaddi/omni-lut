@@ -14,7 +14,9 @@ hardware/scripts/export_e12_vectors.py), for every case:
      P.V row list, tier classifier), P.V on the kept rows with the value ladder
   2. tb_bqu with VEXT = 1: values written with their extension planes; keys
      with the full alpha ladder
-  3. negative control that must FAIL: the value BQU vectors on VEXT = 0
+  3. tb_e2_final: the skip unit with the final-score rule (e2_final.v), 32 lanes
+     and 4 lanes, own maximum and the VPU's
+  4. negative control that must FAIL: the value BQU vectors on VEXT = 0
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.run_rtl_tests import ARRAY, BQU, BUILD, FP, FULL, LUT, ROOT, RTL, SMALL, VEC, compile_tb, rel, sim
 
 E12 = [os.path.join(RTL, "e12", f) for f in ("e2_bound.v", "e2_skip.v", "e12_walk.v")]
+E2F = [os.path.join(RTL, "e12", "e2_final.v")]
 
 
 def main():
@@ -40,7 +43,7 @@ def main():
     args = ap.parse_args()
     os.makedirs(BUILD, exist_ok=True)
     d = os.path.join(VEC, "e12")
-    if args.regen or not glob.glob(os.path.join(d, "*", "pv_out.hex")):
+    if args.regen or not glob.glob(os.path.join(d, "*", "final_tokens.txt")):
         subprocess.run([sys.executable, "hardware/scripts/export_e12_vectors.py"], cwd=ROOT, check=True)
     cases = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(d, "*", "pv_out.hex")))
     tb = lambda f: os.path.join(RTL, "tb", f)
@@ -49,6 +52,9 @@ def main():
     for tag, prm in arrays:
         v = compile_tb(f"tb_e12_{tag}", tb("tb_e12.v"), ARRAY + LUT + FP + E12, params=prm)
         jobs += [(f"e12 {tag} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
+    for lanes, own in ((32, 1), (32, 0), (4, 1)):
+        v = compile_tb(f"tb_e2_final_{lanes}_{own}", tb("tb_e2_final.v"), E2F + FP, params=dict(LANES=lanes, OWN_MAX=own))
+        jobs += [(f"e2_final {lanes} lanes own_max={own} " + os.path.basename(c), v, "+dir=" + rel(c)) for c in cases]
     for c in cases:
         for sub in ("value", "key"):
             b = os.path.join(d, f"bqu_{os.path.basename(c)}_{sub}")

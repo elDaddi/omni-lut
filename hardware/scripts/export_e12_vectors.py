@@ -20,6 +20,9 @@ One folder per case (one query, one head, T cached tokens, synthetic data):
     skip_slots.txt  per slot: "L jt lmap0..lmap3 U0..U3" (U hex; jt 7 = never tested)
     skip_tokens.txt per token (position order): "pass lane slot keep score_hex"  (pass 0 main, 1 ring)
     skip_mth.txt    J lines "M_hex th_hex"
+  Skip unit with the final-score rule (e2_final.v), same scores and tau:
+    final_cfg.txt    "T tau_hex M_hex th_hex"
+    final_tokens.txt per token (position order): "keep score_hex"
   P·V pass (kept tokens, value ladder computed by the core):
     pv_dims.txt     "Kp N B NS vb"
     pv_a.hex, pv_zp.hex, pv_alpha.hex (native alphas, dead beef on planes >= vb),
@@ -46,7 +49,7 @@ sys.path[:0] = [HW, os.path.join(os.path.dirname(HW), "software"), os.path.dirna
 import torch
 
 from omnilut.lut.golden_model.elastic_hw import (
-    J_MAX, NSEG_MAX, NT_MAX, PMAX, TierPolicy, synthetic_case, tier_order)
+    J_MAX, NSEG_MAX, NT_MAX, PMAX, TierPolicy, skip_unit_final, synthetic_case, tier_order)
 from omnilut.lut.pe_rac import pattern_bits
 
 F16, F32 = torch.float16, torch.float32
@@ -133,6 +136,10 @@ def export_case(out, name, spec):
     write(os.path.join(d, "skip_tokens.txt"),
           [f"{p} {li} {sl} {int(c.keep[s])} {h32(c.scores[s])[0]}" for s, p, li, sl in toks])
     write(os.path.join(d, "skip_mth.txt"), [f"{a} {b}" for a, b in zip(h32(c.M), h32(c.th))])
+
+    fkeep, fM, fth = skip_unit_final(c.scores, x["tau"])
+    write(os.path.join(d, "final_cfg.txt"), [" ".join([str(T)] + h32(torch.stack([torch.tensor(x["tau"]), fM, fth])))])
+    write(os.path.join(d, "final_tokens.txt"), [f"{int(k)} {h}" for k, h in zip(fkeep, h32(c.scores))])
 
     # P·V
     Wm, a = c.pv_matrix, c.pv_a

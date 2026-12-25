@@ -232,15 +232,23 @@ score cannot matter, so those rows are never fetched. Golden model:
    native ones use the last native alpha halved, made by four exponent shifters in front of LGU 0
    (`fp/fp16_exp_shift.v`, `vext`, `vb`, `row_planes`).
 
+**E2 simple version** (`e12/e2_final.v`, useful for longer context, not the default). It replaces steps 3 to
+5: the final score needs no segments and no bound. Phase 0 finds the best score over 32 lanes with a
+pipelined comparator tree, then `th = max − tau`, and in phase 1 a token is kept unless `score < th`. The
+maximum can also come from the softmax unit (`OWN_MAX = 0`). It is checked as a unit on the golden
+model's scores and is not wired into `lut_core`.
+
 Not built: early exit on key planes (every key plane is read) and a cap on the skipped mass.
 
 | File | Description |
 |---|---|
 | `e12/e2_bound.v` | E2 bound unit: per (tier, plane) FP32 sums of the LUT entry at the products' sign pattern, then suffix sums U. |
 | `e12/e2_skip.v` | E2 skip unit, one lane: cumulative segment sums, running maxima, thresholds, keep bit and score per token. |
+| `e12/e2_final.v` | Skip unit of the E2 simple version: maximum, threshold and keep bits for 32 scores per cycle. |
 | `e12/e12_walk.v` | Tier comparators (sink / recent windows / old from the cache length) and the walker that lists the main, ring and kept-row tokens. |
 | `fp/fp16_exp_shift.v` | `y = a·2^−k` in FP16, round to nearest even (value extension alphas). |
 | `tb/tb_e12.v` | Both Q·Kᵀ passes on `lut_core` (every segment, U table), the skip unit fed from the core's output, the walker, and P·V with the value ladder. |
+| `tb/tb_e2_final.v` | `e2_final` on the scores of every case, with idle cycles and a partly filled last beat. |
 
 ### Options that were tried and are not used
 
@@ -268,6 +276,6 @@ Not built: early exit on key planes (every key plane is read) and a cap on the s
 | `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | 122 of 122 pass |
 | `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | 7 of 7 pass |
 | `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | 68 of 68 pass |
-| `python hardware/scripts/run_e12_rtl_tests.py --full` | E1 + E2: 5 policies (hand-set and auto-tuned) on the small and the full array, every segment sum, U table, skip decisions and scores, lane lists, P·V outputs; BQU with extension planes | 25 of 25 pass |
+| `python hardware/scripts/run_e12_rtl_tests.py --full` | E1 + E2: 5 policies (hand-set and auto-tuned) on the small and the full array, every segment sum, U table, skip decisions and scores, lane lists, P·V outputs; BQU with extension planes; the skip unit of the E2 simple version | 40 of 40 pass |
 
 The scripts also run negative controls: cases with wrong settings that must fail.

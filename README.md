@@ -193,9 +193,9 @@ The simulator prices energy with one of two tables, and the text says which one 
 **assumed** energies per operation from the literature, or **synthesis** energies from our own
 ASAP7 results. Speed does not depend on the table.
 
-What is in the Verilog: E3 (integer LUT) and the overlapped folds that E4 needs, both checked bit for
-bit. E1 and E2 are measured in software and in the simulator; their control logic is not in the
-Verilog, and the simulator does not count its cycles, area or energy.
+What is in the Verilog, all checked bit for bit: E1 and E2 (`hardware/rtl/e12/`), the skip unit of E2's
+simple version, E3 (integer LUT) and the overlapped folds that E4 needs. The simulator counts the
+cycles, area and energy of the E1 and E2 logic.
 
 ### Results at a glance
 
@@ -204,6 +204,7 @@ Verilog, and the simulator does not count its cycles, area or energy.
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
 | E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.92× / 0.83×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.92× / 0.85× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 9.7 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
+| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.14× to 1.19× at 8K and from 1.35× to 1.51× at 32K, and the E1 + E2 logic shrinks from 9.7 % to 4.0 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −14 % with synthesis energies, −3 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.1× / 12.7× less energy per token** (OPT-6.7B, 1K context, assumed energies). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -358,7 +359,8 @@ builds bounds how much the unread planes can still change a score. A token whose
 upper bound is more than τ below the best score provably ends with softmax weight
 below e^−τ of the top one, so it is dropped from the softmax and **its value row is
 never fetched** in P·V. An optional cap keeps the total dropped probability mass under
-1 % per query. The new logic is one comparator per score and a survivor mask.
+1 % per query (software only). The new logic is a bound unit fed by the LGU and a skip unit next to the
+softmax ([RTL](hardware/rtl/README.md#extensions-this-branch-all-off-by-default)): 5.9 % of the core area.
 
 ![How the bound drops tokens](results/extensions/figures/fig_e2_bound.png)
 
@@ -408,6 +410,43 @@ Accuracy of this setting on OPT-6.7B (KV3 + E1 at 3.16 bits + E2, FP16 weights):
 Code: `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml`.
 
 ### Design choices (not claimed as novel)
+
+#### E2 simple version (useful for longer context)
+
+A second version of E2, not a fifth extension: it replaces E2's rule, so only one of the two is used.
+The hardware reads every key plane anyway, so the skip decision can wait for the final scores: a token
+is dropped when its **final score is more than τ below the best score**. No bound, no partial scores.
+It drops every token that E2 drops, and more, with the same guarantee per token (softmax weight below
+e^−τ of the top one).
+
+| τ = 8, OPT-1.3B, 8 windows of 2K tokens | Value rows skipped | PPL | Attention dropped per query, mean / worst |
+|---|---|---|---|
+| KV4, no skipping | – | 14.64 | – |
+| KV4 + E2 | 54.8 % | 14.61 | 0.4 % / 12 % |
+| KV4 + E2 simple version | 65.2 % | 14.60 | 0.9 % / 14 % |
+| KV3 + E1, no skipping | – | 14.94 | – |
+| KV3 + E1 + E2 | 38.4 % | 14.92 | 0.1 % / 7 % |
+| KV3 + E1 + E2 simple version | 64.9 % | 14.87 | 0.9 % / 15 % |
+
+*A short run: compare these PPLs only with each other, not with the full-test numbers elsewhere.*
+
+Simulator, OPT-6.7B, one request, relative to KV4, at 1K / 8K / 32K input tokens. The skip shares are
+the OPT-1.3B ones above, applied to every context length, so the E2 rows differ slightly from the
+table of combinations:
+
+| | Decode speed | Total energy, synthesis energies | Total energy, assumed energies | Added core area |
+|---|---|---|---|---|
+| E2 | 1.02× / 1.11× / 1.27× | −1 % / −5 % / −7 % | −1 % / −6 % / −10 % | 5.9 % |
+| E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −6 % / −9 % | −2 % / −8 % / −12 % | 0.2 % |
+| E1 + E2 | 1.01× / 1.14× / 1.35× | −2 % / −8 % / −16 % | −1 % / −9 % / −17 % | 9.7 % |
+| E1 + E2 simple version | 1.03× / 1.19× / 1.51× | −2 % / −10 % / −19 % | −2 % / −11 % / −22 % | 4.0 % |
+
+The gain is small at 8K and grows with context. E2 stays the default: its bound from the lookup table
+is the contribution, while comparing final scores is a plain threshold. The bound is also known before
+all key planes are read, which the simple version cannot use.
+
+Code: option `e3_rule: final`; `software/configs/e2_final_rule_opt1.3b.yaml` (run with `--max-chunks 8`),
+`hardware/rtl/e12/e2_final.v`, `hardware/scripts/sim_e2_rules.py`.
 
 These follow known techniques (LUT Tensor Core and T-MAC for E3; MxGLUT's per-kernel
 dataflow switch for E4). They are reported because they set the cost of the datapath
@@ -489,6 +528,7 @@ The code and logs keep the working names from the study:
 | E1 elastic bit-planes | `e1*`, `elastic.py` (static baselines `s3_*`) |
 | E1 auto-tuned policy | `s4`, `s4_search.py` |
 | E2 value-row skipping | `e3_*`, `early_exit.py`, `e3_*` logs |
+| E2 simple version | `e3_rule: final`, `e2_final`, simulator `e2_rule: final` |
 | E3 integer LUT | `e4`, `INT_LUT` |
 | E4 batched decode | `M5` / `e2_m5` (head-parallel P·V: `E2`, `per_row_heads`) |
 | wider key range | `e6_fixed` (prompt-adapted scales: `e6_*`) |

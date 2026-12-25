@@ -1,0 +1,18 @@
+# E2 with the simpler skip rule (e3_rule final: drop a token when its full score is
+# more than tau below the best score) next to the current one, OPT-1.3B, WikiText-2,
+# same calibration and defaults as e3_vskip_asbit50 / e1e3. Rows: KV4 without skipping,
+# current rule, simpler rule; then the same three with E1 (KV3, sink 8, newest 64 at 4).
+# Quick look: --max-chunks 8 (same 8 windows for every row; not comparable with the
+# 140-window perplexities in the READMEs).
+models: [facebook/opt-1.3b]
+seqlen: 2048
+out: results/extensions/e2_final_rule_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25, k_quant: bcq}
+kv_configs:
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8, e3_rule: final}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]]}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e3_rule: final}

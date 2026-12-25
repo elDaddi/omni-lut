@@ -4,6 +4,7 @@ hardware/scripts/run_synth.py, and report it against the 32x4 core.
 
     python hardware/scripts/run_synth_e12.py              # ~30 min (the 9-plane BQU is most of it)
     python hardware/scripts/run_synth_e12.py --skip-bqu   # without the BQU, a few minutes
+    python hardware/scripts/run_synth_e12.py --only-final # only e2_final, the rest from results_e12.json
 
 Blocks (hardware/syn/build/<name>/), what they stand for and how many the core has:
   fifo / fifo_e12      OS-V Weight FIFO of one PE without / with the 6-bit lane count (x128)
@@ -19,6 +20,9 @@ Blocks (hardware/syn/build/<name>/), what they stand for and how many the core h
                        table broadcasts (one lane in the RTL; this is the sizing estimate)
   e12_walk             tier comparators + list walker (keep bits in a 16-entry stand-in:
                        the real keep bits are one bit per token in the score buffer SRAM)
+  e2_final             NOT in the totals: the tested alternative to the bound and skip units, all
+                       LANES lanes (drops a token when its final score is tau below the best);
+                       e2_final_extmax is the same with the maximum taken from the VPU
   bqu_e12              BQU with 9 planes and VEXT (D = 128): E1 writes the sink's keys with
                        8 planes + AS-Bit; it replaces the 5-plane BQU of results.json
 LANES: the skip unit reads every token twice (max pass, keep pass); with LANES lanes it
@@ -55,6 +59,12 @@ BLOCKS = {
     "e12_walk": ("e12_walk", ["e12/e12_walk.v"], dict(TMAX=16), "E1/E2 address generator", 1),
     "bqu_e12": ("bqu", FP + ["bqu/bqu.v"], dict(D=128, BMAX=9, VEXT=1), "BQU, D = 128, 9 planes, VEXT", 1),
 }
+ALT = {   # alternative E2 rule, reported next to the design, not part of it
+    "e2_final": ("e2_final", FP + ["e12/e2_final.v"], dict(LANES=LANES, OWN_MAX=1),
+                 "E2 skip unit, final-score rule, all 32 lanes", 1),
+    "e2_final_extmax": ("e2_final", FP + ["e12/e2_final.v"], dict(LANES=LANES, OWN_MAX=0),
+                        "the same, maximum from the VPU", 1),
+}
 
 
 def main():
@@ -62,6 +72,7 @@ def main():
     ap.add_argument("--period", type=float, default=2000)
     ap.add_argument("--activity", type=float, default=0.1)
     ap.add_argument("--skip-bqu", action="store_true", help="reuse bqu_e12 from results_e12.json")
+    ap.add_argument("--only-final", action="store_true", help="reuse every block but e2_final*")
     args = ap.parse_args()
     if not os.path.exists(LIB):
         sys.exit("run hardware/scripts/get_asap7.py first")
@@ -69,10 +80,10 @@ def main():
     out_json = os.path.join(SYN, "results_e12.json")
     old = json.load(open(out_json))["blocks"] if os.path.exists(out_json) else {}
     res = {}
-    for name, (top, files, params, desc, _) in BLOCKS.items():
-        if name == "bqu_e12" and args.skip_bqu:
+    for name, (top, files, params, desc, _) in {**BLOCKS, **ALT}.items():
+        if args.only_final and name not in ALT or name == "bqu_e12" and args.skip_bqu:
             if name not in old:
-                sys.exit("no bqu_e12 in results_e12.json yet: run without --skip-bqu")
+                sys.exit(f"no {name} in results_e12.json yet: run without --skip-bqu / --only-final")
             res[name] = old[name]
             continue
         print(f"synth {name} ...", flush=True)
@@ -103,7 +114,10 @@ def main():
     tot_p = sum(p["power_mw_estimate"] for p in parts)
     nobqu_a = sum(p["area_mm2"] for p in parts if p["block"] != "bqu_e12")
     nobqu_p = sum(p["power_mw_estimate"] for p in parts if p["block"] != "bqu_e12")
-    out = dict(period_ps=args.period, activity=args.activity, lanes=LANES, blocks=res, parts=parts,
+    alt = [dict(part=desc, block=n, count=1, area_mm2=res[n]["area_um2"] / 1e6, power_mw_estimate=pw(n))
+           for n, (_, _, _, desc, _) in ALT.items()]
+    e2 = [p for p in parts if p["block"] in ("e2_bound", "sideband_fifo", "e2_skip", "e2_skip_1slot")]
+    out = dict(period_ps=args.period, activity=args.activity, lanes=LANES, blocks=res, parts=parts, alternative=alt,
                total=dict(area_mm2=tot_a, area_rel=tot_a / core_mm2, power_mw_estimate=tot_p,
                           power_rel=tot_p / core_mw),
                without_bqu=dict(area_mm2=nobqu_a, area_rel=nobqu_a / core_mm2, power_mw_estimate=nobqu_p,
@@ -126,6 +140,17 @@ def main():
     L.append(f"| **Total** | | **{tot_a:.4f} ({tot_a / core_mm2:+.1%})** | **{tot_p:.1f} ({tot_p / core_mw:+.1%})** |")
     L.append(f"| Total without the BQU change | | {nobqu_a:.4f} ({nobqu_a / core_mm2:+.1%}) | "
              f"{nobqu_p:.1f} ({nobqu_p / core_mw:+.1%}) |")
+    e2_a, e2_p = sum(p["area_mm2"] for p in e2), sum(p["power_mw_estimate"] for p in e2)
+    L += ["", "## Alternative E2 rule (tested, not used)", "",
+          "Drop a token when its final score is more than tau below the best score "
+          "(`rtl/e12/e2_final.v`). It replaces the bound unit, its side band FIFO and the skip unit.", "",
+          "| E2 decision logic | Area (mm²) | Power est. (mW) |", "|---|---:|---:|",
+          f"| Bound rule (used) | {e2_a:.4f} ({e2_a / core_mm2:+.1%}) | {e2_p:.1f} |"]
+    for p in alt:
+        L.append(f"| {p['part']} | {p['area_mm2']:.4f} ({p['area_mm2'] / core_mm2:+.1%}) | {p['power_mw_estimate']:.1f} |")
+    f_a = tot_a - e2_a + alt[0]["area_mm2"]
+    L.append(f"\nE1 + E2 with the final-score rule: {f_a:.4f} mm² ({f_a / core_mm2:+.1%}) instead of "
+             f"{tot_a:.4f} mm² ({tot_a / core_mm2:+.1%}).")
     L += ["", f"Skip unit: {LANES} lanes with one slot's configuration each, plus one shared 8-slot table "
           "(the RTL has one lane). The lane counts are combinational here (WNS above); "
           "they can be registered, they go into the FIFO. Buffers (SRAM) are not counted, like in results.json.",

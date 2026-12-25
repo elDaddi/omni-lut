@@ -107,6 +107,10 @@ class KVQuantConfig:
     # leaves the softmax and P.V. e3_mass_cap: certified dropped mass per query.
     e3_tau: float | None = None
     e3_mass_cap: float | None = None
+    # Which scores the drop test compares. "bound": partial scores and what the
+    # unread planes can still add, as above. "final": every key plane is read
+    # first, then a token is dropped when score < best score - e3_tau.
+    e3_rule: str = "bound"
     # E7 part 4: drop the key zero-point from QK^T (q.zp is the same for every
     # token, so softmax cancels it exactly; perplexity must not change).
     k_drop_zp: bool = False
@@ -180,6 +184,10 @@ class KVQuantConfig:
             if self.fp_first_tokens or self.v_rotate != "none":
                 raise ValueError("e1 does not combine with fp_first_tokens or rotation")
             self.e1_recent = [list(map(int, x)) for x in (self.e1_recent or [])]
+        if self.e3_rule not in ("bound", "final"):
+            raise ValueError(f"unknown e3_rule {self.e3_rule!r}")
+        if self.e3_rule == "final" and (self.e3_tau is None or self.e3_mass_cap is not None):
+            raise ValueError("e3_rule final needs e3_tau and takes no e3_mass_cap")
         if self.e9_v_slots or self.v_scale_mant is not None:
             if self.mode != "omni" or self.v_quant != "bcuq":
                 raise ValueError("e9_v_slots / v_scale_mant need mode omni, v_quant bcuq")
@@ -297,6 +305,7 @@ class KVQuantConfig:
         if self.e3_tau is not None:
             s += f"-e3t{self.e3_tau:g}" + ("" if self.e3_mass_cap is None
                                            else f"c{self.e3_mass_cap:g}")
+            s += "final" if self.e3_rule == "final" else ""
         if self.e1:
             s += "-e1"
             if self.e1_sink_tokens:

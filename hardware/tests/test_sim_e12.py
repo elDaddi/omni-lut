@@ -20,6 +20,18 @@ def test_passes_match_rtl_vectors():
     assert [(n, s) for n, _, s in p] == [(235, 2), (65, 4)]
 
 
+def test_final_rule_reads_the_same_keys_with_less_logic():
+    # e2_rule "final": no segments; same key and value reads at the same skip share
+    m, hw = get_model("opt-6.7b"), HardwareConfig()
+    q = replace(E1E2, e12_hw=True)
+    b = {o.name: o for o in decode_layer_ops(m, q, hw, 8192)}
+    f = {o.name: o for o in decode_layer_ops(m, replace(q, e2_rule="final"), hw, 8192)}
+    assert all(f[n].dram_read == b[n].dram_read for n in ("qk", "av"))
+    assert f["qk"].seg_extra == f["qk_ring"].seg_extra == 0
+    assert 0 < f["qk"].logic_pj < b["qk"].logic_pj
+    assert e12.added_mm2(replace(q, e2_rule="final")) < 0.5 * e12.added_mm2(q)
+
+
 def test_e12_reads_every_key_plane_and_counts_logic():
     m, hw = get_model("opt-6.7b"), HardwareConfig()
     avg = {o.name: o for o in decode_layer_ops(m, E1E2, hw, 8192)}

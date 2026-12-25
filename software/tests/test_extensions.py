@@ -283,6 +283,39 @@ def test_e3_drop_emulation(tiny):
     assert h.e3["e3_v_rows_skipped"] > 0
 
 
+@pytest.mark.parametrize("tiers", [{}, dict(e1=True, e1_sink_tokens=1, e1_recent=[[16, 4]])])
+def test_e3_final_rule(tiny, tiers):
+    """e3_rule final: nothing dropped at a huge tau (== no skipping), at least the
+    bound rule's share at the same tau, and every key plane counted as read."""
+    import copy
+    from omnilut.eval.perplexity import perplexity
+    model, ids, stats = tiny
+    sharp = copy.deepcopy(model)
+    sharp.model.decoder.layers = sharp.model.decoder.layers[:1]     # same inputs for both rules
+    for n, m in sharp.named_modules():
+        if hasattr(m, "q_proj") and hasattr(m, "k_proj"):
+            m.q_proj.weight.data *= 40
+            m.q_proj.bias.data *= 40
+    out = {}
+    for rule in ("bound", "final"):
+        for tau in (2.0, 1e9):
+            cfg = KVQuantConfig("omni", 3, 3, k_quant="bcq", v_quant="bcuq", as_bit_frac=0.25,
+                                e3_tau=tau, e3_rule=rule, **tiers)
+            kq = {k: v for k, v in _kqs(stats, cfg, *([5] if tiers else [])).items() if ".0." in k}
+            with KVHook(sharp, cfg, kq) as h:
+                ppl = perplexity(sharp, ids, seqlen=128)[0]
+            out[rule, tau] = (ppl, h.e3)
+    assert abs(out["final", 1e9][0] / out["bound", 1e9][0] - 1) < 1e-5
+    assert out["final", 1e9][1]["e3_v_rows_skipped"] == 0
+    b, f = out["bound", 2.0][1], out["final", 2.0][1]
+    assert f["e3_v_rows_skipped"] > b["e3_v_rows_skipped"] > 0
+    assert f["e3_avg_k_planes"] == f["e3_full_k_planes"]            # every key plane is read
+    assert 0 < f["e3_dropped_mass_max"] < 1
+    assert "final" in cfg.label()
+    with pytest.raises(ValueError):
+        KVQuantConfig("omni", 3, 3, k_quant="bcq", v_quant="bcuq", e3_tau=8, e3_rule="final", e3_mass_cap=0.01)
+
+
 # ------------------------------------------------------------------ E1 / E3 on Llama (post-RoPE keys)
 
 def _tiny_llama(kv_heads=4):

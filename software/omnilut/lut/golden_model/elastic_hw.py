@@ -354,6 +354,16 @@ def skip_unit(tokens: list, n_taps: int, tau: float):
     return torch.tensor(keep), torch.stack(scores), torch.stack(M), torch.stack(th)
 
 
+def skip_unit_final(scores: torch.Tensor, tau: float):
+    """The simpler rule (rtl/e12/e2_final.v): pass 1 M = max score, th = M - tau,
+    pass 2 skip iff score < th, all FP32. Needs no bound and no partial scores.
+    Returns (keep (T,) bool, M, th)."""
+    s = scores.to(F32)
+    M = s.max()
+    th = M - torch.tensor(tau, dtype=F32)
+    return ~(s < th), M, th
+
+
 # ---------------------------------------------------------------- values
 
 def exp_shift(a: torch.Tensor, k: int) -> torch.Tensor:

@@ -120,10 +120,15 @@ class QuantConfig:
     # every key plane read (e3_k_read_frac ignored), segment read-outs, added logic
     # energy and area from hardware/syn/results_e12.json.
     e12_hw: bool = False
+    # Which E2 rule the RTL model builds: "bound" (e2_bound.v + e2_skip.v) or the tested
+    # alternative "final" (e2_final.v: final score against the best one, no segments).
+    e2_rule: str = "bound"
 
     def __post_init__(self):
         if self.k_bits_high is None:
             self.k_bits_high = self.k_bits + 1
+        if self.e2_rule not in ("bound", "final"):
+            raise ValueError(f"unknown e2_rule {self.e2_rule!r}")
 
 
 @dataclass

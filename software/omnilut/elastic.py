@@ -276,7 +276,8 @@ class ElasticAttention:
         self.head_chunk, self.query_block = head_chunk, query_block
         self.handles = []
         self._blocks = {}
-        self.e3_counts = dict(pairs=0, dropped=0, k_planes=0, max_planes=0, full_planes=0)
+        self.e3_counts = dict(pairs=0, dropped=0, k_planes=0, max_planes=0, full_planes=0,
+                              queries=0, mass_sum=0.0, mass_max=0.0)
 
     def _query_blocks(self, T, device):
         """[(a, b, causal, tiers)] for the query rows a..b-1 against the keys 0..b-1;
@@ -348,7 +349,9 @@ class ElasticAttention:
         Plane-major scoring: plane j adds q . (s_j alpha_j) for every pair whose
         tier still has plane j (per channel: j < bits_c + d). U for a pair is the
         |q|-weighted alpha of the planes its tier has left. A pair is tested only
-        while it has planes left; dropped pairs leave the softmax and P.V."""
+        while it has planes left; dropped pairs leave the softmax and P.V.
+        e3_rule "final": no bound; all planes are scored, then a pair is dropped
+        when its score is more than tau below the query's best score."""
         cfg, kq = self.cfg, self.kq[name]
         B, H, T, D = q.shape
         dev = q.device
@@ -365,6 +368,7 @@ class ElasticAttention:
         a_t = {d: (full * (col[None] < (bits + d).clamp(1, W)[:, None])).view(KH, D, W) for d in offs}
         p_t = {d: int((bits.max() + d).clamp(1, W).item()) for d in offs}   # planes of the tier
         n_planes = max(p_t.values())
+        final = cfg.e3_rule == "final"
         hc = max(1, self.head_chunk // 2)
         cnt = self.e3_counts
         for a, b, causal, tiers in blocks:
@@ -378,12 +382,18 @@ class ElasticAttention:
                 qh = q[:, h0:h1, a:b]                                        # (B, h, Tq, D)
                 sg = signs[:, :b, kv].permute(0, 2, 1, 3, 4)                 # (B, h, Tk, D, W)
                 ah = {d: x[kv] for d, x in a_t.items()}                      # (h, D, W)
-                mag = {d: torch.einsum("bhtd,hdp->bhtp", qh.abs(), x) for d, x in ah.items()}
+                mag = {} if final else {d: torch.einsum("bhtd,hdp->bhtp", qh.abs(), x) for d, x in ah.items()}
                 s = torch.zeros(shape, device=dev)
                 alive = causal.expand(shape).clone()
                 dropped_at = torch.zeros(shape, dtype=torch.int8, device=dev)
                 bound = None if cfg.e3_mass_cap is None else torch.full(shape, float("inf"), device=dev)
-                for j in range(n_planes):
+                if final:
+                    for d, m, lo, hi in tiers:                               # every plane of the tier
+                        kd = torch.einsum("bhtdp,hdp->bhtd", sg[:, :, lo:hi], ah[d])
+                        s[..., lo:hi] += (qh @ kd.transpose(-1, -2)) * m
+                    best = s.masked_fill(~causal, float("-inf")).amax(-1, keepdim=True)
+                    dropped_at[causal & (s < best - cfg.e3_tau)] = n_planes  # only marks the pair as dropped
+                for j in range(0 if final else n_planes):
                     u = torch.zeros(shape, device=dev)
                     for d, m, lo, hi in tiers:
                         if j >= p_t[d]:
@@ -409,7 +419,14 @@ class ElasticAttention:
                 p = torch.softmax(s.masked_fill(~(causal & ~dropped), float("-inf")), -1)
                 out[:, h0:h1, a:b] = sum((p[..., lo:hi] * m) @ vh[d][:, kv, lo:hi]
                                          for d, m, lo, hi in tiers)
-                planes = torch.where(dropped, dropped_at, pair_planes.expand_as(dropped_at))
+                planes = pair_planes.expand_as(dropped_at)
+                if not final:
+                    planes = torch.where(dropped, dropped_at, planes)
+                # attention share the dropped pairs would have had, per query
+                mass = (torch.softmax(s.masked_fill(~causal, float("-inf")), -1) * dropped).sum(-1)
+                cnt["queries"] += mass.numel()
+                cnt["mass_sum"] += mass.sum().item()
+                cnt["mass_max"] = max(cnt["mass_max"], mass.max().item())
                 n = B * (h1 - h0)
                 cnt["pairs"] += int(causal.sum().item()) * n
                 cnt["dropped"] += int(dropped.sum().item())
@@ -425,7 +442,10 @@ class ElasticAttention:
                     # planes the pairs' tiers hold (no skipping); the ratio is the
                     # key-plane read fraction used by the simulator (e3_k_read_frac)
                     e3_full_k_planes=round(c["full_planes"] / n, 4),
-                    e3_max_k_planes=c["max_planes"])
+                    e3_max_k_planes=c["max_planes"],
+                    # dropped attention share per query (mean, worst query)
+                    e3_dropped_mass_mean=round(c["mass_sum"] / max(c["queries"], 1), 6),
+                    e3_dropped_mass_max=round(c["mass_max"], 4))
 
     def __enter__(self):
         mods = dict(self.model.named_modules())

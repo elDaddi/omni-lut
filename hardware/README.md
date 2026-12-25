@@ -89,6 +89,7 @@ scales (tried, not used).
 # E1 to E4 in the simulator
 python hardware/scripts/sim_combinations.py                  # all 15 combinations of E1 to E4, speed and energy
 python hardware/scripts/sim_extensions.py hardware/configs/ext_e1e3_opt6.7b.yaml   # E1 and E2: KV traffic and energy
+python hardware/scripts/sim_e2_rules.py                      # E2 against its simple version
 python hardware/scripts/e4_energy.py --variant eb24_ab32     # E3: energy tables and total energy
 python hardware/scripts/e2_m5_batch_dataflow.py              # E4: batched decode, batch 1 to 64
 python hardware/scripts/e2_head_parallel.py                  # several heads side by side in P·V

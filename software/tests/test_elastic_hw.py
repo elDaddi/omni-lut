@@ -9,7 +9,7 @@ from omnilut.elastic import tier_matrix
 from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm
 from omnilut.lut.golden_model.bqu import tse
 from omnilut.lut.golden_model.elastic_hw import (
-    TierPolicy, exp_shift, key_rows, software_rule_keep, synthetic_case, tier_order,
+    TierPolicy, exp_shift, key_rows, skip_unit_final, software_rule_keep, synthetic_case, tier_order,
     value_alpha_row)
 from omnilut.lut.numerics import EXACT
 
@@ -72,6 +72,22 @@ def test_skip_matches_software_rule(name, method):
         assert err < 0.05 * (ref_s.abs().max().item() + 1), err
         assert c.keep.any()
     assert mism <= total * 0.002, f"{mism} of {total} decisions differ"
+
+
+@pytest.mark.parametrize("name", list(POLICIES))
+@pytest.mark.parametrize("method", ["bcq", "bcuq"])
+def test_final_rule_skips_at_least_the_same_tokens(name, method):
+    """score < best - tau (final score) holds for every token the bound rule
+    skips: score <= s + U < max(s - U) - tau <= best - tau."""
+    pol, vb = POLICIES[name]
+    more = 0
+    for seed, T, qs in [(0, 300, 6.0), (1, 260, 3.0), (2, 200, 10.0)]:
+        c, x = synthetic_case(seed, T, pol, vb, method=method, q_scale=qs)
+        keep, M, th = skip_unit_final(c.scores, x["tau"])
+        assert not (keep & ~c.keep).any()
+        assert keep[c.scores.argmax()] and M == c.scores.max()
+        more += int((c.keep & ~keep).sum())
+    assert more > 0
 
 
 def test_skipping_happens_and_keeps_the_top_tokens():

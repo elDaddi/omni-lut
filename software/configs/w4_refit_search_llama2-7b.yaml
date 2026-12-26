@@ -13,7 +13,8 @@
 #   python software/scripts/ppl.py --config software/configs/w4_refit_search_llama2-7b.yaml \
 #       --split validation --entry 0 --out results/search/0.jsonl
 # then scripts/pick_weight_fit.py; the test split is measured for its pick only.
-# Entry 0 is the FP16 model, entry 1 the fit of w4_comp_ppl_llama2-7b.yaml.
+# Entry 0 is the FP16 model, entry 1 the compensated fit alone. Entry 6 has the lowest
+# validation perplexity and is the fit of w4_comp_ppl_llama2-7b.yaml.
 models:
   - meta-llama/Llama-2-7b-hf
 seqlen: 2048

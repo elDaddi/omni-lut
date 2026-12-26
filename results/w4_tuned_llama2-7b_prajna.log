@@ -1,0 +1,11 @@
+# LLaMA2-7B, W4 rows with one scale set per input channel for all outputs. Compensated fit on
+# 512 windows with 3 refits, then the scales tuned on 1024 windows (w_fit: comp, w_refine: 3,
+# w_tune: 1024). Fit chosen on validation text: w4_fit_search_llama2-7b_prajna.log.
+# Keys after RoPE, value groups of 128. Prajna, one A40, FP16, 2026-12-26
+# configs/w4_comp_ppl_llama2-7b.yaml (166 chunks of 2048 tokens), configs/w4_comp_zs_llama2-7b.yaml
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024_none" "ppl": 5.6339 "w_rel_out_mse": 0.0020645772882647603 "kl_first": 0.0340436141268583 "kl_last": 0.023137626216339413 "w_fit_seconds": 10432.1
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope" "ppl": 5.7387
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope" "ppl": 5.6158
+RESULT piqa 78.56  winogrande 68.11  hellaswag 74.90  | W4-bcq-gch-in-initbest-comp512-ref3-tune1024_none
+RESULT piqa 78.84  winogrande 68.19  hellaswag 74.43  | W4-bcq-gch-in-initbest-comp512-ref3-tune1024_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope
+RESULT piqa 78.24  winogrande 66.69  hellaswag 74.63  | W4-bcq-gch-in-initbest-comp512-ref3-tune1024_K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope

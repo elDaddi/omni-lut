@@ -1,0 +1,13 @@
+# LLaMA2-7B, search for the W4 weight fit. Perplexity on the WikiText-2 VALIDATION split,
+# weights only (keys and values FP16). Prajna, A40, FP16, 2026-12-25 and 26
+# configs/w4_refit_search_llama2-7b.yaml, one entry per run; pick: scripts/pick_weight_fit.py
+"config": "none" "ppl": 5.5814
+"config": "W4-bcq-gch-in-initbest-comp128_none" "ppl": 5.8948 "w_rel_out_mse": 0.0021622775956065795 "w_fit_seconds": 2363.4
+"config": "W4-bcq-gch-in-inituniform-comp128_none" "ppl": 5.796 "w_rel_out_mse": 0.002557135192138889 "w_fit_seconds": 1935.6
+"config": "W4-bcq-gch-in-initbest-comp512_none" "ppl": 5.9168 "w_rel_out_mse": 0.0022391127934849185 "w_fit_seconds": 3514.8
+"config": "W4-bcq-gch-in-initbest-comp512-ref3_none" "ppl": 5.8984 "w_rel_out_mse": 0.0020645772882647603 "w_fit_seconds": 6872.8
+"config": "W4-bcq-gch-in-initbest-comp512-d0.05-ref3_none" "ppl": 5.8508 "w_rel_out_mse": 0.0020818323035305107 "w_fit_seconds": 6930.5
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024_none" "ppl": 5.7612 "kl_first": 0.03403401929244865 "kl_last": 0.023119845376641024 "w_rel_out_mse": 0.0020645772882647603 "w_fit_seconds": 10386.5
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024-lr0.0003_none" "ppl": 5.7716 "kl_first": 0.03514005144825205 "kl_last": 0.02068570611299947 "w_rel_out_mse": 0.0020645772882647603 "w_fit_seconds": 10500.6
+"config": "W4-bcq-gch-in-initbest-comp512-ref3-tune1024-lr0.003_none" "ppl": 5.7834 "kl_first": 0.04606133321067318 "kl_last": 0.0525733240210684 "w_rel_out_mse": 0.0020645772882647603 "w_fit_seconds": 10358.9
+picked: W4-bcq-gch-in-initbest-comp512-ref3-tune1024_none

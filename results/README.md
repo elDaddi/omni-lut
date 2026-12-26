@@ -28,7 +28,9 @@ The result tables are in [software/README.md](../software/README.md#results).
 | `hpc3_llama2-7b_prajna.log` | LLaMA2-7B, weight-quantizer and before/after-RoPE ablations | L40S |
 | `hpc4_llama2-7b_prajna.log` | LLaMA2-7B, weight-fit ablation (scales per output row) | L40S |
 | `hpc5_llama2-7b_prajna.log` | LLaMA2-7B, KV-only rows and key/value ablations | L40S |
-| `w4_comp_llama2-7b_prajna.log` | LLaMA2-7B, rows with 4-bit weights | L40S |
+| `w4_tuned_llama2-7b_prajna.log` | LLaMA2-7B, rows with 4-bit weights | A40 |
+| `w4_fit_search_llama2-7b_prajna.log` | LLaMA2-7B, choice of the weight fit on validation text | A40 |
+| `w4_comp_llama2-7b_prajna.log` | LLaMA2-7B, compensated weight fit without refits and scale tuning | L40S |
 
 ## Figures
 

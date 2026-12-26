@@ -17,8 +17,8 @@ two tracks:
 
 * **OPT-1.3B perplexity** (paper Tables II and III): every row is within 0.05 of the paper,
   except KV3 with BC-UQ keys, which is 0.20 better.
-* **LLaMA2-7B perplexity**: the KV-only rows are at or below the paper's values, and the
-  rows with 4-bit weights are 0.10 (BCQ keys) and 0.15 (BC-UQ keys) above them, 2 to 3 %.
+* **LLaMA2-7B perplexity**: every row is at or below the paper's value, with 4-bit weights too
+  (5.74 with BCQ keys and 5.62 with BC-UQ keys; paper 5.83 and 5.63).
 * **Zero-shot accuracy** (three-task average): within 0.2 points on OPT-6.7B and within
   0.45 points on LLaMA2-7B.
 * **Simulator**: same peak throughput as the paper. The latency of Omni-LUT KV4 relative
@@ -134,7 +134,9 @@ The choices that affect reported numbers:
 * **W4 weights**: one (zp, α) set per input channel, shared by all outputs, as in the paper:
   one LGU then serves the whole array in decode (Sec. IV-D). The paper does not say how the
   scales are fitted. We fit them with error compensation on calibration text
-  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. The
+  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. On
+  LLaMA2-7B the scales are then tuned on training text so that the model's output stays close to
+  the FP16 model (`w_tune`; setting chosen on validation text). The
   accuracy rows, the simulator and the RTL use this layout for all models.
 * **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
   64 on OPT-1.3B, 128 on OPT-6.7B and LLaMA2-7B).

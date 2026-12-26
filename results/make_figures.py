@@ -32,7 +32,7 @@ Where our numbers come from (re-run this script after any of them changes):
         hardware/configs/energy_synth_asap7.yaml (Yosys power estimates)
   fig5  results/hpc2_llama2-7b_prajna.log (FP16 row), results/hpc5_llama2-7b_prajna.log
         (KV-only rows: keys after RoPE, value groups of 128) and
-        results/w4_comp_llama2-7b_prajna.log (W4 rows, same key and value settings)
+        results/w4_tuned_llama2-7b_prajna.log (W4 rows, same key and value settings)
   fig7  results/fig4_asbit_opt.jsonl (software/configs/fig4_asbit_opt.yaml); skipped until it exists
   fig8-9  the simulator, live, energy table from --sim-config (fig9 adds the non-GEMM VPU)
   fig10 the simulator (TOPS/W) + LLaMA2-7B KV4/KV3 BCQ perplexity from the fig5 logs
@@ -100,11 +100,12 @@ PAPER_LLAMA_ZS = {
     "W4KV4 BCQ": (78.24, 69.22, 73.77), "W4KV4 BC-UQ": (77.75, 68.51, 74.38),
 }
 LLAMA_LOGS = ["results/hpc2_llama2-7b_prajna.log", "results/hpc5_llama2-7b_prajna.log",
-              "results/w4_comp_llama2-7b_prajna.log"]
+              "results/w4_tuned_llama2-7b_prajna.log"]
 # W4: one scale set per input channel for all outputs, compensated fit. On LLaMA2-7B
-# Algorithm 1 takes the better of its two starts per channel (w_bcq_init: best).
+# Algorithm 1 takes the better of its two starts per channel (w_bcq_init: best), and the
+# scales are refitted and tuned (w_refine: 3, w_tune: 1024).
 OPT_W4 = "W4-bcq-gch-in-comp128"
-LLAMA_W4 = "W4-bcq-gch-in-initbest-comp128"
+LLAMA_W4 = "W4-bcq-gch-in-initbest-comp512-ref3-tune1024"
 LLAMA_KV = "-vbcuqg128-kpostrope"   # keys after RoPE, one value scale per head vector
 
 # ---------------------------------------------------------------- style
@@ -539,7 +540,7 @@ def fig_llama(out_dir):
     h2 = axes[0].scatter([], [], s=80, color=OURS_C, label="Ours (paper in brackets)")
     fig.legend(handles=[h1, h2], loc="upper right", bbox_to_anchor=(0.98, 0.93), ncol=2, fontsize=10.5)
     _title(fig, "LLaMA2-7B, ours vs paper: perplexity and zero-shot accuracy",
-           "Zero-shot = mean of PIQA, WinoGrande, HellaSwag. FP16 on one L40S.\n"
+           "Zero-shot = mean of PIQA, WinoGrande, HellaSwag. FP16, L40S and A40 GPUs.\n"
            "Keys after RoPE, one value scale per head vector. W4 = BCQ, one scale set per input channel.")
     _save(fig, out_dir, "fig5_llama2-7b", rows, ["config", "metric", "paper", "ours"])
 

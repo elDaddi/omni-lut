@@ -2,6 +2,9 @@
 # set per input channel for all outputs (w_fit "comp", see w4_comp_opt1.3b.yaml),
 # keys after RoPE, values in groups of 128 (one head vector).
 # w_bcq_init "best": per channel the better of the greedy and the BC-UQ start.
+# w_refine and w_tune: refits and scale tuning after the compensated fit. This
+# setting was chosen on validation text (w4_refit_search_llama2-7b.yaml). The
+# fit takes about 3 hours on one A40.
 # Perplexity. Paper: W4KV4 BCQ 5.83, BC-UQ 5.63.
 models:
   - meta-llama/Llama-2-7b-hf
@@ -9,7 +12,7 @@ seqlen: 2048
 out: results/w4_comp_ppl_llama2-7b.jsonl
 calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0}
 defaults: {w_bits: 4, w_quant: bcq, w_scale_dir: in, w_group_size: null, w_bcq_init: best,
-           w_fit: comp, w_nsamples: 128,
+           w_fit: comp, w_nsamples: 512, w_refine: 3, w_tune: 1024,
            mode: omni, v_quant: bcuq, as_bit_frac: 0.25, v_group_size: 128, key_rope: post}
 kv_configs:
   - {mode: none}

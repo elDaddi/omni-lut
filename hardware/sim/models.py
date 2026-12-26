@@ -68,7 +68,9 @@ PRESETS = {
     "llama2-7b": ModelShape("llama2-7b", 32, 4096, 32, 32, 128, 11008, True),
     "llama2-13b": ModelShape("llama2-13b", 40, 5120, 40, 40, 128, 13824, True),
     "llama3-8b": ModelShape("llama3-8b", 32, 4096, 32, 8, 128, 14336, True),
+    "llama3.1-8b": ModelShape("llama3.1-8b", 32, 4096, 32, 8, 128, 14336, True),
     "mistral-7b": ModelShape("mistral-7b", 32, 4096, 32, 8, 128, 14336, True),
+    "qwen3-4b": ModelShape("qwen3-4b", 36, 2560, 32, 8, 128, 9728, True),
     "qwen3-8b": ModelShape("qwen3-8b", 36, 4096, 32, 8, 128, 12288, True),
     # MoE: 128 experts of width 768, 8 active per token (Qwen3-30B-A3B config.json)
     "qwen3-30b-a3b": ModelShape("qwen3-30b-a3b", 48, 2048, 32, 4, 128, 768, True, n_experts=128, top_k=8),

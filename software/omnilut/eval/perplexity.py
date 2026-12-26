@@ -46,27 +46,30 @@ LOGIT_BLOCK = 2048
 
 
 @torch.no_grad()
-def chunk_nll(model, batch: torch.Tensor) -> float:
-    """Mean NLL of token t+1 given the tokens <= t, for one chunk (1, T). Chunks
+def chunk_nll(model, batch: torch.Tensor, start: int = 0) -> float:
+    """Mean NLL of token t+1 given the tokens <= t, for one chunk (1, T), over the
+    queries t >= start (start > 0: the first tokens are a prompt, not scored). Chunks
     longer than LOGIT_BLOCK go through the output layer in parts: the logits of
     32K tokens x 150K words do not fit next to the model on one GPU."""
     T = batch.shape[1]
     ce = torch.nn.functional.cross_entropy
     if T <= LOGIT_BLOCK:
         logits = model(batch, use_cache=False).logits.float()
-        return ce(logits[0, :-1], batch[0, 1:], reduction="mean").item()
+        return ce(logits[0, start:-1], batch[0, start + 1:], reduction="mean").item()
     h = model.base_model(batch, use_cache=False).last_hidden_state[0]
     head = model.get_output_embeddings()
     tot = 0.0
-    for a in range(0, T - 1, LOGIT_BLOCK):
+    for a in range(start, T - 1, LOGIT_BLOCK):
         b = min(T - 1, a + LOGIT_BLOCK)
         tot += ce(head(h[a:b]).float(), batch[0, a + 1:b + 1], reduction="sum").item()
-    return tot / (T - 1)
+    return tot / (T - 1 - start)
 
 
 @torch.no_grad()
 def perplexity(model, input_ids: torch.Tensor, seqlen: int = 2048,
-               max_chunks: int | None = None, device=None, log_every: int = 0):
+               max_chunks: int | None = None, device=None, log_every: int = 0,
+               prompt: int = 0):
+    """prompt > 0: the first prompt tokens of every chunk are read but not scored."""
     device = device or next(model.parameters()).device
     n_chunks = input_ids.shape[1] // seqlen
     if max_chunks is not None:
@@ -77,7 +80,7 @@ def perplexity(model, input_ids: torch.Tensor, seqlen: int = 2048,
     t0 = time.time()
     for i in range(n_chunks):
         batch = input_ids[:, i * seqlen:(i + 1) * seqlen].to(device)
-        nlls.append(chunk_nll(model, batch))
+        nlls.append(chunk_nll(model, batch, prompt))
         if log_every and (i + 1) % log_every == 0:
             print(f"  chunk {i+1}/{n_chunks}  running ppl "
                   f"{math.exp(sum(nlls)/len(nlls)):.3f}  ({time.time()-t0:.0f}s)",

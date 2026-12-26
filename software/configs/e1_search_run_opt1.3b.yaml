@@ -1,0 +1,50 @@
+# The E1 plan search with whole-run limits, OPT-1.3B. Method as in s4_e1_opt1.3b.yaml, with two changes:
+#  - limits: the whole run (prefill + decode) at 8K and 32K input tokens may not cost more time or
+#    energy than the hand-set plan. For this the prefill reads only the planes that old tokens keep
+#    (grid.prefill "old"); a 4-plane code whose prefill reads 4 planes is over the limit.
+#  - the held-out loss is measured as the hardware runs a generation (heldout.prompt): the first
+#    1024 tokens of a chunk are the prompt, read with the prefill's planes; the rest are scored.
+# Plans are chosen on WikiText-2 *validation*; test runs only for the picks and references.
+#   python software/scripts/s4_search.py software/configs/e1_search_run_opt1.3b.yaml
+model: facebook/opt-1.3b
+seqlen: 2048
+out: results/extensions/e1_search_run_opt1.3b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 64}
+proxy: {windows: 4, seed: 1234, sink_cols: 4, head_chunk: 4}
+# Plane counts are offsets from the native planes b, or "N" for N planes. A 3-plane code can now
+# have the newest tokens at 6 planes too, like the 4-plane one.
+grid:
+  bases: [3, 4]
+  as_bit_fracs: [0.25]
+  sink_tokens: [0, 1, 4]
+  sink_planes: [1, 2, "8"]
+  windows: [16, 32, 64, 128, 256, 512]
+  recent_planes: [1, 2, "6"]
+  two_tier: [[2, 1], ["6", "5"], ["6", "4"]]
+  old: [0, -1]
+  prefill: [old]
+# bit budgets = bits of the hand-set rows
+budgets:
+  - {name: r64, ref: {sink_tokens: 1, sink_planes: 8, recent: [[64, 4]]}}
+  - {name: r256, ref: {sink_tokens: 1, sink_planes: 8, recent: [[256, 4]]}}
+limits:
+  ref: {sink_tokens: 1, sink_planes: 8, recent: [[64, 4]]}
+  inputs: [8192, 32768]
+  tolerance: 0.005
+# always measured: the plan the first search picked
+# (its prefill reads 4 planes), the same plan with a 3-plane prefill, and on a 3-plane code
+extra_refs:
+  - {b: 4, sink_tokens: 1, sink_planes: 8, recent: [[16, 6], [64, 5]], old: 3}
+  - {b: 4, sink_tokens: 1, sink_planes: 8, recent: [[16, 6], [64, 5]], old: 3, prefill: 3}
+  - {b: 3, sink_tokens: 1, sink_planes: 8, recent: [[16, 6], [64, 5]]}
+shortlist: {top_k: 4, front: 6}
+heldout: {split: validation, chunks: 16, prompt: 1024}
+gate: {eps: [kv3, kv4]}
+sim:
+  model: opt-1.3b
+  energy: hardware/configs/energy_pratyush.yaml
+  workload: {input_tokens: 1536, output_tokens: 512}
+  hardware: {fold_pipelining: true, psum_drain_per_cycle: 4}
+  w_bits: 4
+test: {chunks: null}

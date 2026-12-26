@@ -9,8 +9,10 @@ instead, in three stages (software/scripts/s4_search.py):
   1. proxy    every candidate of a grid is scored by a cheap estimate of the
               attention-output error it causes (below), from FP calibration
               windows, in milliseconds per candidate;
-  2. cost     average stored K/V bits at the cache length, and decode KV bytes
-              and energy from the Track B simulator;
+  2. cost     average stored K/V bits at the cache length, decode KV bytes
+              and energy from the Track B simulator, and (YAML `limits`) time and
+              energy of whole runs with long inputs, prefill included: a setting
+              that costs more than the reference there is out;
   3. gate     the proxy's best candidates per bit budget (and the cost/proxy
               Pareto front) get a held-out NLL on WikiText-2 *validation*
               chunks; dNLL vs FP16 must stay <= eps. Only the picks are then
@@ -58,10 +60,18 @@ class Candidate:
     sink_planes: int = 8
     recent: tuple = ()            # ((window, planes), ...)
     old: int | None = None        # planes of tokens older than every window (None = b)
+    prefill: int | None = None    # planes the prefill reads of every token (None = b)
 
     @property
     def plain(self) -> bool:
-        return not self.sink_tokens and not self.recent and self.old in (None, self.b)
+        return (not self.sink_tokens and not self.recent and self.old in (None, self.b)
+                and self.prefill in (None, self.b))
+
+    def prompt_config(self, prompt: int, defaults: dict | None = None) -> KVQuantConfig:
+        """The candidate as the hardware runs a generation: `prompt` prefill
+        queries with one plane count for all tokens, tiers for the rest."""
+        d = dict(defaults or {}, e1=True, e1_prompt_tokens=prompt)
+        return self.kv_config(d)
 
     def kv_dict(self) -> dict:
         d = dict(k_bits=self.b, v_bits=self.b, as_bit_frac=self.as_bit_frac)
@@ -71,6 +81,8 @@ class Candidate:
                  e1_recent=[list(x) for x in self.recent])
         if self.old not in (None, self.b):
             d["e1_old_planes"] = self.old
+        if self.prefill not in (None, self.b):
+            d["e1_prefill_planes"] = self.prefill
         return d
 
     def kv_config(self, defaults: dict | None = None) -> KVQuantConfig:
@@ -98,6 +110,8 @@ class Candidate:
             s += f" r{w}x{p}"
         if self.old not in (None, self.b):
             s += f" o{self.old}"
+        if self.prefill not in (None, self.b):
+            s += f" p{self.prefill}"
         return s
 
 
@@ -110,9 +124,12 @@ def grid(spec: dict) -> list[Candidate]:
       sink_planes    planes as offsets from b, or "N" for absolute N planes
                                                      [1, 2, "8"]
       windows        recent windows                  [16, 32, 64, 128, 256, 512]
-      recent_planes  offsets of a one-tier window    [1, 2]
-      two_tier       also [[W1, b+2], [W2, b+1]] for W1 < W2   true
+      recent_planes  planes of a one-tier window (as sink_planes) [1, 2]
+      two_tier       also [[W1, b+2], [W2, b+1]] for W1 < W2   true;
+                     or the plane pairs themselves, e.g. [[2, 1], ["6", "5"]]
       old            offsets of the oldest tokens    [0, -1]
+      prefill        planes the prefill reads: "b" (all native planes) and / or
+                     "old" (only those the old tokens keep)     ["b"]
     """
     def planes(b, x):
         return int(x) if isinstance(x, str) else b + int(x)
@@ -126,17 +143,23 @@ def grid(spec: dict) -> list[Candidate]:
                     sinks += [(n, planes(b, p)) for p in spec.get("sink_planes", [1, 2, "8"])]
             ws = spec.get("windows", [16, 32, 64, 128, 256, 512])
             recents = [()]
-            recents += [((w, b + d),) for w in ws for d in spec.get("recent_planes", [1, 2])]
-            if spec.get("two_tier", True):
-                recents += [((w1, b + 2), (w2, b + 1)) for w1, w2 in itertools.combinations(ws, 2)]
-            for (n, sp), rec, od in itertools.product(sinks, recents, spec.get("old", [0, -1])):
+            recents += [((w, planes(b, d)),) for w in ws for d in spec.get("recent_planes", [1, 2])]
+            tt = spec.get("two_tier", True)
+            for hi, lo in ([[2, 1]] if tt is True else tt or []):
+                recents += [((w1, planes(b, hi)), (w2, planes(b, lo)))
+                            for w1, w2 in itertools.combinations(ws, 2)]
+            for (n, sp), rec, od, pf in itertools.product(sinks, recents, spec.get("old", [0, -1]),
+                                                          spec.get("prefill", ["b"])):
+                if pf not in ("b", "old"):
+                    raise ValueError(f"grid prefill must be b or old, got {pf!r}")
                 if b + od < 1 or (n and sp <= b + od and not rec):
                     continue
-                out.append(Candidate(b, float(frac), n, sp if n else 8, rec, b + od))
+                out.append(Candidate(b, float(frac), n, sp if n else 8, rec, b + od,
+                                     b + od if pf == "old" and od else None))
     seen, uniq = set(), []
     for c in out:
         k = (c.b, c.as_bit_frac, c.sink_tokens, c.sink_planes if c.sink_tokens else 0,
-             c.recent, c.old)
+             c.recent, c.old, c.prefill)
         if k not in seen:
             seen.add(k)
             uniq.append(c)
@@ -366,8 +389,9 @@ def spearman(x, y) -> float:
 
 
 def within(row: dict, budget: dict) -> bool:
-    """budget: {at: max bits at L, chunk: max chunk-mean bits} (either optional)."""
-    return (row["bits_at_L"] <= budget.get("at", float("inf")) + 1e-9
+    """budget: {at: max bits at L, chunk: max chunk-mean bits} (either optional).
+    A row over the whole-run limits (over_limit, s4_search.py) fits no budget."""
+    return (not row.get("over_limit") and row["bits_at_L"] <= budget.get("at", float("inf")) + 1e-9
             and row["bits_chunk_mean"] <= budget.get("chunk", float("inf")) + 1e-9)
 
 
@@ -394,7 +418,7 @@ def shortlist(rows: list, budgets: list, top_k: int = 4, n_front: int = 6,
     for bud in budgets:
         for r in sorted((r for r in rows if within(r, bud)), key=lambda r: r["proxy"])[:top_k]:
             add(r)
-    front = pareto(rows, cost, "proxy")
+    front = pareto([r for r in rows if not r.get("over_limit")], cost, "proxy")
     if front and n_front:
         step = max(1, len(front) / n_front)
         for i in range(min(n_front, len(front))):

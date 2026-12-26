@@ -19,7 +19,7 @@ All layers of a model are identical, so ops are generated for one layer
 and the simulator multiplies by n_layers.
 """
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil
 
 from . import e12
@@ -155,11 +155,16 @@ def prefill_layer_ops(model, quant, hw, T, batch=1):
     read their weights once; attention runs per request (count x batch)."""
     g, hd = hw.group_size, model.head_dim
     B = batch
+    extra = 0.0                     # planes written per token beyond the ones the prefill reads
+    if quant.e1_prefill_planes is not None and not quant.kv_fp16:
+        p = quant.e1_prefill_planes
+        extra = max(0.0, quant.k_bits + e1_mean_plane_offset(quant, T) - p)
+        quant = replace(quant, k_bits=p, v_bits=p, k_bits_high=p + quant.k_bits_high - quant.k_bits)
     k_vec = key_bits_per_vector(hd, quant)
     v_vec = value_bits_per_vector(hd, quant, hw.weights_scale_bits)
     kv_written = {
-        "k_proj": B * T * model.n_kv_heads * k_vec / 8,
-        "v_proj": B * T * model.n_kv_heads * v_vec / 8,
+        "k_proj": B * T * model.n_kv_heads * (k_vec + hd * extra) / 8,
+        "v_proj": B * T * model.n_kv_heads * (v_vec + hd * extra) / 8,
     }
     ops = _linear_ops(model, quant, hw, "prefill", B * T, kv_written)
 

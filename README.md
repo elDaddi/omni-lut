@@ -163,10 +163,11 @@ The choices that affect reported numbers:
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
 | Synthesis (Yosys + ASAP7) | done; 0.96 mm² |
-| Timing closure and activity-based power (DC / PrimeTime) | scripts provided, not run |
+| Timing closure and activity-based power (Design Compiler / PrimeTime, ASAP7) | in progress; RAC done: 137.5 µm² (Yosys 158.7), 500 MHz met, 0.089 mW; other blocks to follow ([results_dc.md](hardware/syn/results_dc.md)) |
 
 Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
-and route and no power from simulated switching activity.
+and route, and power from simulated switching activity exists only for the RAC so far. All energy
+results still use the open-source synthesis estimates.
 
 ## Extensions (this branch)
 

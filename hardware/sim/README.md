@@ -211,7 +211,10 @@ Omni-LUT spends one RAC lookup (0.28 pJ, mostly the FP32 accumulate add) plus it
 of the PE register (0.05 pJ), against 0.49 pJ for an FP16 MAC: a 1.5× saving, not 2.5×.
 The LGU (5.4 pJ per LUT including the zero-point fold hardware) costs 2.9× FIGLUT's
 generator (1.9 pJ), which offsets the gain from dropping FIGLUT's post-lookup scaling.
-Activity-annotated power (PrimeTime PX) and optimized FP adders would change both.
+Activity-annotated power (PrimeTime PX) and optimized FP adders change both: for the RAC,
+Design Compiler + PrimeTime give 0.089 mW, about 0.18 pJ per lookup instead of 0.28 pJ
+([results_dc.md](../syn/results_dc.md)). The energy table does not use this yet; it is replaced once
+all blocks, including the baselines, have been run in that flow.
 
 ## End-to-end figures (paper Fig. 13, 14, 15)
 

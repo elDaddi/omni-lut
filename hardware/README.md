@@ -8,7 +8,7 @@ hardware/
   rtl/         Verilog: fp/ (FP16 / FP32 units), lut/ (LGU, PE, RAC), array/ (32x4 array, FIFOs,
                accumulator, KV writer), bqu/, baseline/ (FPE PE, FIGLUT LGU), tb/ (testbenches);
                extensions: fix/ (integer converters, E3), pim/ (area study only)
-  syn/         Yosys + ASAP7 flow, wrappers, DC / PrimeTime scripts, results.md / .json
+  syn/         Yosys + ASAP7 flow, wrappers, DC / PrimeTime scripts, results.md / .json, results_dc.md
   sim/         Python simulator: workload, dataflows, BQU, VPU, energy, FPE / FIGLUT baselines
   configs/     simulator configs and the two energy tables
   scripts/     RTL tests and test-vector export, synthesis, simulator runs
@@ -138,6 +138,10 @@ overlapped WS folds, and with one or several sets of weight scales.
 The open-source flow gives 1.8× the paper's area, mostly from unoptimized FP adders and a
 fully parallel BQU (see [hardware/syn/README.md](syn/README.md)). Timing is not closed (no gate
 sizing), and power is an OpenSTA estimate at default switching activity.
+
+Design Compiler + PrimeTime, same ASAP7 cells: only the RAC so far. It takes 137.5 µm² (Yosys
+158.7 µm² for the same Verilog), meets 500 MHz, and uses 0.089 mW with simulated switching activity. The table above and
+the energy table change once all blocks are done ([results_dc.md](syn/results_dc.md)).
 
 ### Simulator (OPT-6.7B, 8192 input / 512 output tokens unless noted)
 

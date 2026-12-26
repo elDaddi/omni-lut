@@ -39,6 +39,22 @@ def test_integer_tables_equal_golden_bits(K, bits):
         assert group_bound(W.alpha, W.zp, order).item() == weight_bound(W)
 
 
+def test_integer_tables_stay_exact_beyond_8192_rows():
+    """The second MLP layer of OPT-6.7B has 16384 inputs and that of LLaMA2-7B 11008."""
+    K = 11008
+    g = torch.Generator().manual_seed(0)
+    a = torch.ones(2, K) - 0.3 * torch.rand(2, K, generator=g)
+    signs = torch.ones(K, 3)                                  # all signs equal: the largest sums
+    signs[:, 1] = torch.where(torch.rand(K, generator=g) > 0.5, 1.0, -1.0)
+    alpha, zp = torch.full((K,), 1.0), torch.zeros(K)
+    lut = LutMath("int")
+    lsb = lut.grid(a.abs().amax(-1), group_bound(alpha[:, None], zp))
+    c = torch.round(torch.ldexp(a.half().double(), -lsb[:, None])).long()
+    want = c @ signs.long()
+    assert want.abs().max() > 2 ** 32                         # far beyond what one FP32 sum holds
+    assert torch.equal(lut.plane(a, alpha, signs, lsb), want)
+
+
 def test_accumulator_wraps_like_the_hardware():
     a, W = case(1, M=4, K=64, N=9)
     want, _, st = lut_gemm_fixed(a, W, FixedPoint(16, 13))

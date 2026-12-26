@@ -1,0 +1,13 @@
+# E2 and its simple version (e3_rule final) on OPT-6.7B, full WikiText-2 test set, on KV4 and
+# on E1: perplexity, value rows skipped, attention dropped.
+# Without skipping: KV4 10.919, E1 11.039.
+models: [facebook/opt-6.7b]
+seqlen: 2048
+out: results/hpc18_opt67_e2.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e3_tau: 8}
+  - {k_bits: 4, v_bits: 4, e3_tau: 8, e3_rule: final}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e3_rule: final}

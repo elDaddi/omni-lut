@@ -1,0 +1,12 @@
+# E3 (24-bit integer tables, e4_lut int) against the paper's FP16 tables on OPT-1.3B, WikiText-2,
+# with E1 + E2. Weights FP16, so Q.K^T and P.V run on the tables.
+# KV4 alone is in e4_ppl_opt1.3b.yaml (14.7247 FP16 tables, 14.7273 integer).
+models: [facebook/opt-1.3b]
+seqlen: 2048
+out: results/hpc18_opt13_e3.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 64, as_bit_frac: 0.25}
+kv_configs:
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: int}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: fp16}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: exact}

@@ -1,0 +1,13 @@
+# E3 (24-bit integer tables, e4_lut int) against the paper's FP16 tables on LLaMA2-7B, WikiText-2,
+# for KV4 and for E1 + E2. Weights FP16, so Q.K^T and P.V run on the tables.
+# Without table arithmetic: KV4 5.628, E1 + E2 5.683.
+models: [meta-llama/Llama-2-7b-hf]
+seqlen: 2048
+out: results/hpc18_llama_e3.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e4_lut: fp16}
+  - {k_bits: 4, v_bits: 4, e4_lut: int}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: int}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e4_lut: fp16}

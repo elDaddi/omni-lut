@@ -28,6 +28,7 @@ from .fixed import ceil_log2
 GROUP = 4
 KINDS = ("exact", "fp16", "int")
 SPLIT = 4096.0          # C = hi * SPLIT + lo
+MAX_ROWS = 8192         # rows per FP32 product, so that its partial sums stay below 2^24
 
 
 def fp16(x: torch.Tensor) -> torch.Tensor:
@@ -108,11 +109,14 @@ class LutMath:
         c = scale(a, alpha)
         t = None if zp is None else scale(a, zp)
         if self.kind == "int":
-            if c.shape[-1] > 8192:
-                raise ValueError("more than 8192 rows: split the product to keep it exact")
             c = self._fix(c, lsb)
             hi = torch.round(c / SPLIT)
-            out = (hi @ signs).long() * int(SPLIT) + ((c - hi * SPLIT) @ signs).long()
+            lo = c - hi * SPLIT
+            out = 0
+            for r in range(0, c.shape[-1], MAX_ROWS):
+                rows = slice(r, r + MAX_ROWS)
+                out = out + (hi[..., rows] @ signs[..., rows, :]).long() * int(SPLIT) \
+                    + (lo[..., rows] @ signs[..., rows, :]).long()
             return out if t is None else out + self._fix(t, lsb).long().sum(-1, keepdim=True)
         s = signs.transpose(-1, -2)
         if order is not None:

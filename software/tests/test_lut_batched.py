@@ -157,3 +157,25 @@ def test_weight_layers(tiny):
     plain = _ppl(m, ids, cfg(None), kqs)
     assert _ppl(m, ids, cfg("exact"), kqs) == pytest.approx(plain, rel=1e-5)
     assert _ppl(m, ids, cfg("int"), kqs) == pytest.approx(plain, rel=1e-4)
+
+
+@pytest.mark.parametrize("tune", [0, 8])
+def test_lut_scales_match_the_stored_weights(tune):
+    """The scales the LUT reads are the final ones, also after refits and scale tuning."""
+    pytest.importorskip("transformers")
+    from transformers import OPTConfig, OPTForCausalLM
+    from omnilut.quant.binary_coding import decode, optimal_encode
+    from omnilut.quant.weights import WeightQuantConfig, quantize_model_weights, target_linears
+    torch.manual_seed(0)
+    m = OPTForCausalLM(OPTConfig(
+        vocab_size=512, hidden_size=64, num_hidden_layers=2, ffn_dim=128,
+        num_attention_heads=4, max_position_embeddings=256, word_embed_proj_dim=64)).eval()
+    windows = [torch.randint(0, 512, (1, 64)) for _ in range(6 + tune)]
+    cfg = WeightQuantConfig(4, "bcq", None, w_scale_dir="in", w_fit="comp", w_nsamples=6,
+                            w_refine=1, w_tune=tune, w_tune_lr=0.005)
+    quantize_model_weights(m, cfg, verbose=False, windows=windows[:6], tune_windows=windows[6:] or None)
+    for _n, mod in target_linears(m):
+        zp, alpha = mod.lut_scales
+        w = mod.weight.T.float()
+        back = decode(optimal_encode(w, zp, alpha), zp[:, None], alpha[:, None, :])
+        assert torch.allclose(back, w, atol=1e-5)

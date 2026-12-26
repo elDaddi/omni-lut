@@ -1,0 +1,6 @@
+# OPT-6.7B zero-shot, W4 rows with one scale set per input channel for all outputs (w_fit: comp)
+# configs/w4_comp_zs_opt6.7b.yaml, Prajna, one L40S, FP16, lm-eval 0.4.13, 2026-12-25
+# PIQA acc_norm / WinoGrande acc / HellaSwag acc_norm
+RESULT piqa 76.17  winogrande 64.25  hellaswag 66.12  | W4-bcq-gch-in-comp128_none
+RESULT piqa 76.55  winogrande 63.85  hellaswag 65.10  | W4-bcq-gch-in-comp128_K4V4-kbcq-greedy-zpmid-as25-vbcuqg128
+RESULT piqa 76.39  winogrande 65.04  hellaswag 65.87  | W4-bcq-gch-in-comp128_K4V4-kbcuq-greedy-as25-vbcuqg128

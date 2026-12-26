@@ -25,6 +25,19 @@ Given j, every output contributes to the objective with the same weight
 The order of the input channels is free: each has its own scales and the
 hardware sees the same layout whatever order they were fitted in.
 
+This pass handles each channel once, so an early channel never sees the error
+of a later one. w_refine more passes revisit every channel with all the others
+held at their current values. Up to a constant the objective in Q[:, j] alone is
+H_jj ||Q[:, j] - t_j||^2 with
+
+    t_j = Q[:, j] + (W - Q) H[:, j] / H_jj
+
+so t_j is fitted with Algorithm 1 again, starting from the channel's current
+scales, and the result is kept where it is closer to t_j. The output error on
+the calibration inputs (plus the damping term) can therefore only fall.
+
+With w_tune > 0 a last step tunes only the scales, end to end (scale_tune.py).
+
 The result has exactly the format of w_scale_dir "in" in weights.py (same
 bits, same number of scales); only the values differ, so the hardware is not
 affected.
@@ -33,6 +46,7 @@ Written from the equations in the OPTQ and ShiftAddLLM papers; no code copied.
 """
 from __future__ import annotations
 
+import copy
 import time
 
 import torch
@@ -40,31 +54,38 @@ import torch.nn as nn
 
 from .bcq import bcq_fit, least_squares, uniform_init
 from .binary_coding import decode, normalize_alpha, optimal_encode
+from .scale_tune import ScaleLayer, tune_scales
 
 
 def _decode_rows(x, zp, alpha):
-    return decode(optimal_encode(x, zp, alpha), zp[:, None], alpha[:, None, :]), zp, alpha
+    return decode(optimal_encode(x, zp, alpha), zp[:, None], alpha[:, None, :])
+
+
+def group_size(cfg, N: int) -> int:
+    """Outputs that share one scale set, for a layer with N outputs."""
+    return N if not cfg.w_group_size or cfg.w_group_size >= N else cfg.w_group_size
 
 
 def fit_channel(x: torch.Tensor, bits: int, w_quant: str, start, rounds: int):
     """Quantize one input channel; x (S, G): S output blocks of G outputs.
-    Returns (dequantized x, zp (S,), alpha (S, bits)).
 
     BCQ: `rounds` rounds of Algorithm 1 from the scales `start`, which were
     fitted on this channel at the start of its block of channels.
-    "rtn": min/max uniform scales (BC-UQ), no iterations."""
+    "rtn": min/max uniform scales (BC-UQ), no iterations.
+    Returns (quantized x, zp (S,), alpha (S, bits))."""
     if w_quant == "rtn":
         zp, alpha, _ = uniform_init(x, bits)
-        return _decode_rows(x, zp, alpha)
+        return _decode_rows(x, zp, alpha), zp, alpha
     zp, alpha = start
     for _ in range(rounds):
         zp, alpha = least_squares(x, optimal_encode(x, zp, alpha))
         alpha, _ = normalize_alpha(alpha)
-    return _decode_rows(x, zp, alpha)
+    return _decode_rows(x, zp, alpha), zp, alpha
 
 
-def inverse_factor(H: torch.Tensor, damp: float) -> torch.Tensor:
-    """Upper Cholesky factor U of (H + damping)^-1 = U^T U."""
+def inverse_factor(H: torch.Tensor, damp: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """(U, A): damped Hessian A = H + damping, and the upper Cholesky factor U
+    of its inverse, A^-1 = U^T U."""
     K = H.shape[0]
     d = torch.arange(K, device=H.device)
     mean = H.diagonal().mean()
@@ -75,22 +96,50 @@ def inverse_factor(H: torch.Tensor, damp: float) -> torch.Tensor:
         if bad.item() == 0:
             U, bad = torch.linalg.cholesky_ex(torch.cholesky_inverse(L), upper=True)
             if bad.item() == 0:
-                return U
+                return U, A
     raise RuntimeError("Hessian is not positive definite even with strong damping")
+
+
+def refine(W, Q, A, zp, alpha, cfg, block: int, rounds: int) -> None:
+    """One pass over all input channels with the others held fixed (see top).
+
+    W, Q (N, K); A (K, K) damped Hessian; zp (K, S), alpha (K, S, bits): scales
+    of Q. Updates Q, zp and alpha in place."""
+    N, K = W.shape
+    S = zp.shape[1]
+    D = W - Q
+    for s in range(0, K, block):
+        e = min(s + block, K)
+        g = D @ A[:, s:e]                 # gradient of this block's channels
+        for i in range(e - s):
+            j = s + i
+            old = Q[:, j].reshape(S, -1)
+            t = old + g[:, i].reshape(S, -1) / A[j, j]
+            new, z, a = fit_channel(t, cfg.w_bits, cfg.w_quant, (zp[j], alpha[j]), rounds)
+            better = (new - t).pow(2).sum(1) < (old - t).pow(2).sum(1)
+            new = torch.where(better[:, None], new, old)
+            zp[j] = torch.where(better, z, zp[j])
+            alpha[j] = torch.where(better[:, None], a, alpha[j])
+            step = (old - new).reshape(N)
+            g += step[:, None] * A[j, s:e][None, :]
+            Q[:, j] = new.reshape(N)
+        D[:, s:e] = W[:, s:e] - Q[:, s:e]
 
 
 @torch.no_grad()
 def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
-                         rounds: int = 1, scales: dict | None = None) -> torch.Tensor:
+                         rounds: int = 1, G: int | None = None,
+                         return_scales: bool = False):
     """Fake-quantize w (outputs, inputs) given H = X^T X (inputs, inputs).
 
-    cfg: WeightQuantConfig with w_scale_dir "in".
-    scales: a dict that receives the final zp (K, S) and alpha (K, S, bits)."""
+    cfg: WeightQuantConfig with w_scale_dir "in". G: outputs per scale set,
+    when w stacks several layers that share the input (default: from cfg).
+    return_scales: also return zp (inputs, sets) and alpha (inputs, sets, bits)."""
     if cfg.w_scale_dir != "in":
         raise ValueError("the compensated fit needs w_scale_dir 'in' "
                          "(one scale set per input channel)")
     N, K = w.shape
-    G = N if not cfg.w_group_size or cfg.w_group_size >= N else cfg.w_group_size
+    G = G or group_size(cfg, N)
     if N % G:
         raise ValueError(f"out_features {N} not a multiple of group size {G}")
     S = N // G
@@ -99,9 +148,11 @@ def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
     H.diagonal()[dead] = 1.0
     order = H.diagonal().argsort(descending=True)
     W = w.float()[:, order]
-    U = inverse_factor(H[order][:, order], cfg.w_damp)
+    U, A = inverse_factor(H[order][:, order], cfg.w_damp)
+    W0 = W.clone() if cfg.w_refine else None
     Q = torch.empty_like(W)
-    zps, alphas = [], []
+    zps = torch.empty(K, S, device=W.device)
+    alphas = torch.empty(K, S, cfg.w_bits, device=W.device)
     for s in range(0, K, block):
         e = min(s + block, K)
         B = e - s
@@ -116,21 +167,21 @@ def compensated_quantize(w: torch.Tensor, H: torch.Tensor, cfg, block: int = 64,
             alpha = fit["alpha"].reshape(B, S, -1)
         for i in range(B):
             start = None if zp is None else (zp[i], alpha[i])
-            q, zp_i, alpha_i = fit_channel(W1[:, i].reshape(S, G), cfg.w_bits, cfg.w_quant,
-                            start, rounds)
+            q, zps[s + i], alphas[s + i] = fit_channel(
+                W1[:, i].reshape(S, G), cfg.w_bits, cfg.w_quant, start, rounds)
             q = q.reshape(N)
-            zps.append(zp_i)
-            alphas.append(alpha_i)
             err = (W1[:, i] - q) / U1[i, i]
             Q[:, s + i] = q
             E[:, i] = err
             W1[:, i + 1:] -= err[:, None] * U1[i, i + 1:][None, :]
         W[:, e:] -= E @ U[s:e, e:]
+    for _ in range(cfg.w_refine):
+        refine(W0, Q, A, zps, alphas, cfg, block, rounds)
     out = torch.empty_like(Q)
     out[:, order] = Q
-    if scales is not None:
+    if return_scales:
         back = order.argsort()
-        scales.update(zp=torch.stack(zps)[back], alpha=torch.stack(alphas)[back])
+        return out, zps[back], alphas[back]
     return out.to(w.dtype)
 
 
@@ -198,15 +249,22 @@ def _input_stages(block, item, device):
 
 
 @torch.no_grad()
-def compensate_model(model: nn.Module, cfg, windows, verbose: bool = True) -> dict:
+def compensate_model(model: nn.Module, cfg, windows, verbose: bool = True,
+                     tune_windows=None) -> dict:
     """Quantize the linears of every transformer block, first block to last.
 
     windows: list of (1, T) token tensors. H of a linear is measured with
     everything before it already quantized, so later layers also see (and
-    partly absorb) the error of earlier ones."""
+    partly absorb) the error of earlier ones.
+    tune_windows: other windows, for the final scale tuning (w_tune > 0)."""
     t0 = time.time()
     device = next(model.parameters()).device
     prefix, blocks = find_blocks(model)
+    if cfg.w_tune:
+        if not tune_windows:
+            raise ValueError("w_tune needs its own calibration windows")
+        teacher = copy.deepcopy(model).cpu()          # the FP16 model, for the scale tuning
+        tuned = []
     items = _first_block_inputs(model, blocks, windows, device)
     n, werr, wtot, oerr, otot = 0, 0.0, 0.0, 0.0, 0.0
     for bi, block in enumerate(blocks):
@@ -225,12 +283,26 @@ def compensate_model(model: nn.Module, cfg, windows, verbose: bool = True) -> di
                     _run_block(block, it, device)
             finally:
                 h.remove()
+            # Layers with the same input and output size (q/k/v, gate/up) go
+            # through the channels together; each keeps its own scales.
+            sizes = {}
             for name in names:
-                w = mods[name].weight.data
-                sc = {}
-                q = compensated_quantize(w, H, cfg, scales=sc)
-                if sc["zp"].shape[1] == 1:      # one set for all outputs: what the LUT datapath reads
-                    mods[name].lut_scales = (sc["zp"][:, 0], sc["alpha"][:, 0])
+                sizes.setdefault(mods[name].out_features, []).append(name)
+            quantized = {}
+            for N, same in sizes.items():
+                w = torch.cat([mods[name].weight.data for name in same])
+                q, zp, alpha = compensated_quantize(w, H, cfg, G=group_size(cfg, N),
+                                                    return_scales=True)
+                quantized.update(zip(same, q.split(N)))
+                sets = zp.shape[1] // len(same)
+                if sets == 1:                   # one set for all outputs: what the LUT datapath reads
+                    for i, name in enumerate(same):
+                        mods[name].lut_scales = (zp[:, i], alpha[:, i])
+                if cfg.w_tune:
+                    tuned += [ScaleLayer(mods[name], *t) for name, *t in zip(
+                        same, q.split(N), zp.split(sets, 1), alpha.split(sets, 1))]
+            for name in names:
+                w, q = mods[name].weight.data, quantized[name]
                 d, wf = q.float() - w.float(), w.float()
                 werr += d.pow(2).sum().item()
                 wtot += wf.pow(2).sum().item()
@@ -246,6 +318,18 @@ def compensate_model(model: nn.Module, cfg, windows, verbose: bool = True) -> di
     summary = dict(n_layers=n, rel_mse=werr / max(wtot, 1e-30),
                    rel_out_mse=oerr / max(otot, 1e-30),
                    seconds=round(time.time() - t0, 1))
+    if cfg.w_tune:
+        del items
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+        teacher.to(device)
+        summary.update(tune_scales(model, teacher, blocks, tuned, tune_windows,
+                                   cfg.w_tune_lr, verbose=verbose))
+        for layer in tuned:
+            if hasattr(layer.module, "lut_scales"):
+                layer.module.lut_scales = layer.scales()
+        del teacher
+        summary["seconds"] = round(time.time() - t0, 1)
     if verbose:
         print(f"weights: {cfg.label()} on {n} linears, relative weight MSE "
               f"{summary['rel_mse']:.3e}, relative output MSE "

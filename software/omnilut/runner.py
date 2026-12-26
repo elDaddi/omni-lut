@@ -221,16 +221,19 @@ def group_by_weights(pairs):
 
 
 def weight_calib_windows(tok, wcfg: WeightQuantConfig, data_file=None):
-    """Token windows of WikiText-2 train for the compensated weight fit."""
+    """Token windows of WikiText-2 train for the compensated weight fit and for
+    its optional scale tuning."""
     from omnilut.calib.collect import load_wikitext2_train, sample_windows
     ids = tok(load_wikitext2_train(data_file), return_tensors="pt").input_ids
-    return sample_windows(ids, wcfg.w_nsamples, wcfg.w_seqlen, seed=0)
+    fit = sample_windows(ids, wcfg.w_nsamples, wcfg.w_seqlen, seed=0)
+    tune = sample_windows(ids, wcfg.w_tune, wcfg.w_seqlen, seed=1) if wcfg.w_tune else None
+    return fit, tune
 
 
 def prepare_model(model_name, wcfg: WeightQuantConfig, dtype, device, calib_file=None):
     """Load the model and apply the weight config. Returns (model, tok, wsummary)."""
     model, tok = load_model(model_name, dtype, device)
-    windows = (weight_calib_windows(tok, wcfg, calib_file)
-               if wcfg.enabled and wcfg.w_fit == "comp" else None)
-    wsum = quantize_model_weights(model, wcfg, windows=windows) if wcfg.enabled else None
+    windows, tune = (weight_calib_windows(tok, wcfg, calib_file)
+               if wcfg.enabled and wcfg.w_fit == "comp" else (None, None))
+    wsum = quantize_model_weights(model, wcfg, windows=windows, tune_windows=tune) if wcfg.enabled else None
     return model, tok, wsum

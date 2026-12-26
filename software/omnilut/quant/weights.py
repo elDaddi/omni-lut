@@ -66,6 +66,9 @@ class WeightQuantConfig:
     w_nsamples: int = 128             # comp: calibration windows
     w_seqlen: int = 2048              # comp: tokens per window
     w_damp: float = 0.01              # comp: Hessian damping, fraction of the mean diagonal
+    w_refine: int = 0                 # comp: extra passes that refit every channel given all others
+    w_tune: int = 0                   # comp: windows for the final end-to-end tuning of the scales
+    w_tune_lr: float = 0.001          # comp: its step size, relative to the scales
 
     @property
     def enabled(self) -> bool:
@@ -88,6 +91,12 @@ class WeightQuantConfig:
             s += f"-{self.w_fit}{self.w_nsamples}"
             if self.w_damp != 0.01:
                 s += f"-d{self.w_damp:g}"
+            if self.w_refine:
+                s += f"-ref{self.w_refine}"
+            if self.w_tune:
+                s += f"-tune{self.w_tune}"
+                if self.w_tune_lr != 0.001:
+                    s += f"-lr{self.w_tune_lr:g}"
         return s
 
 
@@ -170,10 +179,12 @@ def quantize_weight(w: torch.Tensor, cfg: WeightQuantConfig) -> torch.Tensor:
 
 @torch.no_grad()
 def quantize_model_weights(model: nn.Module, cfg: WeightQuantConfig,
-                           verbose: bool = True, windows=None) -> dict:
+                           verbose: bool = True, windows=None,
+                           tune_windows=None) -> dict:
     """Quantize all target linears in place. Returns a small summary.
 
-    windows: calibration token windows, needed for w_fit "comp" only."""
+    windows: calibration token windows, needed for w_fit "comp" only;
+    tune_windows: further ones, needed for w_tune only."""
     if not cfg.enabled:
         return dict(n_layers=0)
     if cfg.w_fit == "comp":
@@ -182,7 +193,7 @@ def quantize_model_weights(model: nn.Module, cfg: WeightQuantConfig,
         from .compensate import compensate_model
         if windows is None:
             raise ValueError("w_fit 'comp' needs calibration windows")
-        return compensate_model(model, cfg, windows, verbose)
+        return compensate_model(model, cfg, windows, verbose, tune_windows)
     if cfg.w_fit != "plain":
         raise ValueError(f"unknown w_fit {cfg.w_fit!r}")
     t0 = time.time()

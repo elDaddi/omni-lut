@@ -44,8 +44,7 @@ python software/scripts/ppl.py --config software/configs/w4_comp_opt1.3b.yaml   
 python software/scripts/ppl.py --config software/configs/a3_sink_opt125m.yaml    # attention-sink study (beyond the paper)
 python software/scripts/ppl.py --config software/configs/hpc2_ppl_llama2-7b.yaml     # LLaMA2-7B FP16 row
 python software/scripts/ppl.py --config software/configs/hpc5_ppl_llama2-7b_kv.yaml  # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/ppl.py --config software/configs/hpc4_ppl_llama2-7b.yaml     # LLaMA2-7B W4KV4 rows (earlier weight fit)
-python software/scripts/ppl.py --config software/configs/w4_comp_ppl_llama2-7b.yaml  # the same rows with the compensated fit
+python software/scripts/ppl.py --config software/configs/w4_comp_ppl_llama2-7b.yaml  # LLaMA2-7B W4 rows (compensated fit + scale tuning, ~3 h fit)
 
 # a single configuration from flags
 python software/scripts/ppl.py --model facebook/opt-125m --kv omni --k-quant bcq \
@@ -84,7 +83,10 @@ per block of output channels, the direction the LGU applies);
 `w_group_size` (`null` with `in` = one set for all outputs, the paper's layout and the one the
 hardware uses); `w_fit` (`plain`, the code default: least weight error, no data needed; `comp`:
 least error of the layer's output, see "W4 weight fit" below); `w_nsamples` / `w_seqlen` (calibration
-windows of `comp`, 128 × 2048 tokens of WikiText-2 train); `w_bcq_init` (`greedy`, the default and Algorithm 1's own
+windows of `comp`, 128 × 2048 tokens of WikiText-2 train);
+`w_damp` (damping of H, default 0.01); `w_refine` (extra passes that refit every channel given all
+others, default 0); `w_tune` / `w_tune_lr` (windows and step size of the final scale tuning, default
+0 = off); `w_bcq_init` (`greedy`, the default and Algorithm 1's own
 initialization; `uniform` starts from the BC-UQ solution; `best`); `w_bcq_rounds`
 (default 20). Only the linear layers inside decoder blocks are quantized.
 
@@ -95,9 +97,8 @@ python software/scripts/zeroshot.py --model facebook/opt-125m --limit 100       
 python software/scripts/zeroshot.py --config software/configs/a6_zeroshot_opt6.7b.yaml     # OPT-6.7B paper rows
 python software/scripts/zeroshot.py --config software/configs/hpc2_zeroshot_llama2-7b.yaml # LLaMA2-7B FP16 row
 python software/scripts/zeroshot.py --config software/configs/hpc5_zs_llama2-7b_kv.yaml     # LLaMA2-7B KV rows (post-RoPE keys)
-python software/scripts/zeroshot.py --config software/configs/hpc4_zeroshot_llama2-7b.yaml # LLaMA2-7B W4 rows (earlier weight fit)
 python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_opt6.7b.yaml      # OPT-6.7B W4 rows, compensated fit
-python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_llama2-7b.yaml    # LLaMA2-7B W4 rows, compensated fit
+python software/scripts/zeroshot.py --config software/configs/w4_comp_zs_llama2-7b.yaml    # LLaMA2-7B W4 rows, compensated fit + scale tuning
 ```
 
 PIQA (acc_norm), WinoGrande (acc) and HellaSwag (acc_norm), 0-shot, with lm-eval on
@@ -203,6 +204,18 @@ The result has the same 4-bit planes and the same number of scales; only the val
 `tests/test_compensate.py` checks that the output error falls, that the format is unchanged, and
 that nothing changes when the inputs are uncorrelated (then there is nothing to compensate).
 
+Two optional steps follow on LLaMA2-7B. The OPT rows match the paper without them.
+
+4. **Refits** (`w_refine: 3`): go over all channels again and refit each one given all the others.
+5. **Scale tuning** (`w_tune: 1024`, `omnilut/quant/scale_tune.py`): keep every 4-bit code and
+   adjust only the scales of all layers together, so that the next-token probabilities come
+   closer to those of the FP16 model. It uses 1024 windows of WikiText-2 training text and
+   the FP16 model's own output as the target.
+
+The setting was chosen on the WikiText-2 validation split with
+`software/configs/w4_refit_search_llama2-7b.yaml` and `software/scripts/pick_weight_fit.py`. Only
+the chosen setting was then measured on the test split.
+
 For reference, the full-precision baseline and naive uniform KV quantization
 (per-token min/max; CPU, FP32). The paper's FP16 perplexity for OPT-1.3B is 14.64.
 
@@ -222,28 +235,29 @@ Ours, with the paper in brackets. PIQA and HellaSwag are acc_norm, WinoGrande is
 | KV4, BC-UQ keys | 76.66 (76.71) | 64.64 (64.56) | 66.61 (66.87) | 69.30 | 69.38 |
 | KV3, BCQ keys | 76.22 (76.33) | 63.38 (64.09) | 64.97 (64.64) | 68.19 | 68.35 |
 | KV3, BC-UQ keys | 76.39 (76.12) | 63.69 (64.64) | 66.46 (66.09) | 68.85 | 68.95 |
-| W4 only † | 76.82 | 65.27 | 66.30 | 69.46 | – |
-| W4 KV4, BCQ keys † | 76.55 (76.39) | 65.04 (63.62) | 65.14 (65.07) | 68.91 | 68.36 |
-| W4 KV4, BC-UQ keys † | 76.33 (76.06) | 64.72 (65.04) | 65.90 (65.97) | 68.98 | 69.02 |
+| W4 only | 76.17 | 64.25 | 66.12 | 68.85 | – |
+| W4 KV4, BCQ keys | 76.55 (76.39) | 63.85 (63.62) | 65.10 (65.07) | 68.50 | 68.36 |
+| W4 KV4, BC-UQ keys | 76.39 (76.06) | 65.04 (65.04) | 65.87 (65.97) | 69.10 | 69.02 |
 
 Values use one scale per token per head vector (`v_group_size: 128`, head dimension 128),
-as the BQU does. † Earlier weight fit: one scale set per input channel per block of 128 outputs,
-fitted to the weights alone. The hardware and the OPT-1.3B rows use one set for all outputs with the
-compensated fit. Every three-task average is within 0.55 of the paper (the KV-only rows within
-0.16), and every individual score within 1.5 points. The standard error is about ±1.3
+as the BQU does. The W4 rows have one scale set per input channel for all outputs, as in the
+hardware, with the compensated fit. Every three-task average is within 0.2 of the paper, and
+every individual score within 1 point. The standard error is about ±1.3
 points on WinoGrande (1,267 examples) and ±1 on PIQA. Raw output:
-`results/a6_zeroshot_opt6.7b_prajna.log` (FP16) and `results/hpc5_opt6.7b_prajna.log`.
+`results/a6_zeroshot_opt6.7b_prajna.log` (FP16), `results/hpc5_opt6.7b_prajna.log` (KV rows)
+and `results/w4_comp_opt6.7b_prajna.log` (W4 rows).
 
 ![OPT-6.7B zero-shot vs paper](../results/figures/fig2_zeroshot_opt6.7b.png)
 
-### LLaMA2-7B (Tables II and III; one L40S, FP16)
+### LLaMA2-7B (Tables II and III; FP16; one L40S, W4 rows one A40)
 
 Perplexity on WikiText-2; zero-shot is the three-task average (PIQA acc_norm, WinoGrande
-acc, HellaSwag acc_norm). Paper in brackets. KV-only rows quantize keys after RoPE
+acc, HellaSwag acc_norm). Paper in brackets. Keys are quantized after RoPE
 (`key_rope: post`, what the LUT Q·Kᵀ reads) with one value scale per head vector
-(`v_group_size: 128`). † The W4 rows use an earlier weight fit whose scales lie in the other
-direction than the hardware's: per output row, BCQ in groups of 64 inputs started from the BC-UQ solution
-(`w_bcq_init: uniform`), with keys quantized before RoPE and value groups of 64.
+(`v_group_size: 128`). The W4 rows have one scale set per input channel for all outputs, with the
+compensated fit, refits and scale tuning (steps 1 to 5 of the [W4 weight
+fit](#opt-13b-perplexity-tables-ii-and-iii-gpu-fp16)); per channel, Algorithm 1 takes the better of
+its greedy and BC-UQ starts (`w_bcq_init: best`).
 
 | Configuration | PPL | Zero-shot avg | PIQA | WinoGrande | HellaSwag |
 |---|---|---|---|---|---|
@@ -252,21 +266,25 @@ direction than the hardware's: per output row, BCQ in groups of 64 inputs starte
 | KV4, BC-UQ keys | 5.50 (5.51) | 74.42 (74.20) | 78.13 (78.51) | 69.06 (68.11) | 76.08 (75.99) |
 | KV3, BCQ keys | 5.88 (6.11) | 73.72 (74.02) | 79.00 (78.78) | 68.19 (69.61) | 73.96 (73.67) |
 | KV3, BC-UQ keys | 5.65 (5.68) | 73.58 (73.17) | 78.24 (77.97) | 67.64 (67.17) | 74.87 (74.36) |
-| W4 only † | 5.65 | 74.20 | 78.02 | 69.30 | 75.28 |
-| W4 KV4, BCQ keys † | 5.82 (5.83) | 73.88 (73.74) | 78.89 (78.24) | 68.19 (69.22) | 74.57 (73.77) |
-| W4 KV4, BC-UQ keys † | 5.67 (5.63) | 74.03 (73.55) | 77.75 (77.75) | 69.30 (68.51) | 75.05 (74.38) |
+| W4 only | 5.63 | 73.86 | 78.56 | 68.11 | 74.90 |
+| W4 KV4, BCQ keys | 5.74 (5.83) | 73.82 (73.74) | 78.84 (78.24) | 68.19 (69.22) | 74.43 (73.77) |
+| W4 KV4, BC-UQ keys | 5.62 (5.63) | 73.19 (73.55) | 78.24 (77.75) | 66.69 (68.51) | 74.63 (74.38) |
 
-FP16 matches exactly, the KV-only rows are at or below the paper's perplexity, the W4KV4
-rows are within 0.04, and every zero-shot average is within 0.5. Raw output:
+FP16 matches exactly, every quantized row is at or below the paper's perplexity, and every
+zero-shot average is within 0.45. The W4 KV4 averages are 0.08 above (BCQ keys) and 0.36 below
+(BC-UQ keys) the paper; the largest single difference is WinoGrande with BC-UQ keys, 1.8 points
+below (standard error about ±1.3). The paper does not describe its weight fit, so its W4 rows may
+use less or other calibration data than ours. Raw output:
 `results/hpc2_llama2-7b_prajna.log` (FP16), `results/hpc5_llama2-7b_prajna.log` (KV rows)
-and `results/hpc4_llama2-7b_prajna.log` (W4 rows).
+and `results/w4_tuned_llama2-7b_prajna.log` (W4 rows).
 
 ![LLaMA2-7B perplexity and zero-shot vs paper](../results/figures/fig5_llama2-7b.png)
 
-**LLaMA2-7B ablations** (perplexity, FP16 = 5.47; raw output `results/hpc3_llama2-7b_prajna.log`
-and `results/hpc5_llama2-7b_prajna.log`):
+**LLaMA2-7B ablations** (perplexity, FP16 = 5.47; raw output `results/hpc3_llama2-7b_prajna.log`,
+`results/hpc4_llama2-7b_prajna.log`, `results/hpc5_llama2-7b_prajna.log` and
+`results/w4_tuned_llama2-7b_prajna.log`):
 
-| W4 weights only (fitted to the weights alone) | PPL |
+| W4 weights only (fitted to the weights alone, except the last row) | PPL |
 |---|---|
 | BCQ g64, greedy init | 5.75 |
 | BCQ g64, greedy init, 50 rounds | 5.75 |
@@ -275,11 +293,23 @@ and `results/hpc5_llama2-7b_prajna.log`):
 | BCQ g64, init from BC-UQ (`w_bcq_init: uniform`) | 5.65 |
 | BCQ per input channel, blocks of 128 outputs (`w_scale_dir: in`), init from BC-UQ | 5.64 |
 | BCQ per input channel, all outputs, init from BC-UQ | 6.10 |
+| BCQ per input channel, all outputs, compensated fit + scale tuning (reported) | 5.63 |
 
-| W4 KV4 (weights fitted to the weights alone, keys after RoPE, value groups of 128) | BCQ keys | BC-UQ keys |
+| W4 fit, one set per input channel for all outputs (validation text, FP16 = 5.58) | PPL |
+|---|---|
+| compensated, 128 windows | 5.89 |
+| compensated, 128 windows, init from BC-UQ | 5.80 |
+| compensated, 512 windows | 5.92 |
+| compensated, 512 windows, 3 refits | 5.90 |
+| compensated, 512 windows, 3 refits, damping 0.05 | 5.85 |
+| compensated, 512 windows, 3 refits, scale tuning (chosen) | 5.76 |
+| same, tuning step size 0.0003 / 0.003 | 5.77 / 5.78 |
+
+| W4 KV4 (keys after RoPE, value groups of 128) | BCQ keys | BC-UQ keys |
 |---|---|---|
-| W4 per input channel, blocks of 128 outputs | 5.84 | 5.68 |
-| W4 per input channel, all outputs | 6.42 | 6.15 |
+| W4 per input channel, blocks of 128 outputs, fitted to the weights alone | 5.84 | 5.68 |
+| W4 per input channel, all outputs, fitted to the weights alone | 6.42 | 6.15 |
+| W4 per input channel, all outputs, compensated fit + scale tuning (reported) | 5.74 | 5.62 |
 | paper | 5.83 | 5.63 |
 
 | Keys quantized | KV4 BCQ | KV4 BC-UQ | KV3 BCQ | KV3 BC-UQ |
@@ -294,8 +324,10 @@ starting Algorithm 1 from the BC-UQ solution fixes this. OPT models keep the gre
 initialization, which already matches the paper. Quantizing keys before or after RoPE
 changes perplexity by at most 0.07, and value groups of 128 instead of 64 by at most
 0.03. Fitted to the weights alone, one weight scale set per input channel over all outputs is
-clearly worse than smaller blocks (zero-shot W4 KV4 72.6 / 72.3 instead of 73.9 / 74.0); this is
-the layout the compensated fit is made for.
+clearly worse than smaller blocks (zero-shot W4 KV4 72.6 / 72.3). This is the layout the compensated
+fit is made for: with scale tuning it gives 73.8 / 73.2. More windows or refits alone do not lower
+the validation perplexity; the scale tuning brings the gain (raw output
+`results/w4_fit_search_llama2-7b_prajna.log`).
 
 ### Golden model
 

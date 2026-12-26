@@ -108,3 +108,82 @@ def test_llama_blocks():
     cfg = WeightQuantConfig(4, "bcq", None, w_bcq_init="best", w_scale_dir="in", w_fit="comp")
     s = quantize_model_weights(m, cfg, verbose=False, windows=windows)
     assert s["n_layers"] == 14 and 0 < s["rel_out_mse"] < 0.1
+
+
+@pytest.mark.parametrize("quant", ["bcq", "rtn"])
+def test_refinement_never_raises_the_output_error(quant):
+    w, x = _data()
+    H = x.T @ x
+    A = H + 0.01 * H.diagonal().mean() * torch.eye(48)
+    errs = []
+    for n in range(4):
+        cfg = WeightQuantConfig(4, quant, None, w_scale_dir="in", w_fit="comp", w_refine=n)
+        q = compensated_quantize(w, H, cfg, block=16)
+        d = q - w
+        errs.append(((d @ A) * d).sum().item())
+        for col in q.T:
+            assert col.unique().numel() <= 16      # still one scale set per input channel
+    assert all(b <= a * (1 + 1e-5) for a, b in zip(errs, errs[1:]))
+    if quant == "bcq":
+        assert errs[-1] < 0.95 * errs[0]
+    assert cfg.label().endswith("-comp128-ref3")
+
+
+def test_stacked_layers_equal_separate_layers():
+    """Layers that share an input are fitted together, each with its own scales."""
+    w, x = _data()
+    w2 = w.flip(0) * 1.7
+    cfg = WeightQuantConfig(4, "bcq", None, w_scale_dir="in", w_fit="comp", w_refine=1)
+    both = compensated_quantize(torch.cat([w, w2]), x.T @ x, cfg, G=64)
+    for q, one in zip(both.split(64), (w, w2)):
+        assert torch.allclose(q, compensated_quantize(one, x.T @ x, cfg), atol=1e-6)
+
+
+def test_scale_tuning(tiny_opt):
+    """The scales move towards the original model's outputs; codes and layout stay."""
+    from omnilut.quant.scale_tune import kl_to_teacher
+    torch.manual_seed(1)
+    windows = [torch.randint(0, 512, (1, 64)) for _ in range(38)]
+    kls, weights = [], []
+    for tune in (0, 32):
+        m = copy.deepcopy(tiny_opt)
+        cfg = WeightQuantConfig(4, "bcq", None, w_scale_dir="in", w_fit="comp", w_nsamples=6,
+                                w_tune=tune, w_tune_lr=0.005)
+        s = quantize_model_weights(m, cfg, verbose=False, windows=windows[:6],
+                                   tune_windows=windows[6:6 + tune] or None)
+        x = torch.randint(0, 512, (4, 64), generator=torch.Generator().manual_seed(9))
+        with torch.no_grad():
+            kls.append(kl_to_teacher(m(x).logits, tiny_opt(x).logits).item())
+        weights.append({n: p.detach() for n, p in m.named_parameters()})
+        assert all(p.grad is None and p.requires_grad for p in m.parameters())
+    assert s["tune_steps"] == 32 and s["tune_skipped"] == 0
+    assert kls[1] < kls[0]                          # on text neither step has seen
+    for n, a in weights[0].items():
+        b = weights[1][n]
+        if "layers" in n and n.endswith("weight") and a.dim() == 2:
+            assert not torch.equal(a, b)
+            for ca, cb in zip(a.T, b.T):            # equal weights stay equal: same codes
+                _, ia = ca.unique(return_inverse=True)
+                assert all(cb[ia == k].unique().numel() == 1 for k in range(int(ia.max()) + 1))
+        else:
+            assert torch.equal(a, b)                # embeddings, norms, biases untouched
+    assert cfg.label() == "W4-bcq-gch-in-comp6-tune32-lr0.005"
+    with pytest.raises(ValueError):
+        quantize_model_weights(copy.deepcopy(tiny_opt), cfg, verbose=False, windows=windows[:6])
+
+
+def test_scale_tuning_in_fp16_with_rotary_embeddings():
+    """FP16 gradients need loss scaling; an overflow skips a step, never breaks the weights."""
+    pytest.importorskip("transformers")
+    from transformers import LlamaConfig, LlamaForCausalLM
+    torch.manual_seed(0)
+    m = LlamaForCausalLM(LlamaConfig(
+        vocab_size=512, hidden_size=64, num_hidden_layers=2, intermediate_size=96,
+        num_attention_heads=4, num_key_value_heads=4, max_position_embeddings=256)).half().eval()
+    windows = [torch.randint(0, 512, (1, 64)) for _ in range(38)]
+    cfg = WeightQuantConfig(4, "bcq", None, w_scale_dir="in", w_fit="comp", w_nsamples=6,
+                            w_tune=32, w_tune_lr=0.005)
+    s = quantize_model_weights(m, cfg, verbose=False, windows=windows[:6], tune_windows=windows[6:])
+    assert s["tune_skipped"] < s["tune_steps"] == 32
+    assert s["kl_last"] < s["kl_first"]
+    assert all(p.dtype == torch.float16 and torch.isfinite(p).all() for p in m.parameters())

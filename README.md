@@ -17,11 +17,10 @@ two tracks:
 
 * **OPT-1.3B perplexity** (paper Tables II and III): every row is within 0.05 of the paper,
   except KV3 with BC-UQ keys, which is 0.20 better.
-* **LLaMA2-7B perplexity**: the KV-only rows are at or below the paper's values, and the
-  rows with 4-bit weights are within 0.04. The 4-bit-weight rows of the two 7B models
-  still use an earlier weight fit ([details](#differences-from-the-paper)).
-* **Zero-shot accuracy** (three-task average): within 0.55 points on OPT-6.7B and within
-  0.5 points on LLaMA2-7B.
+* **LLaMA2-7B perplexity**: every row is at or below the paper's value, with 4-bit weights too
+  (5.74 with BCQ keys and 5.62 with BC-UQ keys; paper 5.83 and 5.63).
+* **Zero-shot accuracy** (three-task average): within 0.2 points on OPT-6.7B and within
+  0.45 points on LLaMA2-7B.
 * **Simulator**: same peak throughput as the paper. The latency of Omni-LUT KV4 relative
   to the FPE baseline (a 64×64 FP16 array) is within 0.02 of Fig. 14. OPT-6.7B with 8192
   input and 512 output tokens takes 78.1 s, against about 84 s in the paper
@@ -141,17 +140,14 @@ The choices that affect reported numbers:
 * **W4 weights**: one (zp, α) set per input channel, shared by all outputs, as in the paper:
   one LGU then serves the whole array in decode (Sec. IV-D). The paper does not say how the
   scales are fitted. We fit them with error compensation on calibration text
-  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. The
-  simulator and the RTL use this layout for all models.
-* **W4 accuracy rows with an earlier weight fit**: the OPT-1.3B rows use the layout and fit
-  above. The W4 rows of OPT-6.7B (one set per input channel per 128 outputs) and LLaMA2-7B
-  (one set per output row per 64 inputs) were measured with an earlier fit and layout, and are
-  marked in [software/README.md](software/README.md).
+  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. On
+  LLaMA2-7B the scales are then tuned on training text so that the model's output stays close to
+  the FP16 model (`w_tune`; setting chosen on validation text). The
+  accuracy rows, the simulator and the RTL use this layout for all models.
 * **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
-  64 on OPT-1.3B, 128 on OPT-6.7B and the LLaMA2-7B KV rows; the LLaMA2-7B W4KV4 rows
-  use 64).
-* **LLaMA keys** are quantized after RoPE in the KV-only rows (`key_rope: post`); the
-  W4KV4 rows quantize them before RoPE. The difference is at most 0.07 perplexity.
+  64 on OPT-1.3B, 128 on OPT-6.7B and LLaMA2-7B).
+* **LLaMA keys** are quantized after RoPE (`key_rope: post`), as the LUT Q·Kᵀ reads them. Quantizing
+  them before RoPE changes perplexity by at most 0.07.
 * **Hardware**: FP16 LUT entries with an FP32 accumulator; the zero-point term is folded
   into a full 16-entry LUT on the first bit-plane.
 

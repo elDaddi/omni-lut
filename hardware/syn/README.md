@@ -73,19 +73,26 @@ Sources of the remaining gap, largest first:
   Logic depth in this flow: FP16 add about 2.2 ns, FP32 add about 3.5 ns, FP16
   multiply about 0.9 ns. The BQU's slowest path is in the encoder, not the min/max tree:
   the Key/Value select bit of a plane stage drives about 2000 gates without buffers
-  (7.0 of the 9.15 ns), then one FP16 adder. The RAC (read + FP32 add in one cycle) therefore needs faster
-  adders or a pipeline register to reach 500 MHz. Closing timing requires DC or
-  OpenROAD.
+  (7.0 of the 9.15 ns), then one FP16 adder. The RAC (read + FP32 add in one cycle) misses
+  2 ns in this flow, but **Design Compiler closes it at 500 MHz without an extra pipeline
+  register** ([results_dc.md](results_dc.md)). The other blocks have not been run there yet.
 * **Power** is an estimate: OpenSTA `report_power` with an assumed 10 % toggle rate on
   every input, an ideal clock (no clock tree) and no wires, giving about 0.96 W for the
   core. The paper uses PrimeTime PX with switching activity from gate-level simulation
-  of real tensors; `hardware/syn/dc/*_pt.tcl` is set up for that.
+  of real tensors. That is done for the RAC so far: 0.089 mW, against 0.142 mW estimated here.
 
-## Synopsys flow (optional)
+## Synopsys flow
+
+Results so far: [results_dc.md](results_dc.md). RAC: 137.5 µm² (Yosys 158.7 µm² for the same Verilog), 500 MHz met.
+The core total above stays on the Yosys numbers until every block has been run, so that the two
+flows are not mixed. It also still uses the Verilog from before the LUT read in `rac.v` was rewritten
+for VCS; with the current Verilog, Yosys gives 0.925 mm² instead of 0.963 mm².
 
 `python hardware/scripts/run_synth.py --emit-dc` writes, per block, `hardware/syn/dc/<block>.tcl`
 (DC: analyze, elaborate with the same parameters, 500 MHz clock, `compile_ultra`,
 area / timing / power reports, netlist, SDC, SDF) and `hardware/syn/dc/<block>_pt.tcl`
-(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/hardware/rtl` and `TARGET_DB=<your .db>`.
-The gate-level VCD can be produced by running the existing testbenches on the DC
-netlist with the SDF.
+(PrimeTime PX with a VCD or SAIF). Set `RTL=<repo>/hardware/rtl`, `TARGET_DB=<your .db files>`
+and, for a library in ns, `LIB_TIME=ns` (ASAP7 uses ps). ASAP7 comes as Liberty text; Library
+Compiler turns it into `.db`. The power script needs a VCD from a gate-level simulation of the
+netlist, with the netlist as instance `dut` in a testbench `tb`. The scripts use the settings that
+worked for the RAC; these generated files themselves have not been run on every block.

@@ -25,7 +25,14 @@ module rac (
     wire       s0  = pattern[3];
     wire [2:0] k   = pattern[2:0];
     wire [3:0] idx = first ? pattern : {1'b0, s0 ? k : ~k};
-    wire [15:0] e   = lut[16*idx +: 16];
+    wire [15:0] ent [0:15];
+    genvar gm;
+    generate
+        for (gm = 0; gm < 16; gm = gm + 1) begin : g_ent
+            assign ent[gm] = lut[16*gm +: 16];
+        end
+    endgenerate
+    wire [15:0] e   = ent[idx];
     wire        neg = ~first & ~s0;
     wire [15:0] v16 = {e[15] ^ neg, e[14:0]};
     wire [31:0] v32, sum;

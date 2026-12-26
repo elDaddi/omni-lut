@@ -87,7 +87,14 @@ module e12_walk #(
     reg [2:0]  slot;
     reg [15:0] pos, hi;
     reg [1:0]  md;
-    wire [2:0] code = ord[3*slot +: 3];
+    wire [2:0] ordc [0:4];
+    genvar gm;
+    generate
+        for (gm = 0; gm < 5; gm = gm + 1) begin : g_ordc
+            assign ordc[gm] = ord[3*gm +: 3];
+        end
+    endgenerate
+    wire [2:0] code = ordc[slot];
     wire use_tier = (md == 2'd0) ? (code == 3'd1) : (md == 2'd1) ? (code != 3'd1) : 1'b1;
 
     reg [31:0] iv;

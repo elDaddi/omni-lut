@@ -51,7 +51,7 @@ module rac #(
             assign ent[q] = lut[EB*q +: EB];
         end
     endgenerate
-    wire [EB-1:0] e = (INT_LUT == 0) ? lut[16*idx +: 16] : ent[idx];
+    wire [EB-1:0] e = ent[idx];
     wire        neg = ~first & ~s0;
     wire [31:0] base = mode_ws ? psum_in : acc;
     wire [31:0] sum;

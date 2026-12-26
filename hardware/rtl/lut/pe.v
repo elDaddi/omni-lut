@@ -66,6 +66,7 @@ module pe #(
     localparam SELW = (NRAC > 1) ? $clog2(NRAC) : 1;
     assign row_out = out_en ? psum_out[32*out_sel[SELW-1:0] +: 32] : 32'd0;
 
+    wire [4*NRAC-1:0] w_next;                // next fold's weights, see below
     always @(posedge clk) begin
         if (rst) begin
             lut_out   <= {16*EB{1'b0}};
@@ -86,7 +87,6 @@ module pe #(
     end
 
     // WS_OVERLAP: w_next holds the next fold's weights while w_out is in use
-    wire [4*NRAC-1:0] w_next;
     generate if (WS_OVERLAP != 0) begin : g_ovl
         reg [4*NRAC-1:0] w_next_q;
         reg              fold_q, pass_q;

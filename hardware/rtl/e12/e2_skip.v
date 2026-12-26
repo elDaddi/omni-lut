@@ -159,10 +159,17 @@ module e2_skip #(
     // ---- stage NSEG: lo_j, up, score
     wire [32*NSEG-1:0] cv  = pv[PL];
     wire               tg  = pth[PL];
+    wire [31:0] cva [0:NSEG-1];
+    genvar gm;
+    generate
+        for (gm = 0; gm < NSEG; gm = gm + 1) begin : g_cva
+            assign cva[gm] = cv[32*gm +: 32];
+        end
+    endgenerate
     wire [31:0] lo [0:J-1];
     generate
         for (j = 0; j < J; j = j + 1) begin : g_lo
-            wire [31:0] xa = tg ? M[j] : cv[32*c_lm[j] +: 32];
+            wire [31:0] xa = tg ? M[j] : cva[c_lm[j]];
             wire [31:0] xb = tg ? tau  : c_su[j];
             fp_add #(.EW(8), .MW(23)) u_s (.a(xa), .b({~xb[31], xb[30:0]}), .y(lo[j]));
             assign m_flat[32*j +: 32]  = M[j];
@@ -171,7 +178,7 @@ module e2_skip #(
     endgenerate
     wire [2:0]  jt  = c_jt;
     wire [31:0] up;
-    fp_add #(.EW(8), .MW(23)) u_up (.a(cv[32*c_lmt +: 32]), .b(c_sut), .y(up));
+    fp_add #(.EW(8), .MW(23)) u_up (.a(cva[c_lmt]), .b(c_sut), .y(up));
 
     reg [31:0] q_lo [0:J-1];
     reg [31:0] q_up, q_score;

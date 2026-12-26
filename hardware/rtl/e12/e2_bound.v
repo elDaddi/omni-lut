@@ -48,7 +48,14 @@ module e2_bound #(
     // ---- stage 1: B = |half-LUT read at pc| (plane >= 1: entries 0..7 hold the half-LUT)
     wire       s0  = pc[3];
     wire [2:0] kk  = s0 ? pc[2:0] : ~pc[2:0];
-    wire [15:0] v  = lut[16*kk +: 16];
+    wire [15:0] ent [0:7];
+    genvar gm;
+    generate
+        for (gm = 0; gm < 8; gm = gm + 1) begin : g_ent
+            assign ent[gm] = lut[16*gm +: 16];
+        end
+    endgenerate
+    wire [15:0] v  = ent[kk];
     wire [31:0] b32;
     fp16_to_fp32 u_cvt (.a({1'b0, v[14:0]}), .y(b32));
     reg  [31:0] b_q;

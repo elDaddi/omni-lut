@@ -68,7 +68,10 @@ entries. The RTL (`INT_LUT = 1`) must match this model bit for bit
 `lut_formats.py` models other formats for the entries, for accuracy only; none was adopted
 ([results](../../../results/extensions/E3_lut_formats.md)).
 
-Tests: `software/tests/test_e4_fixed.py`, `software/tests/test_lut_formats.py`.
+`batched.py` runs whole models on this arithmetic (option `e4_lut`: `int`, `fp16` or `exact`), one
+matrix product per bit-plane; its integer results equal `fixed.py` bit for bit.
+
+Tests: `software/tests/test_e4_fixed.py`, `software/tests/test_lut_batched.py`, `software/tests/test_lut_formats.py`.
 
 ## Tests (`software/tests/test_golden_model.py`, `software/tests/test_bqu.py`)
 

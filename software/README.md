@@ -147,6 +147,7 @@ python software/scripts/e3_exit_stats.py                                        
 
 # E3 integer LUT (e4): error on real tensors
 python software/scripts/e4_accuracy.py
+python software/scripts/ppl.py --config software/configs/e4_ppl_opt1.3b.yaml  # E3: perplexity with FP16 and integer tables, about 1 h per row on a laptop GPU
 python software/scripts/e3_lut_formats.py                                                # other formats for the entries
 python software/scripts/e3_lut_stats.py                                                  # size of the entries
 

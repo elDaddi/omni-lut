@@ -465,12 +465,25 @@ identical bits. RTL is bit-exact against the golden model (122 of 122 checks).
 tensors the 24-bit datapath's error is 0.56–1.17× that of the FP16-LUT datapath.
 16-bit entries are not enough (P·V error as large as the KV4 quantization error).*
 
+Whole-model perplexity with the tables' own arithmetic (OPT-1.3B, KV4 BCQ, WikiText-2, 2K-token
+windows, every Q·Kᵀ and P·V through the tables, weights in FP16):
+
+| Table entries | PPL |
+|---|---|
+| FP16 (the paper's) | 14.7247 |
+| 24-bit integers (E3) | 14.7273 |
+
+No accumulator overflowed; the largest sum needed 30 of the 32 bits. Sums of P·V can grow with
+the context, so contexts beyond 2K tokens still need this check. Not measured yet: the weight layers
+on integer tables, and E1 + E2 + E3 together.
+
 We also compared other number formats for the table entries (block floating point, mini-floats,
 power-of-two values, other rules for the grid). None was clearly better, so E3 keeps 24-bit integers:
 [LUT entry formats](results/extensions/E3_lut_formats.md).
 
 Code: `software/omnilut/lut/fixed.py`, `hardware/rtl/fix/`, RTL parameter `INT_LUT`;
-`hardware/scripts/*e4*`, `software/scripts/e4_accuracy.py`.
+`hardware/scripts/*e4*`, `software/scripts/e4_accuracy.py`. Perplexity: option `e4_lut`,
+`software/omnilut/lut/batched.py`, `software/configs/e4_ppl_opt1.3b.yaml`.
 
 #### E4: Batched decode in weight-stationary mode
 

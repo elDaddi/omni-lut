@@ -1,169 +1,213 @@
+<div align="center">
+
 # Omni-LUT: an open reimplementation
 
-An independent, from-scratch reimplementation of
+**From quantized KV cache to synthesized hardware, rebuilt from the paper's text**
 
-> **Omni-LUT: Energy-Efficient LUT-Based Accelerator with Hardware-Aware KV Cache Quantization** (ISCA 2026)
+[![Paper](https://img.shields.io/badge/paper-ISCA%202026-1f6feb)](https://doi.org/10.1109/ISCA66397.2026.00037)
+[![Hardware reference](https://img.shields.io/badge/docs-hardware%20reference-2ea043)](hardware/REFERENCE.md)
+![Python 3.11](https://img.shields.io/badge/python-3.11-3776ab)
+![Verilog](https://img.shields.io/badge/RTL-Verilog-8957e5)
 
-The paper has no public code. Everything in this repository is rebuilt from the
-paper's text and checked against the numbers the paper reports. The work is split into
-two tracks:
+[Results](#results) · [Installation](#installation) · [Quick start](#quick-start) ·
+[Reproduce the paper](#reproduce-the-papers-tables-and-figures) · [Hardware reference](hardware/REFERENCE.md) · [Citation](#citation)
 
-| Track | What | Folder | Details |
-|---|---|---|---|
-| **A** Software | KV-cache and W4 weight quantizers (BC-UQ, BCQ, AS-Bit), perplexity and zero-shot evaluation, bit-exact golden model of the LUT datapath | `software/` | [software/README.md](software/README.md) |
-| **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), synthesis in 7 nm (ASAP7), cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
+</div>
 
-**Results at a glance**
+This repository reimplements
 
-* **OPT-1.3B perplexity** (paper Tables II and III): every row is within 0.05 of the paper,
-  except KV3 with BC-UQ keys, which is 0.20 better.
-* **LLaMA2-7B perplexity**: every row is at or below the paper's value, with 4-bit weights too
-  (5.74 with BCQ keys and 5.62 with BC-UQ keys; paper 5.83 and 5.63).
-* **Zero-shot accuracy** (three-task average): within 0.2 points on OPT-6.7B and within
-  0.45 points on LLaMA2-7B.
-* **Simulator**: same peak throughput as the paper. The latency of Omni-LUT KV4 relative
-  to the FPE baseline (a 64×64 FP16 array) is within 0.02 of Fig. 14. OPT-6.7B with 8192
-  input and 512 output tokens takes 78.1 s, against about 84 s in the paper
-  ([all values, with their place in the paper](hardware/README.md#results)).
-* **RTL**: 64 of 64 checks are bit-exact against the golden model.
+> **Omni-LUT: Energy-Efficient LUT-based Accelerator with Hardware-Aware KV Cache Quantization** \
+> Cheng-Han Tsai, Kuan-Chen Chou, Yu-Hsin Wang, Chieh-Dun Wen, Tsung Tai Yeh. ISCA 2026.
+
+The paper has no public code. This is **not** the authors' repository: everything here is written from scratch
+and checked against the numbers the paper reports, including the ones we could not confirm.
+
+<p align="center"><img src="results/figures/architecture.png" width="430" alt="Omni-LUT architecture: BQU, unified buffer, one LGU per row, 32 by 4 PE array with weight FIFOs, accumulator and output buffer"></p>
+<p align="center"><em>The accelerator as built in our Verilog. Dashed: only in the simulator.</em></p>
+
+## Highlights
+
+* **Software.** The paper's quantizers for the KV cache and for 4-bit weights (BC-UQ, BCQ, AS-Bit), with perplexity and zero-shot evaluation on
+  OPT-1.3B, OPT-6.7B and LLaMA2-7B.
+* **Hardware.** The complete datapath in Verilog: table generator, 32×4 array with both dataflows, quantizer and KV-cache path. All 64 checks are
+  bit-exact against a Python golden model.
+* **Synthesis.** Design Compiler and PrimeTime on the open 7 nm library ASAP7. Every block meets 500 MHz.
+* **Simulator.** Cycles and energy of whole models. Its array cycles equal the Verilog cycle counts in 18 of 18 runs.
+* **One hardware reference.** Cycles, area and energy of every block down to one floating-point addition, each with its source:
+  [hardware/REFERENCE.md](hardware/REFERENCE.md).
+
+## How it works
+
+LLM inference has two kinds of matrix products: activations × weights, and activations × activations in attention (Q·Kᵀ and P·V).
+Omni-LUT runs both on one array that reads tables instead of multiplying.
+
+1. **Quantize into signs and scales.** Every number becomes `zp + Σ sᵢ·αᵢ` with signs `sᵢ = ±1`. Values use uniform scales computed per token
+   (**BC-UQ**). Keys use scales per channel, fitted offline (**BCQ**, the paper's Algorithm 1, or BC-UQ). **AS-Bit** gives the most sensitive key channels one more bit.
+2. **Build a table.** The **LGU** multiplies 4 activations by their scales and computes all their signed sums.
+3. **Look up and add.** Four sign bits select one entry, and a **RAC** adds it to a running sum. One table serves many outputs.
+4. **Write the KV cache.** The **BQU** turns new keys and values into signs, one vector per cycle.
+
+Prefill keeps the weights in the array (**WS**). Decode keeps the outputs in the array (**OS-V**).
+
+## Results
+
+### Accuracy
+
+| Model and metric | Setting | Ours | Paper |
+|---|---|---:|---:|
+| OPT-1.3B, WikiText-2 perplexity ↓ | KV4, BCQ keys | **14.73** | 14.74 |
+| | KV3, BCQ keys | **15.27** | 15.22 |
+| | W4 + KV4, BCQ keys | **15.16** | 15.19 |
+| LLaMA2-7B, WikiText-2 perplexity ↓ | FP16 | **5.47** | 5.47 |
+| | KV4, BC-UQ keys | **5.50** | 5.51 |
+| | W4 + KV4, BC-UQ keys | **5.62** | 5.63 |
+| OPT-6.7B, zero-shot average ↑ | KV4, BCQ keys | **69.31 %** | 69.20 % |
+| | W4 + KV4, BCQ keys | **68.50 %** | 68.36 % |
+| LLaMA2-7B, zero-shot average ↑ | KV4, BC-UQ keys | **74.42 %** | 74.20 % |
+| | W4 + KV4, BC-UQ keys | **73.19 %** | 73.55 % |
+
+All rows: [software/README.md](software/README.md#results).
 
 ![OPT-1.3B perplexity vs paper](results/figures/fig1_ppl_opt1.3b.png)
 
-## Repository layout
+### Hardware
 
-```
-software/            Track A (Python)
-  omnilut/             the package: KV hook, quantizers, calibration, evaluation, golden model
-  configs/             experiment configs (perplexity, zero-shot, ablations)
-  scripts/             entry points: ppl.py, zeroshot.py, diag_keys.py, fig_qkv.py
-  tests/
-hardware/            Track B
-  rtl/                 Verilog, with testbenches
-  syn/                 synthesis flow and results
-  sim/                 cycle and energy simulator (Python)
-  configs/             simulator configs and energy tables
-  scripts/             RTL tests, test-vector export, synthesis, simulator runs
-  tests/
-results/             raw logs of the large-model runs, figures/, make_figures.py
-```
+OPT-6.7B, 4-bit weights and KV cache, 8,192 input and 512 output tokens. Logic energy from our synthesis, DRAM and SRAM energy from
+[DRAMPower and CACTI](hardware/memory/README.md).
 
-Every command runs from the repository root. Each track folder has a README with its
-usage and full results; `software/omnilut/quant/`, `software/omnilut/lut/`,
-`hardware/rtl/`, `hardware/syn/` and `hardware/sim/` have READMEs of their own.
+| | Ours | Paper | |
+|---|---:|---:|---|
+| Peak throughput, W4 / KV3 | 4.1 / 5.46 TOPS | 4.1 / 5.46 TOPS | same |
+| Latency | 78.1 s | about 84 s | close |
+| Effective throughput | 1.70 TOPS | 1.78 TOPS | close |
+| Core area | 0.80 mm² | 0.53 mm² | 1.5× larger, other 7 nm library |
+| Total energy against FPE (FP16 array) | −38 % | −50 % | smaller saving |
+| Total energy against FIGLUT | −28 % | −38 % | smaller saving |
+| Compute energy, FPE / Omni-LUT | 1.42× | 2.55× | smaller saving |
+| Compute energy, FIGLUT / Omni-LUT | 1.01× | 1.46× | **not confirmed** |
 
-### Branches
-
-* `main`: the complete reproduction (both tracks). Start here.
-* `extensions`: `main` plus our own ideas beyond the paper, each behind an option that is
-  off by default. Its README has the results.
-* `track-a`, `track-b`: snapshots of 14 December 2026 with only the software track or only
-  the hardware track. `main` is newer; use it for current code and numbers.
-
-## What Omni-LUT is
-
-Omni-LUT runs both kinds of LLM matrix products on one LUT-based array:
-activation × weight (AW-GEMM) and activation × activation in attention
-(AA-GEMM: Q·Kᵀ and P·V). It has two halves.
-
-**KV cache quantization in binary-coding form.** Every quantized number is
-`zp + Σ sᵢ·αᵢ` with signs `sᵢ = ±1`, so it can be consumed by a lookup table.
-
-* Values: **BC-UQ**, uniform quantization written as bit-planes with
-  power-of-two scales, computed online per token.
-* Keys: per channel, with parameters fitted offline. Either **BCQ** (free
-  scales, the paper's Algorithm 1) or **BC-UQ**.
-* **AS-Bit**: the key channels with the largest query-weighted error
-  reduction get one extra bit.
-
-**A LUT-based accelerator.** A 32×4 array of PEs, each with 32 RAC
-(read-accumulate) units. The **LGU** (LUT Generation Unit) scales 4 activations
-by their α *before* building the table, so each row can have its own scale. The
-table is an 8-entry half-LUT that also covers the other 8 entries by flipping the
-sign. The **BQU** (Binary-coding Quantization Unit) encodes new K/V tokens into bit-planes
-online. The array uses a weight-stationary (WS) dataflow in prefill and OS-V
-(outputs stay in the array, weights come from FIFOs) in decode.
+Why the savings differ, and every other claim we checked: [hardware/REFERENCE.md, section 11](hardware/REFERENCE.md#11-claims-of-the-paper-checked).
 
 ## Installation
 
 Python 3.11 on Linux or Windows.
 
-```
+```bash
 conda create -n omnilut python=3.11 -y
 conda activate omnilut
-# For an NVIDIA GPU, install the CUDA build of PyTorch first (the default wheel is CPU-only)
+# NVIDIA GPU: install the CUDA build of PyTorch first (the default Windows wheel is CPU-only)
 pip install torch --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
-python -m pytest -q                # all unit tests; no model download needed
+python -m pytest -q                # all unit tests, no model download
 ```
 
-`requirements.txt` lists torch, transformers, datasets, accelerate, pyyaml, pytest and
-`lm_eval==0.4.13` (zero-shot only). The simulator needs only `pyyaml`; the figure
-scripts also need `matplotlib`. Models and WikiText-2 are downloaded from the
-Hugging Face Hub on first use (LLaMA2 requires accepting Meta's license there).
+* Models and WikiText-2 are downloaded from the Hugging Face Hub on first use. LLaMA2 requires accepting Meta's license there.
+* Scripts run in FP32 on CPU and in FP16 on CUDA. An 8 GB GPU fits OPT-125m and OPT-1.3B. OPT-6.7B and LLaMA2-7B need at least 16 GB.
+* The simulator needs only `pyyaml`; the figure scripts also need `matplotlib`; `lm_eval` is used for zero-shot only.
 
-Scripts run in FP32 on CPU and in FP16 on CUDA. An 8 GB GPU fits OPT-125m and
-OPT-1.3B; OPT-6.7B and LLaMA2-7B need at least 16 GB.
+Hardware tools, each only for its own step:
 
-Hardware tools, needed only for Track B:
-
-* RTL simulation: **Icarus Verilog** 12. See [hardware/rtl/README.md](hardware/rtl/README.md).
-* Latency validation: **Verilator** 5 on Linux or WSL.
-* Synthesis: Design Compiler, VCS and PrimeTime, or the open-source **Yosys**, **OpenSTA** and **7z**, on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
+| Step | Tool |
+|---|---|
+| Verilog simulation | Icarus Verilog 12 ([rtl/](hardware/rtl/README.md)) |
+| Cycle validation on the full array | Verilator 5, Linux or WSL |
+| Synthesis and power | Design Compiler, VCS and PrimeTime, or the open-source Yosys, OpenSTA and 7z ([syn/](hardware/syn/README.md)) |
 
 ## Quick start
 
-```
-python -m pytest -q                                                        # unit tests, both tracks
-python software/scripts/ppl.py --model facebook/opt-125m --max-chunks 4      # perplexity, quick check
-python software/scripts/ppl.py --config software/configs/a3_omni_opt1.3b.yaml  # paper Table II rows
-python hardware/scripts/run_rtl_tests.py                                   # RTL vs golden model
-python hardware/scripts/sim_compare.py --all                               # simulator vs FPE and FIGLUT
-python results/make_figures.py                                             # all figures -> results/figures/
+Run every command from the repository root.
+
+```bash
+python software/scripts/ppl.py --model facebook/opt-125m --max-chunks 4      # perplexity on a small model
+python hardware/scripts/worked_example.py                                    # one attention row by hand: every step, cycle and pJ
+python hardware/scripts/run_rtl_tests.py                                     # Verilog against the golden model
+python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml        # latency and energy of a whole model
 ```
 
-See [software/README.md](software/README.md), [hardware/README.md](hardware/README.md)
-and [results/README.md](results/README.md) for every command and result table.
+## Reproduce the paper's tables and figures
+
+| Paper | Command | Our result |
+|---|---|---|
+| Tables II, III: perplexity | `python software/scripts/ppl.py --config software/configs/a3_omni_opt1.3b.yaml` ([other models](software/README.md#perplexity)) | [software/README.md](software/README.md#results) |
+| Tables II, III: zero-shot | `python software/scripts/zeroshot.py ...` ([configs](software/README.md#zero-shot-accuracy)) | [software/README.md](software/README.md#results) |
+| Fig. 3: Q, K, V magnitudes | `python software/scripts/fig_qkv.py` | [fig6](results/figures/fig6_qkv_opt-1.3b_layer4.png) |
+| Fig. 4: AS-Bit sweep | `python software/scripts/ppl.py --config software/configs/fig4_asbit_opt.yaml` | [fig7](results/figures/fig7_asbit.png) |
+| Fig. 10: dataflows | `python hardware/scripts/sim_fig10.py` | [sim/README.md](hardware/sim/README.md) |
+| Table VI, Fig. 11, 12: energy | `python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml` | [fig4](results/figures/fig4_energy.png) |
+| Table VII: area | `python hardware/scripts/run_synth.py` (open-source flow) | [results_dc.md](hardware/syn/results_dc.md), [fig3](results/figures/fig3_area.png) |
+| Fig. 13, 14, 15: end to end | `python results/make_figures.py` | [fig8](results/figures/fig8_area_efficiency.png), [fig9](results/figures/fig9_end_to_end.png), [fig10](results/figures/fig10_accuracy_efficiency.png) |
+| Cycle validation (not in the paper) | `python hardware/scripts/run_latency_check.py` | [latency_check.md](results/latency/latency_check.md) |
+
+## Repository structure
+
+```
+software/            quantizers, calibration, evaluation, golden model
+  omnilut/             the Python package
+  configs/ scripts/ tests/
+hardware/
+  REFERENCE.md         cycles, area and energy of every block, with sources
+  rtl/                 Verilog and testbenches
+  syn/                 synthesis flow and results
+  sim/                 cycle and energy simulator
+  memory/              DRAM and SRAM energies and their sources
+  examples/            the 8×8 example
+  configs/ scripts/ tests/
+results/             logs of the large runs, figures, latency validation
+```
+
+| Document | Content |
+|---|---|
+| [hardware/REFERENCE.md](hardware/REFERENCE.md) | **start here for hardware numbers**: every block, the cycle formulas, a worked example, the paper's claims checked, questions and answers |
+| [software/README.md](software/README.md) | how to run the software, all accuracy tables, the weight fit |
+| [software/omnilut/quant/](software/omnilut/quant/README.md), [lut/](software/omnilut/lut/README.md) | the quantizers; the golden model and its number formats |
+| [hardware/README.md](hardware/README.md) | how to run RTL tests, synthesis and simulator; comparison with the paper |
+| [hardware/rtl/](hardware/rtl/README.md), [syn/](hardware/syn/README.md), [sim/](hardware/sim/README.md), [memory/](hardware/memory/README.md) | details of each part |
+| [results/README.md](results/README.md) | which log and figure backs which number |
+
+**Branches.** `main` is the reproduction. [`extensions`](../../tree/extensions) adds our own ideas beyond the paper, each behind an option that
+is off by default. `track-a` and `track-b` are snapshots of 14 December 2026; use `main` for current code.
 
 ## Differences from the paper
 
-Where the paper is silent we made a choice and documented it in the relevant README.
-The choices that affect reported numbers:
+Where the paper is silent we made a choice. These affect reported numbers:
 
-* **BCQ key calibration**: first token of each window always kept; offset fixed at the
-  BC-UQ midpoint (see [software/README.md](software/README.md)).
-* **W4 weights**: one (zp, α) set per input channel, shared by all outputs, as in the paper:
-  one LGU then serves the whole array in decode (Sec. IV-D). The paper does not say how the
-  scales are fitted. We fit them with error compensation on calibration text
-  (`w_fit: comp`), the idea of ShiftAddLLM, which the paper cites for this scale layout. On
-  LLaMA2-7B the scales are then tuned on training text so that the model's output stays close to
-  the FP16 model (`w_tune`; setting chosen on validation text). The
-  accuracy rows, the simulator and the RTL use this layout for all models.
-* **Value groups**: one scale per token per head vector, as in the BQU (`v_group_size`
-  64 on OPT-1.3B, 128 on OPT-6.7B and LLaMA2-7B).
-* **LLaMA keys** are quantized after RoPE (`key_rope: post`), as the LUT Q·Kᵀ reads them. Quantizing
-  them before RoPE changes perplexity by at most 0.07.
-* **Hardware**: FP16 LUT entries with an FP32 accumulator; the zero-point term is folded
-  into a full 16-entry LUT on the first bit-plane.
+* **BCQ key calibration.** The first token of each window is always kept, and the offset is fixed at the BC-UQ midpoint
+  ([details](software/README.md)).
+* **4-bit weights.** One (zp, α) set per input channel, shared by all outputs, as in the paper, so that one LGU serves the whole array in decode
+  (Sec. IV-D). The paper does not say how the scales are fitted. We fit them with error compensation on calibration text (`w_fit: comp`), the idea
+  of ShiftAddLLM, which the paper cites for this layout. On LLaMA2-7B the scales are then tuned on training text so that the output stays
+  close to the FP16 model (`w_tune`, chosen on validation text).
+* **Value groups.** One scale per token and head vector, as in the BQU (`v_group_size` 64 on OPT-1.3B, 128 on the others).
+* **LLaMA keys** are quantized after the rotary embedding (`key_rope: post`), as the Q·Kᵀ tables read them. Before it, perplexity changes by at most 0.07.
+* **Zero point in the table.** The paper adds it to a half table that is completed by sign flips, which would flip the zero point too. We store the
+  full 16-entry table on the first bit-plane.
+* **Number formats.** FP16 table entries, FP32 running sums.
 
-## Status
+## Limitations
 
-| Component | Status |
-|---|---|
-| KV hook, uniform baseline | done |
-| BC-UQ values (bit-exact with uniform) | done |
-| Calibrated BC-UQ / BCQ keys, AS-Bit | done; matches Table II and Fig. 4 trend |
-| W4 weights, zero-shot evaluation | done; matches Tables II and III on OPT-1.3B, OPT-6.7B, LLaMA2-7B |
-| Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
-| Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
-| RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Design Compiler, ASAP7, 500 MHz) | done; 0.80 mm² (paper 0.53), every block meets 500 MHz ([results_dc.md](hardware/syn/results_dc.md)) |
-| Power from simulated switching activity (VCS, PrimeTime PX) | done; 1.90 W for the core with every block busy |
-| Open-source synthesis (Yosys + ASAP7) | done, kept as a cross-check; 0.96 mm² |
+* No place and route: wires and the clock tree are missing from area and power.
+* DRAM and SRAM energies are calculated with public tools and datasheets. The SRAM value is for 22 nm.
+* The simulator's dataflow model has two settings tuned to the paper's Fig. 10.
+* The baselines FPE and FIGLUT are our models of them. Other baselines are quoted from the paper, not rerun.
 
-Known limitations: the core is 1.5× the paper's area, in an open 7 nm library instead of the
-paper's TSMC 7 nm; there is no place and route, so wires and the clock tree are missing from
-area and power; SRAM and DRAM energies are assumed values.
+## Citation
 
-Ideas beyond the paper are implemented and measured on the `extensions` branch: elastic
-bit-planes per token, value-row skipping, integer LUT entries and batched decode. This
-branch contains only the reproduction.
+If you use the method, please cite the original paper:
+
+```bibtex
+@inproceedings{tsai2026omnilut,
+  title     = {Omni-LUT: Energy-Efficient LUT-based Accelerator with Hardware-Aware KV Cache Quantization},
+  author    = {Tsai, Cheng-Han and Chou, Kuan-Chen and Wang, Yu-Hsin and Wen, Chieh-Dun and Yeh, Tsung Tai},
+  booktitle = {2026 ACM/IEEE 53rd Annual International Symposium on Computer Architecture (ISCA)},
+  year      = {2026},
+  doi       = {10.1109/ISCA66397.2026.00037}
+}
+```
+
+## Acknowledgements
+
+This work builds on [ASAP7](https://github.com/The-OpenROAD-Project/asap7), [Yosys](https://github.com/YosysHQ/yosys),
+[OpenSTA](https://github.com/parallaxsw/OpenSTA), [Icarus Verilog](https://github.com/steveicarus/iverilog),
+[Verilator](https://github.com/verilator/verilator), [DRAMPower](https://github.com/tukl-msd/DRAMPower), [CACTI](https://github.com/HewlettPackard/cacti),
+[Hugging Face Transformers](https://github.com/huggingface/transformers) and
+[lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness).

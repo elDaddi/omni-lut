@@ -1,6 +1,6 @@
 # DRAM and SRAM energies
 
-The synthesis covers only the logic. This folder replaces the assumed memory energies
+The synthesis covers only the logic. This folder replaces the earlier assumed memory energies
 (DRAM 4.5 pJ/bit, SRAM 0.02 / 0.025 pJ/bit) by values from named sources, following the
 paper's method (Sec. V-C: DRAMPower for LPDDR5 at 51.2 GB/s, SRAM macros).
 

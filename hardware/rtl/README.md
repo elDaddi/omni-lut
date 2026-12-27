@@ -30,6 +30,7 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `tb/tb_pe_row.v` | One array row (LGU + 4 PEs × 32 RACs). Checks every partial sum after every step in OS-V mode and the final outputs, then again in WS mode with `psum_in` from the golden partial sums. |
 | `tb/tb_bqu.v` | BQU on one golden case: every token's bit-planes, zp and α, and its latency; tokens back to back and with gaps. |
 | `tb/tb_kv.v` | End to end: K and V tokens → BQU → `kv_writer` → cache, then Q·Kᵀ and P·V on the array in OS-V and WS; every output checked. |
+| `tb/trace_core.v` | Prints what `tb_core`'s array does in every cycle, for the 8×8 example (`hardware/scripts/worked_example.py --rtl`). |
 | `tb/tb_core.v` | The whole core on one golden case in one dataflow (`+mode=ws` / `+mode=osv`); checks every output and prints the cycle count. Array size set by parameters (`-Ptb_core.ROWS=4`, ...). |
 
 Every file starts with a comment that says what the module does, its inputs and outputs, and its

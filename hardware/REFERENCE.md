@@ -442,6 +442,8 @@ With clock gating in all designs the savings would shrink again to about −38 %
 
 ## 12. Limits
 
+Every choice behind these numbers that the paper does not state: [ASSUMPTIONS.md](../ASSUMPTIONS.md).
+
 * No place and route: wires, clock tree and controller are missing from area and energy. They would raise both.
 * SRAM and DRAM energies are calculated, not measured on our design. The SRAM value is for 22 nm and unscaled. SRAM leakage and the
   DRAM interface on the chip are not counted.

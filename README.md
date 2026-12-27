@@ -142,6 +142,7 @@ python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml        # l
 ## Repository structure
 
 ```
+ASSUMPTIONS.md       what we assumed, why, and its effect
 software/            quantizers, calibration, evaluation, golden model
   omnilut/             the Python package
   configs/ scripts/ tests/
@@ -159,6 +160,7 @@ results/             logs of the large runs, figures, latency validation
 | Document | Content |
 |---|---|
 | [hardware/REFERENCE.md](hardware/REFERENCE.md) | **start here for hardware numbers**: every block, the cycle formulas, a worked example, the paper's claims checked, questions and answers |
+| [ASSUMPTIONS.md](ASSUMPTIONS.md) | everything the paper does not state: what we assumed, why, what changes if it is wrong |
 | [software/README.md](software/README.md) | how to run the software, all accuracy tables, the weight fit |
 | [software/omnilut/quant/](software/omnilut/quant/README.md), [lut/](software/omnilut/lut/README.md) | the quantizers; the golden model and its number formats |
 | [hardware/README.md](hardware/README.md) | how to run RTL tests, synthesis and simulator; comparison with the paper |
@@ -170,7 +172,8 @@ is off by default. `track-a` and `track-b` are snapshots of 14 December 2026; us
 
 ## Differences from the paper
 
-Where the paper is silent we made a choice. These affect reported numbers:
+Where the paper is silent we made a choice. All of them, with the reason, the effect if they are wrong, and which ones were tuned to a figure of the
+paper: [ASSUMPTIONS.md](ASSUMPTIONS.md). These affect reported numbers most:
 
 * **BCQ key calibration.** The first token of each window is always kept, and the offset is fixed at the BC-UQ midpoint
   ([details](software/README.md)).

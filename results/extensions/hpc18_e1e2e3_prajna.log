@@ -1,0 +1,39 @@
+# Prajna batch 18, one L40S (lane 439309), FP16, 2026-12-26/27. Configs software/configs/hpc18_*.yaml.
+# WikiText-2 test PPL, seqlen 2048 (OPT 140 chunks, LLaMA2-7B 166). BCQ keys AS-Bit 25%, BC-UQ values one head per group, LLaMA keys after RoPE.
+# E1 = KV3 + first token 8 planes + newest 64 tokens 4 planes. E2 = tau 8 (code e3_*). E3 = 24-bit integer tables (code e4_lut int24).
+# PENDING: opt13_e3 (E1+E2+E3 on OPT-1.3B, W FP16), job 439926.
+# columns: ppl | model | setting | tables | V rows skipped | K planes read/tier | dropped attention mean, max | accumulator bits | seconds
+# --- E3, weights FP16 (Q.K^T and P.V on the tables)
+RESULT ppl 10.9187 | opt-6.7b  | KV4      | fp16  | -      | -             | -                | -  | 2029.7
+RESULT ppl 10.9170 | opt-6.7b  | KV4      | int24 | -      | -             | -                | 30 | 1075.3
+RESULT ppl 11.0346 | opt-6.7b  | E1+E2    | fp16  | 0.3328 | 3.6631/4.0664 | 0.000635, 0.0727 | -  | 4037.4
+RESULT ppl 11.0359 | opt-6.7b  | E1+E2    | int24 | 0.3327 | 3.6631/4.0664 | 0.000635, 0.0735 | 30 | 3894.1
+RESULT ppl 5.6313  | llama2-7b | KV4      | fp16  | -      | -             | -                | -  | 2270.4
+RESULT ppl 5.6286  | llama2-7b | KV4      | int24 | -      | -             | -                | 31 | 1262.0
+RESULT ppl 5.6815  | llama2-7b | E1+E2    | fp16  | 0.3764 | 3.6887/4.0664 | 0.001210, 0.0551 | -  | 4779.0
+RESULT ppl 5.6816  | llama2-7b | E1+E2    | int24 | 0.3765 | 3.6886/4.0664 | 0.001209, 0.0547 | 31 | 4335.7
+# --- E3 with W4 weights, one scale set per input channel (all weight layers on the tables too)
+RESULT ppl 15.1209 | opt-1.3b  | W4KV4    | fp16  | -      | -             | -                | -  | 1698.5
+RESULT ppl 15.1169 | opt-1.3b  | W4KV4    | int24 | -      | -             | -                | 31 | 1017.8
+RESULT ppl 15.1234 | opt-1.3b  | W4KV4    | exact | -      | -             | -                | -  | 323.4
+RESULT ppl 15.3659 | opt-1.3b  | W4+E1+E2 | fp16  | 0.3611 | 3.6516/4.0664 | 0.000734, 0.0738 | -  | 3260.0
+RESULT ppl 15.3577 | opt-1.3b  | W4+E1+E2 | int24 | 0.3611 | 3.6515/4.0664 | 0.000734, 0.0701 | 31 | 2830.0
+RESULT ppl 11.1191 | opt-6.7b  | W4KV4    | fp16  | -      | -             | -                | -  | 3922.9
+RESULT ppl 11.1203 | opt-6.7b  | W4KV4    | int24 | -      | -             | -                | 30 | 2201.5
+RESULT ppl 5.7432  | llama2-7b | W4KV4    | fp16  | -      | -             | -                | -  | 4412.6
+RESULT ppl 5.7434  | llama2-7b | W4KV4    | int24 | -      | -             | -                | 31 | 2613.1
+# --- E2 rules (ordinary matmuls); "final" = E2 simple version
+RESULT ppl 10.9069 | opt-6.7b  | KV4+E2       | - | 0.5399 | 4.2633/5.0    | 0.003047, 0.1054 | - | 874.7
+RESULT ppl 10.8930 | opt-6.7b  | KV4+E2 final | - | 0.6521 | 5.0/5.0       | 0.008988, 0.1363 | - | 208.8
+RESULT ppl 11.0342 | opt-6.7b  | E1+E2        | - | 0.3327 | 3.6631/4.0664 | 0.000634, 0.0697 | - | 1169.3
+RESULT ppl 11.0086 | opt-6.7b  | E1+E2 final  | - | 0.6495 | 4.0664/4.0664 | 0.009073, 0.1385 | - | 357.1
+RESULT ppl 5.6317  | llama2-7b | KV4+E2       | - | 0.5727 | 4.3749/5.0    | 0.003664, 0.1011 | - | 1033.0
+RESULT ppl 5.6375  | llama2-7b | KV4+E2 final | - | 0.7726 | 5.0/5.0       | 0.014023, 0.1326 | - | 255.0
+RESULT ppl 5.6815  | llama2-7b | E1+E2        | - | 0.3764 | 3.6887/4.0664 | 0.001209, 0.0547 | - | 1390.7
+RESULT ppl 5.6845  | llama2-7b | E1+E2 final  | - | 0.7812 | 4.0664/4.0664 | 0.014602, 0.1434 | - | 431.7
+RESULT ppl 14.7301 | opt-1.3b  | KV4          | - | -      | -             | -                | - | 163.1
+RESULT ppl 14.7053 | opt-1.3b  | KV4+E2       | - | 0.5410 | 4.2507/5.0    | 0.003718, 0.1314 | - | 371.4
+RESULT ppl 14.7015 | opt-1.3b  | KV4+E2 final | - | 0.6459 | 5.0/5.0       | 0.009041, 0.1513 | - | 115.4
+RESULT ppl 14.9812 | opt-1.3b  | E1           | - | -      | -             | -                | - | 171.2
+RESULT ppl 14.9754 | opt-1.3b  | E1+E2        | - | 0.3777 | 3.6310/4.0664 | 0.000866, 0.0929 | - | 690.0
+RESULT ppl 14.9416 | opt-1.3b  | E1+E2 final  | - | 0.6443 | 4.0664/4.0664 | 0.008984, 0.1500 | - | 180.9

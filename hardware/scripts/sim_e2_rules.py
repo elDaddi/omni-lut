@@ -1,4 +1,4 @@
-"""E2's skip rule against the simpler rule that was tested and not adopted.
+"""E2's skip rule against the simpler rule of the E2 simple version (not the default).
 
     python hardware/scripts/sim_e2_rules.py --json results/extensions/e2_rules.json
 
@@ -9,9 +9,9 @@
 Same design, workloads and energy tables as sim_combinations.py (OPT-6.7B, W4,
 512 output tokens, one request), relative to the paper's design with KV4. The
 hardware reads every key plane with both rules. Skip shares are read from
-results/extensions/e2_final_rule_opt1.3b.jsonl: OPT-1.3B, 8 windows of 2,048
-tokens, tau = 8, applied to every context length. The rows of the bound rule
-therefore differ a little from sim_combinations.py, which uses OPT-6.7B's shares.
+results/extensions/hpc18_e1e2e3_prajna.log: OPT-6.7B, full WikiText-2 test set in
+windows of 2,048 tokens, tau = 8, applied to every context length. The rows of the
+bound rule match sim_combinations.py.
 """
 import argparse
 import json
@@ -19,7 +19,20 @@ import os
 
 from sim_combinations import CONTEXTS, ENERGY, ROOT, decode_kv_bytes, e12, load_config, make_config, run
 
-LOG = os.path.join(ROOT, "results", "extensions", "e2_final_rule_opt1.3b.jsonl")
+LOG = os.path.join(ROOT, "results", "extensions", "hpc18_e1e2e3_prajna.log")
+SETTINGS = {"KV4+E2": ("2", "bound"), "KV4+E2 final": ("2", "final"),
+            "E1+E2": ("12", "bound"), "E1+E2 final": ("12", "final")}
+
+
+def measured_shares(model="opt-6.7b"):
+    """Share of value rows skipped per (extensions, rule): the log's rows without table arithmetic."""
+    share = {}
+    for line in open(LOG, encoding="utf-8"):
+        if line.startswith("RESULT ppl"):
+            _, name, setting, tables, skipped = [x.strip() for x in line.split("|")][:5]
+            if name == model and tables == "-" and setting in SETTINGS:
+                share[SETTINGS[setting]] = float(skipped)
+    return share
 
 
 def main():
@@ -28,8 +41,7 @@ def main():
     a = ap.parse_args()
     a.json = a.json and os.path.abspath(a.json)
     os.chdir(ROOT)
-    share = {("12" if "e1" in r else "2", r["e3_rule"]): r["e3_v_rows_skipped"]
-             for r in map(json.loads, open(LOG, encoding="utf-8")) if "e3_rule" in r}
+    share = measured_shares()
 
     def simulate(combo, context, energy, rule=None):
         c = make_config(combo, context, energy, 1)

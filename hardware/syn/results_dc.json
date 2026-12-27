@@ -1,0 +1,465 @@
+{
+ "tools": "Design Compiler R-2020.09-SP3, VCS U-2023.03, PrimeTime PX T-2022.03-SP2",
+ "library": "ASAP7 RVT TT NLDM (202 cells)",
+ "period_ps": 2000,
+ "power": "gate-level simulation with gate delays (SDF), averaged over the recorded cycles",
+ "blocks": {
+  "pe": {
+   "desc": "PE: LUT register + 32 RACs + weight register + output select",
+   "area_um2": 4894.3,
+   "slack_ns": 0.0,
+   "power_mw": 11.9561,
+   "power_mw_no_delays": 4.1341,
+   "leakage_uw": 3.8055,
+   "cycles": 180,
+   "ops": 128,
+   "op": "accumulate cycles",
+   "pj_per_op": 33.6265
+  },
+  "lgu": {
+   "desc": "LUT Generation Unit, 3 stages (z folded in)",
+   "area_um2": 1963.7,
+   "slack_ns": 0.0,
+   "power_mw": 3.6711,
+   "power_mw_no_delays": 1.3764,
+   "leakage_uw": 1.6309,
+   "cycles": 180,
+   "ops": 128,
+   "op": "LUTs built",
+   "pj_per_op": 10.325
+  },
+  "fifo": {
+   "desc": "Weight FIFO of one PE (32 x 4 bit x 8)",
+   "area_um2": 452.4,
+   "slack_ns": 1.317,
+   "power_mw": 0.6902,
+   "power_mw_no_delays": 0.6735,
+   "leakage_uw": 0.3426,
+   "cycles": 180,
+   "ops": 128,
+   "op": "entries stored and read",
+   "pj_per_op": 1.9412
+  },
+  "acc_bank": {
+   "desc": "accumulator adders of one column (32 FP32)",
+   "area_um2": 3631.8,
+   "slack_ns": 0.0,
+   "power_mw": 11.2535,
+   "power_mw_no_delays": 3.6331,
+   "leakage_uw": 2.775,
+   "cycles": 64,
+   "ops": 64,
+   "op": "accumulate cycles",
+   "pj_per_op": 22.507
+  },
+  "bqu": {
+   "desc": "BQU, D = 128, 5 planes, pipelined",
+   "area_um2": 42784.9,
+   "slack_ns": 0.0,
+   "power_mw": 120.9706,
+   "power_mw_no_delays": 48.6444,
+   "leakage_uw": 33.0756,
+   "cycles": 50,
+   "ops": 39,
+   "op": "head vectors",
+   "pj_per_op": 310.181
+  },
+  "rac": {
+   "desc": "one RAC: LUT read + FP32 accumulate",
+   "area_um2": 137.5,
+   "slack_ns": 0.001,
+   "power_mw": 0.2885,
+   "power_mw_no_delays": 0.0971,
+   "leakage_uw": 0.1026,
+   "cycles": 180,
+   "ops": 128,
+   "op": "lookups",
+   "pj_per_op": 0.8114
+  },
+  "fp16_add": {
+   "desc": "FP16 adder",
+   "area_um2": 42.6,
+   "slack_ns": 0.008,
+   "power_mw": 0.1575,
+   "power_mw_no_delays": 0.042,
+   "leakage_uw": 0.0323,
+   "cycles": 180,
+   "ops": 180,
+   "op": "additions",
+   "pj_per_op": 0.315
+  },
+  "fp16_mul": {
+   "desc": "FP16 multiplier",
+   "area_um2": 68.8,
+   "slack_ns": 0.001,
+   "power_mw": 0.1798,
+   "power_mw_no_delays": 0.079,
+   "leakage_uw": 0.0591,
+   "cycles": 180,
+   "ops": 180,
+   "op": "multiplications",
+   "pj_per_op": 0.3596
+  },
+  "fp32_add": {
+   "desc": "FP32 adder",
+   "area_um2": 97.5,
+   "slack_ns": 0.001
+  },
+  "fpe_pe": {
+   "desc": "baseline: FPE PE, FP16 multiply + FP32 accumulate",
+   "area_um2": 274.8,
+   "slack_ns": 0.001,
+   "power_mw": 0.7944,
+   "power_mw_no_delays": 0.2637,
+   "leakage_uw": 0.2726,
+   "cycles": 180,
+   "ops": 179,
+   "op": "MACs",
+   "pj_per_op": 1.5977
+  },
+  "figlut_lgu": {
+   "desc": "baseline: FIGLUT LUT generator, 14 FP16 adds, 3 stages",
+   "area_um2": 564.9,
+   "slack_ns": 0.0,
+   "power_mw": 2.2153,
+   "power_mw_no_delays": 0.7366,
+   "leakage_uw": 0.4461,
+   "cycles": 180,
+   "ops": 180,
+   "op": "LUTs built",
+   "pj_per_op": 4.4306
+  },
+  "pe_e3": {
+   "desc": "E3 PE: 24-bit entries, 32 integer RACs",
+   "area_um2": 2186.5,
+   "slack_ns": 0.07,
+   "power_mw": 3.4585,
+   "power_mw_no_delays": 2.5734,
+   "leakage_uw": 1.6787,
+   "cycles": 180,
+   "ops": 128,
+   "op": "accumulate cycles",
+   "pj_per_op": 9.727
+  },
+  "lgu_e3": {
+   "desc": "E3 LGU: 8 converters + 24-bit integer table",
+   "area_um2": 1319.9,
+   "slack_ns": 0.0,
+   "power_mw": 2.1114,
+   "power_mw_no_delays": 1.1268,
+   "leakage_uw": 1.0355,
+   "cycles": 180,
+   "ops": 128,
+   "op": "LUTs built",
+   "pj_per_op": 5.9383
+  },
+  "acc_bank_e3": {
+   "desc": "E3 accumulator adders of one column (32 x 32-bit integer)",
+   "area_um2": 870.5,
+   "slack_ns": 0.565,
+   "power_mw": 1.9411,
+   "power_mw_no_delays": 1.6054,
+   "leakage_uw": 0.9102,
+   "cycles": 64,
+   "ops": 64,
+   "op": "accumulate cycles",
+   "pj_per_op": 3.8822
+  },
+  "fix_to_fp32": {
+   "desc": "E3 output converter, one lane",
+   "area_um2": 40.4,
+   "slack_ns": 0.164,
+   "power_mw": 0.0711,
+   "power_mw_no_delays": 0.0297,
+   "leakage_uw": 0.03,
+   "cycles": 256,
+   "ops": 256,
+   "op": "conversions",
+   "pj_per_op": 0.1422
+  },
+  "rac_e3": {
+   "desc": "one E3 RAC",
+   "area_um2": 56.5,
+   "slack_ns": 0.466
+  },
+  "fifo_e12": {
+   "desc": "E1 Weight FIFO with a 6-bit lane count",
+   "area_um2": 473.2,
+   "slack_ns": 1.273,
+   "power_mw": 0.6861,
+   "power_mw_no_delays": 0.6727,
+   "leakage_uw": 0.3582,
+   "cycles": 360,
+   "ops": 184,
+   "op": "entries stored and read",
+   "pj_per_op": 2.6847
+  },
+  "e1_lane_gate": {
+   "desc": "E1 read enables of one PE",
+   "area_um2": 4.4,
+   "slack_ns": 1.778
+  },
+  "e1_lane_count": {
+   "desc": "E1 lane counts of one step",
+   "area_um2": 421.4,
+   "slack_ns": 0.852
+  },
+  "fp16_exp_shift": {
+   "desc": "E1 exponent shifter",
+   "area_um2": 11.3,
+   "slack_ns": 1.232
+  },
+  "bqu_e12": {
+   "desc": "E1 BQU, D = 128, 9 planes",
+   "area_um2": 72162.6,
+   "slack_ns": 0.0,
+   "power_mw": 201.257,
+   "power_mw_no_delays": 71.5496,
+   "leakage_uw": 55.674,
+   "cycles": 54,
+   "ops": 39,
+   "op": "head vectors",
+   "pj_per_op": 557.3271
+  },
+  "sideband_fifo": {
+   "desc": "E2 side FIFO (12 bit x 8)",
+   "area_um2": 47.8,
+   "slack_ns": 1.661,
+   "power_mw": 0.0689,
+   "power_mw_no_delays": 0.0674,
+   "leakage_uw": 0.0352,
+   "cycles": 353,
+   "ops": 184,
+   "op": "entries stored and read",
+   "pj_per_op": 0.2644
+  },
+  "e2_bound": {
+   "desc": "E2 bound unit",
+   "area_um2": 1721.9,
+   "slack_ns": 0.0,
+   "power_mw": 1.8867,
+   "power_mw_no_delays": 1.7833,
+   "leakage_uw": 1.2355,
+   "cycles": 415,
+   "ops": 184,
+   "op": "steps",
+   "pj_per_op": 8.5107
+  },
+  "e2_skip": {
+   "desc": "E2 skip unit, one lane with the table",
+   "area_um2": 2011.7,
+   "slack_ns": 0.0,
+   "power_mw": 2.7314,
+   "power_mw_no_delays": 2.1029,
+   "leakage_uw": 1.4796,
+   "cycles": 609,
+   "ops": 560,
+   "op": "tokens",
+   "pj_per_op": 5.9408
+  },
+  "e2_skip_1slot": {
+   "desc": "E2 skip unit, one lane without the table",
+   "area_um2": 1568.9,
+   "slack_ns": 0.0,
+   "power_mw": 2.0411,
+   "power_mw_no_delays": 1.4348,
+   "leakage_uw": 1.1379,
+   "cycles": 700,
+   "ops": 560,
+   "op": "tokens",
+   "pj_per_op": 5.1028
+  },
+  "e12_walk": {
+   "desc": "E1 / E2 address generator",
+   "area_um2": 112.4,
+   "slack_ns": 0.044
+  },
+  "e2_final": {
+   "desc": "E2 simple version, 32 lanes",
+   "area_um2": 1578.0,
+   "slack_ns": 0.001,
+   "power_mw": 2.0727,
+   "power_mw_no_delays": 1.9518,
+   "leakage_uw": 1.1555,
+   "cycles": 79,
+   "ops": 36,
+   "op": "cycles with up to 32 scores",
+   "pj_per_op": 9.0968
+  }
+ },
+ "core": {
+  "base": {
+   "parts": [
+    {
+     "part": "PE array (128 PEs x 32 RACs)",
+     "block": "pe",
+     "count": 128,
+     "area_mm2": 0.6265,
+     "power_mw": 1530.4
+    },
+    {
+     "part": "LGUs (32)",
+     "block": "lgu",
+     "count": 32,
+     "area_mm2": 0.0628,
+     "power_mw": 117.5
+    },
+    {
+     "part": "BQU",
+     "block": "bqu",
+     "count": 1,
+     "area_mm2": 0.0428,
+     "power_mw": 121.0
+    },
+    {
+     "part": "Weight FIFOs (128)",
+     "block": "fifo",
+     "count": 128,
+     "area_mm2": 0.0579,
+     "power_mw": 88.3
+    },
+    {
+     "part": "Accumulator adders (4 x 32 FP32)",
+     "block": "acc_bank",
+     "count": 4,
+     "area_mm2": 0.0145,
+     "power_mw": 45.0
+    }
+   ],
+   "area_mm2": 0.8045,
+   "power_mw": 1902.2,
+   "leakage_mw": 0.6273
+  },
+  "e3": {
+   "parts": [
+    {
+     "part": "PE array (128 PEs x 32 RACs)",
+     "block": "pe_e3",
+     "count": 128,
+     "area_mm2": 0.2799,
+     "power_mw": 442.7
+    },
+    {
+     "part": "LGUs (32)",
+     "block": "lgu_e3",
+     "count": 32,
+     "area_mm2": 0.0422,
+     "power_mw": 67.6
+    },
+    {
+     "part": "BQU",
+     "block": "bqu",
+     "count": 1,
+     "area_mm2": 0.0428,
+     "power_mw": 121.0
+    },
+    {
+     "part": "Weight FIFOs (128)",
+     "block": "fifo",
+     "count": 128,
+     "area_mm2": 0.0579,
+     "power_mw": 88.3
+    },
+    {
+     "part": "Accumulator adders (4 x 32)",
+     "block": "acc_bank_e3",
+     "count": 4,
+     "area_mm2": 0.0035,
+     "power_mw": 7.8
+    },
+    {
+     "part": "Output converters (128)",
+     "block": "fix_to_fp32",
+     "count": 128,
+     "area_mm2": 0.0052,
+     "power_mw": 9.1
+    }
+   ],
+   "area_mm2": 0.4315,
+   "power_mw": 736.4,
+   "leakage_mw": 0.3324
+  }
+ },
+ "e12": {
+  "lanes": 32,
+  "parts": [
+   {
+    "part": "Weight FIFOs: + 6-bit lane count",
+    "block": "fifo_e12",
+    "count": 128,
+    "area_mm2": 0.002662,
+    "power_mw": -0.5248
+   },
+   {
+    "part": "read enables, one per PE",
+    "block": "e1_lane_gate",
+    "count": 128,
+    "area_mm2": 0.000563,
+    "power_mw": 0.1243,
+    "estimate": true
+   },
+   {
+    "part": "lane counts of one step",
+    "block": "e1_lane_count",
+    "count": 1,
+    "area_mm2": 0.000421,
+    "power_mw": 0.2682,
+    "estimate": true
+   },
+   {
+    "part": "exponent shifters",
+    "block": "fp16_exp_shift",
+    "count": 4,
+    "area_mm2": 4.5e-05,
+    "power_mw": 0.0287,
+    "estimate": true
+   },
+   {
+    "part": "BQU: 9 planes instead of 5",
+    "block": "bqu_e12",
+    "count": 1,
+    "area_mm2": 0.029378,
+    "power_mw": 80.2864
+   },
+   {
+    "part": "E2 side FIFO",
+    "block": "sideband_fifo",
+    "count": 1,
+    "area_mm2": 4.8e-05,
+    "power_mw": 0.0689
+   },
+   {
+    "part": "E2 bound unit",
+    "block": "e2_bound",
+    "count": 1,
+    "area_mm2": 0.001722,
+    "power_mw": 1.8867
+   },
+   {
+    "part": "E2 skip unit: shared table",
+    "block": "e2_skip",
+    "count": 1,
+    "area_mm2": 0.000443,
+    "power_mw": 0.6903
+   },
+   {
+    "part": "E2 skip unit, one per lane",
+    "block": "e2_skip_1slot",
+    "count": 32,
+    "area_mm2": 0.050205,
+    "power_mw": 65.3152
+   },
+   {
+    "part": "address generator",
+    "block": "e12_walk",
+    "count": 1,
+    "area_mm2": 0.000112,
+    "power_mw": 0.1306,
+    "estimate": true
+   }
+  ],
+  "area_mm2": 0.0856,
+  "power_mw": 148.3,
+  "area_mm2_simple": 0.0348
+ }
+}

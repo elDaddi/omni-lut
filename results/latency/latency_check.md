@@ -253,7 +253,7 @@ every value. The paper does not state its operation count. The reported figures 
 |---|---|
 | Array cycles, WS and OS-V | Verified against the Verilog design |
 | DRAM time | Modelled: 51.2 GB/s peak bandwidth, no refresh |
-| Clock | 500 MHz, the paper's value. Our open-source synthesis flow does not reach it; with Design Compiler the RAC does, the other blocks have not been run yet (see `hardware/syn/results_dc.md`) |
+| Clock | 500 MHz, the paper's value. With Design Compiler and ASAP7 every block reaches it, without wires (see `hardware/syn/results_dc.md`) |
 | Softmax and LayerNorm unit | Modelled with 64 lanes; 6.6 s, reported separately and not part of the 78.1 s |
 | OS mode, FPE and FIGLUT baselines | Simulator |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core from the synthesized FIFO's area per bit |

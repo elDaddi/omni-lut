@@ -9,10 +9,10 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 69.07,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 68.37,
+  "total_j_synthesis": 76.11,
   "energy_change_synthesis": 0.0
  },
  {
@@ -27,11 +27,11 @@
   "decode_speedup": 1.00632,
   "total_speedup": 1.00632,
   "kv_bytes_rel": 0.7779,
-  "core_mm2": 0.9997,
-  "total_j_assumed": 68.43,
-  "energy_change_assumed": -0.0092,
-  "total_j_synthesis": 67.59,
-  "energy_change_synthesis": -0.0114
+  "core_mm2": 0.8377,
+  "total_j_assumed": 68.44,
+  "energy_change_assumed": -0.009,
+  "total_j_synthesis": 75.28,
+  "energy_change_synthesis": -0.011
  },
  {
   "context": 1024,
@@ -45,11 +45,11 @@
   "decode_speedup": 1.02138,
   "total_speedup": 1.01948,
   "kv_bytes_rel": 0.7324,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 68.32,
-  "energy_change_assumed": -0.0108,
-  "total_j_synthesis": 67.46,
-  "energy_change_synthesis": -0.0133
+  "core_mm2": 0.857,
+  "total_j_assumed": 68.35,
+  "energy_change_assumed": -0.0105,
+  "total_j_synthesis": 75.17,
+  "energy_change_synthesis": -0.0124
  },
  {
   "context": 1024,
@@ -63,11 +63,11 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 68.54,
-  "energy_change_assumed": -0.0076,
-  "total_j_synthesis": 65.9,
-  "energy_change_synthesis": -0.0361
+  "core_mm2": 0.4315,
+  "total_j_assumed": 68.53,
+  "energy_change_assumed": -0.0079,
+  "total_j_synthesis": 68.09,
+  "energy_change_synthesis": -0.1055
  },
  {
   "context": 1024,
@@ -81,11 +81,11 @@
   "decode_speedup": 6.28376,
   "total_speedup": 4.29937,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 9.86,
   "energy_change_assumed": -0.8573,
-  "total_j_synthesis": 12.01,
-  "energy_change_synthesis": -0.8244
+  "total_j_synthesis": 19.91,
+  "energy_change_synthesis": -0.7384
  },
  {
   "context": 1024,
@@ -100,11 +100,11 @@
   "decode_speedup": 1.01256,
   "total_speedup": 1.01202,
   "kv_bytes_rel": 0.6497,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 68.21,
-  "energy_change_assumed": -0.0125,
-  "total_j_synthesis": 67.16,
-  "energy_change_synthesis": -0.0177
+  "core_mm2": 0.8901,
+  "total_j_assumed": 68.24,
+  "energy_change_assumed": -0.0119,
+  "total_j_synthesis": 74.83,
+  "energy_change_synthesis": -0.0168
  },
  {
   "context": 1024,
@@ -119,11 +119,11 @@
   "decode_speedup": 1.00632,
   "total_speedup": 1.00632,
   "kv_bytes_rel": 0.7779,
-  "core_mm2": 0.5407,
+  "core_mm2": 0.4647,
   "total_j_assumed": 68.04,
   "energy_change_assumed": -0.0149,
-  "total_j_synthesis": 65.14,
-  "energy_change_synthesis": -0.0472
+  "total_j_synthesis": 67.31,
+  "energy_change_synthesis": -0.1157
  },
  {
   "context": 1024,
@@ -138,11 +138,11 @@
   "decode_speedup": 6.54148,
   "total_speedup": 4.41856,
   "kv_bytes_rel": 0.7779,
-  "core_mm2": 0.9997,
+  "core_mm2": 0.8377,
   "total_j_assumed": 9.11,
   "energy_change_assumed": -0.8681,
-  "total_j_synthesis": 11.23,
-  "energy_change_synthesis": -0.8358
+  "total_j_synthesis": 19.07,
+  "energy_change_synthesis": -0.7494
  },
  {
   "context": 1024,
@@ -157,11 +157,11 @@
   "decode_speedup": 1.02138,
   "total_speedup": 1.01948,
   "kv_bytes_rel": 0.7324,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 68.0,
-  "energy_change_assumed": -0.0154,
-  "total_j_synthesis": 65.01,
-  "energy_change_synthesis": -0.0492
+  "core_mm2": 0.484,
+  "total_j_assumed": 68.02,
+  "energy_change_assumed": -0.0152,
+  "total_j_synthesis": 67.18,
+  "energy_change_synthesis": -0.1174
  },
  {
   "context": 1024,
@@ -176,11 +176,11 @@
   "decode_speedup": 7.23557,
   "total_speedup": 4.68413,
   "kv_bytes_rel": 0.7324,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 8.94,
-  "energy_change_assumed": -0.8706,
-  "total_j_synthesis": 11.1,
-  "energy_change_synthesis": -0.8377
+  "core_mm2": 0.857,
+  "total_j_assumed": 8.95,
+  "energy_change_assumed": -0.8705,
+  "total_j_synthesis": 18.97,
+  "energy_change_synthesis": -0.7508
  },
  {
   "context": 1024,
@@ -195,11 +195,11 @@
   "decode_speedup": 6.28376,
   "total_speedup": 4.29937,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 9.31,
-  "energy_change_assumed": -0.8652,
-  "total_j_synthesis": 9.48,
-  "energy_change_synthesis": -0.8613
+  "core_mm2": 0.4315,
+  "total_j_assumed": 9.29,
+  "energy_change_assumed": -0.8655,
+  "total_j_synthesis": 11.72,
+  "energy_change_synthesis": -0.846
  },
  {
   "context": 1024,
@@ -215,11 +215,11 @@
   "decode_speedup": 1.01256,
   "total_speedup": 1.01202,
   "kv_bytes_rel": 0.6497,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 68.02,
-  "energy_change_assumed": -0.0152,
-  "total_j_synthesis": 64.72,
-  "energy_change_synthesis": -0.0534
+  "core_mm2": 0.5171,
+  "total_j_assumed": 68.05,
+  "energy_change_assumed": -0.0147,
+  "total_j_synthesis": 66.88,
+  "energy_change_synthesis": -0.1213
  },
  {
   "context": 1024,
@@ -235,11 +235,11 @@
   "decode_speedup": 6.8145,
   "total_speedup": 4.53045,
   "kv_bytes_rel": 0.6497,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 8.71,
-  "energy_change_assumed": -0.8739,
-  "total_j_synthesis": 10.8,
-  "energy_change_synthesis": -0.8421
+  "core_mm2": 0.8901,
+  "total_j_assumed": 8.72,
+  "energy_change_assumed": -0.8737,
+  "total_j_synthesis": 18.63,
+  "energy_change_synthesis": -0.7553
  },
  {
   "context": 1024,
@@ -255,11 +255,11 @@
   "decode_speedup": 6.54148,
   "total_speedup": 4.41856,
   "kv_bytes_rel": 0.7779,
-  "core_mm2": 0.5407,
-  "total_j_assumed": 8.6,
-  "energy_change_assumed": -0.8755,
-  "total_j_synthesis": 8.72,
-  "energy_change_synthesis": -0.8724
+  "core_mm2": 0.4647,
+  "total_j_assumed": 8.58,
+  "energy_change_assumed": -0.8757,
+  "total_j_synthesis": 10.94,
+  "energy_change_synthesis": -0.8562
  },
  {
   "context": 1024,
@@ -275,11 +275,11 @@
   "decode_speedup": 7.23557,
   "total_speedup": 4.68413,
   "kv_bytes_rel": 0.7324,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 8.44,
-  "energy_change_assumed": -0.8778,
-  "total_j_synthesis": 8.59,
-  "energy_change_synthesis": -0.8744
+  "core_mm2": 0.484,
+  "total_j_assumed": 8.43,
+  "energy_change_assumed": -0.878,
+  "total_j_synthesis": 10.82,
+  "energy_change_synthesis": -0.8579
  },
  {
   "context": 1024,
@@ -296,11 +296,11 @@
   "decode_speedup": 6.8145,
   "total_speedup": 4.53045,
   "kv_bytes_rel": 0.6497,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 8.25,
-  "energy_change_assumed": -0.8806,
-  "total_j_synthesis": 8.3,
-  "energy_change_synthesis": -0.8787
+  "core_mm2": 0.5171,
+  "total_j_assumed": 8.24,
+  "energy_change_assumed": -0.8807,
+  "total_j_synthesis": 10.52,
+  "energy_change_synthesis": -0.8618
  },
  {
   "context": 8192,
@@ -312,10 +312,10 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 102.22,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 114.19,
+  "total_j_synthesis": 165.4,
   "energy_change_synthesis": 0.0
  },
  {
@@ -330,11 +330,11 @@
   "decode_speedup": 1.07451,
   "total_speedup": 1.05941,
   "kv_bytes_rel": 0.7667,
-  "core_mm2": 0.9997,
-  "total_j_assumed": 96.42,
-  "energy_change_assumed": -0.0568,
-  "total_j_synthesis": 107.8,
-  "energy_change_synthesis": -0.056
+  "core_mm2": 0.8377,
+  "total_j_assumed": 96.44,
+  "energy_change_assumed": -0.0565,
+  "total_j_synthesis": 157.14,
+  "energy_change_synthesis": -0.0499
  },
  {
   "context": 8192,
@@ -348,11 +348,11 @@
   "decode_speedup": 1.11284,
   "total_speedup": 1.06527,
   "kv_bytes_rel": 0.7304,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 96.27,
-  "energy_change_assumed": -0.0582,
-  "total_j_synthesis": 108.19,
-  "energy_change_synthesis": -0.0526
+  "core_mm2": 0.857,
+  "total_j_assumed": 96.33,
+  "energy_change_assumed": -0.0576,
+  "total_j_synthesis": 159.18,
+  "energy_change_synthesis": -0.0376
  },
  {
   "context": 8192,
@@ -366,11 +366,11 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 98.69,
-  "energy_change_assumed": -0.0345,
-  "total_j_synthesis": 97.85,
-  "energy_change_synthesis": -0.1431
+  "core_mm2": 0.4315,
+  "total_j_assumed": 98.57,
+  "energy_change_assumed": -0.0357,
+  "total_j_synthesis": 112.35,
+  "energy_change_synthesis": -0.3207
  },
  {
   "context": 8192,
@@ -384,11 +384,11 @@
   "decode_speedup": 2.61732,
   "total_speedup": 1.5959,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 43.01,
   "energy_change_assumed": -0.5793,
-  "total_j_synthesis": 57.83,
-  "energy_change_synthesis": -0.4936
+  "total_j_synthesis": 109.19,
+  "energy_change_synthesis": -0.3398
  },
  {
   "context": 8192,
@@ -403,11 +403,11 @@
   "decode_speedup": 1.12814,
   "total_speedup": 1.0903,
   "kv_bytes_rel": 0.6394,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 93.85,
-  "energy_change_assumed": -0.0819,
-  "total_j_synthesis": 104.99,
-  "energy_change_synthesis": -0.0806
+  "core_mm2": 0.8901,
+  "total_j_assumed": 93.93,
+  "energy_change_assumed": -0.0811,
+  "total_j_synthesis": 154.23,
+  "energy_change_synthesis": -0.0675
  },
  {
   "context": 8192,
@@ -422,11 +422,11 @@
   "decode_speedup": 1.07451,
   "total_speedup": 1.05941,
   "kv_bytes_rel": 0.7667,
-  "core_mm2": 0.5407,
-  "total_j_assumed": 93.28,
-  "energy_change_assumed": -0.0875,
-  "total_j_synthesis": 92.07,
-  "energy_change_synthesis": -0.1937
+  "core_mm2": 0.4647,
+  "total_j_assumed": 93.19,
+  "energy_change_assumed": -0.0883,
+  "total_j_synthesis": 106.04,
+  "energy_change_synthesis": -0.3589
  },
  {
   "context": 8192,
@@ -441,11 +441,11 @@
   "decode_speedup": 3.19756,
   "total_speedup": 1.75277,
   "kv_bytes_rel": 0.7667,
-  "core_mm2": 0.9997,
-  "total_j_assumed": 37.09,
-  "energy_change_assumed": -0.6371,
-  "total_j_synthesis": 51.44,
-  "energy_change_synthesis": -0.5495
+  "core_mm2": 0.8377,
+  "total_j_assumed": 37.11,
+  "energy_change_assumed": -0.637,
+  "total_j_synthesis": 100.93,
+  "energy_change_synthesis": -0.3898
  },
  {
   "context": 8192,
@@ -460,11 +460,11 @@
   "decode_speedup": 1.11284,
   "total_speedup": 1.06527,
   "kv_bytes_rel": 0.7304,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 93.16,
-  "energy_change_assumed": -0.0887,
-  "total_j_synthesis": 91.92,
-  "energy_change_synthesis": -0.195
+  "core_mm2": 0.484,
+  "total_j_assumed": 93.11,
+  "energy_change_assumed": -0.0891,
+  "total_j_synthesis": 106.36,
+  "energy_change_synthesis": -0.3569
  },
  {
   "context": 8192,
@@ -479,11 +479,11 @@
   "decode_speedup": 3.56292,
   "total_speedup": 1.76888,
   "kv_bytes_rel": 0.7304,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 36.89,
-  "energy_change_assumed": -0.6391,
-  "total_j_synthesis": 51.83,
-  "energy_change_synthesis": -0.5462
+  "core_mm2": 0.857,
+  "total_j_assumed": 36.93,
+  "energy_change_assumed": -0.6388,
+  "total_j_synthesis": 102.98,
+  "energy_change_synthesis": -0.3774
  },
  {
   "context": 8192,
@@ -498,11 +498,11 @@
   "decode_speedup": 2.61732,
   "total_speedup": 1.5959,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 39.46,
-  "energy_change_assumed": -0.614,
-  "total_j_synthesis": 41.43,
-  "energy_change_synthesis": -0.6372
+  "core_mm2": 0.4315,
+  "total_j_assumed": 39.34,
+  "energy_change_assumed": -0.6151,
+  "total_j_synthesis": 55.98,
+  "energy_change_synthesis": -0.6615
  },
  {
   "context": 8192,
@@ -518,11 +518,11 @@
   "decode_speedup": 1.12814,
   "total_speedup": 1.0903,
   "kv_bytes_rel": 0.6394,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 91.1,
-  "energy_change_assumed": -0.1088,
-  "total_j_synthesis": 89.29,
-  "energy_change_synthesis": -0.2181
+  "core_mm2": 0.5171,
+  "total_j_assumed": 91.09,
+  "energy_change_assumed": -0.1089,
+  "total_j_synthesis": 103.24,
+  "energy_change_synthesis": -0.3758
  },
  {
   "context": 8192,
@@ -538,11 +538,11 @@
   "decode_speedup": 3.72454,
   "total_speedup": 1.83895,
   "kv_bytes_rel": 0.6394,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 34.36,
-  "energy_change_assumed": -0.6639,
-  "total_j_synthesis": 48.62,
-  "energy_change_synthesis": -0.5742
+  "core_mm2": 0.8901,
+  "total_j_assumed": 34.41,
+  "energy_change_assumed": -0.6634,
+  "total_j_synthesis": 98.02,
+  "energy_change_synthesis": -0.4073
  },
  {
   "context": 8192,
@@ -558,11 +558,11 @@
   "decode_speedup": 3.19756,
   "total_speedup": 1.75277,
   "kv_bytes_rel": 0.7667,
-  "core_mm2": 0.5407,
-  "total_j_assumed": 33.83,
-  "energy_change_assumed": -0.669,
-  "total_j_synthesis": 35.65,
-  "energy_change_synthesis": -0.6878
+  "core_mm2": 0.4647,
+  "total_j_assumed": 33.74,
+  "energy_change_assumed": -0.67,
+  "total_j_synthesis": 49.67,
+  "energy_change_synthesis": -0.6997
  },
  {
   "context": 8192,
@@ -578,11 +578,11 @@
   "decode_speedup": 3.56292,
   "total_speedup": 1.76888,
   "kv_bytes_rel": 0.7304,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 33.59,
-  "energy_change_assumed": -0.6714,
-  "total_j_synthesis": 35.5,
-  "energy_change_synthesis": -0.6891
+  "core_mm2": 0.484,
+  "total_j_assumed": 33.52,
+  "energy_change_assumed": -0.672,
+  "total_j_synthesis": 50.0,
+  "energy_change_synthesis": -0.6977
  },
  {
   "context": 8192,
@@ -599,11 +599,11 @@
   "decode_speedup": 3.72454,
   "total_speedup": 1.83895,
   "kv_bytes_rel": 0.6394,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 31.32,
-  "energy_change_assumed": -0.6936,
-  "total_j_synthesis": 32.87,
-  "energy_change_synthesis": -0.7122
+  "core_mm2": 0.5171,
+  "total_j_assumed": 31.27,
+  "energy_change_assumed": -0.694,
+  "total_j_synthesis": 46.87,
+  "energy_change_synthesis": -0.7166
  },
  {
   "context": 32768,
@@ -615,10 +615,10 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 245.44,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 326.13,
+  "total_j_synthesis": 607.23,
   "energy_change_synthesis": 0.0
  },
  {
@@ -633,11 +633,11 @@
   "decode_speedup": 1.18004,
   "total_speedup": 1.1282,
   "kv_bytes_rel": 0.7652,
-  "core_mm2": 0.9997,
-  "total_j_assumed": 215.24,
-  "energy_change_assumed": -0.123,
-  "total_j_synthesis": 287.51,
-  "energy_change_synthesis": -0.1184
+  "core_mm2": 0.8377,
+  "total_j_assumed": 215.32,
+  "energy_change_assumed": -0.1227,
+  "total_j_synthesis": 541.82,
+  "energy_change_synthesis": -0.1077
  },
  {
   "context": 32768,
@@ -651,11 +651,11 @@
   "decode_speedup": 1.262,
   "total_speedup": 1.07344,
   "kv_bytes_rel": 0.7301,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 222.0,
-  "energy_change_assumed": -0.0955,
-  "total_j_synthesis": 302.65,
-  "energy_change_synthesis": -0.072
+  "core_mm2": 0.857,
+  "total_j_assumed": 222.2,
+  "energy_change_assumed": -0.0947,
+  "total_j_synthesis": 582.94,
+  "energy_change_synthesis": -0.04
  },
  {
   "context": 32768,
@@ -669,11 +669,11 @@
   "decode_speedup": 1.0,
   "total_speedup": 1.0,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 226.03,
-  "energy_change_assumed": -0.0791,
-  "total_j_synthesis": 236.33,
-  "energy_change_synthesis": -0.2753
+  "core_mm2": 0.4315,
+  "total_j_assumed": 225.37,
+  "energy_change_assumed": -0.0818,
+  "total_j_synthesis": 316.04,
+  "energy_change_synthesis": -0.4795
  },
  {
   "context": 32768,
@@ -687,11 +687,11 @@
   "decode_speedup": 1.47862,
   "total_speedup": 1.11941,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.963,
+  "core_mm2": 0.8045,
   "total_j_assumed": 186.23,
   "energy_change_assumed": -0.2412,
-  "total_j_synthesis": 269.77,
-  "energy_change_synthesis": -0.1728
+  "total_j_synthesis": 551.03,
+  "energy_change_synthesis": -0.0926
  },
  {
   "context": 32768,
@@ -706,11 +706,11 @@
   "decode_speedup": 1.32829,
   "total_speedup": 1.16932,
   "kv_bytes_rel": 0.638,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 204.93,
-  "energy_change_assumed": -0.1651,
-  "total_j_synthesis": 276.52,
-  "energy_change_synthesis": -0.1521
+  "core_mm2": 0.8901,
+  "total_j_assumed": 205.19,
+  "energy_change_assumed": -0.164,
+  "total_j_synthesis": 530.48,
+  "energy_change_synthesis": -0.1264
  },
  {
   "context": 32768,
@@ -725,11 +725,11 @@
   "decode_speedup": 1.18004,
   "total_speedup": 1.1282,
   "kv_bytes_rel": 0.7652,
-  "core_mm2": 0.5407,
-  "total_j_assumed": 198.57,
-  "energy_change_assumed": -0.191,
-  "total_j_synthesis": 206.52,
-  "energy_change_synthesis": -0.3668
+  "core_mm2": 0.4647,
+  "total_j_assumed": 198.07,
+  "energy_change_assumed": -0.193,
+  "total_j_synthesis": 278.59,
+  "energy_change_synthesis": -0.5412
  },
  {
   "context": 32768,
@@ -744,11 +744,11 @@
   "decode_speedup": 1.90934,
   "total_speedup": 1.28255,
   "kv_bytes_rel": 0.7652,
-  "core_mm2": 0.9997,
-  "total_j_assumed": 155.92,
-  "energy_change_assumed": -0.3647,
-  "total_j_synthesis": 231.15,
-  "energy_change_synthesis": -0.2912
+  "core_mm2": 0.8377,
+  "total_j_assumed": 155.99,
+  "energy_change_assumed": -0.3645,
+  "total_j_synthesis": 485.62,
+  "energy_change_synthesis": -0.2003
  },
  {
   "context": 32768,
@@ -763,11 +763,11 @@
   "decode_speedup": 1.262,
   "total_speedup": 1.07344,
   "kv_bytes_rel": 0.7301,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 204.02,
-  "energy_change_assumed": -0.1688,
-  "total_j_synthesis": 213.15,
-  "energy_change_synthesis": -0.3464
+  "core_mm2": 0.484,
+  "total_j_assumed": 203.63,
+  "energy_change_assumed": -0.1704,
+  "total_j_synthesis": 292.65,
+  "energy_change_synthesis": -0.5181
  },
  {
   "context": 32768,
@@ -782,11 +782,11 @@
   "decode_speedup": 2.13357,
   "total_speedup": 1.21225,
   "kv_bytes_rel": 0.7301,
-  "core_mm2": 1.0202,
-  "total_j_assumed": 162.62,
-  "energy_change_assumed": -0.3374,
-  "total_j_synthesis": 246.29,
-  "energy_change_synthesis": -0.2448
+  "core_mm2": 0.857,
+  "total_j_assumed": 162.8,
+  "energy_change_assumed": -0.3367,
+  "total_j_synthesis": 526.74,
+  "energy_change_synthesis": -0.1326
  },
  {
   "context": 32768,
@@ -801,11 +801,11 @@
   "decode_speedup": 1.47862,
   "total_speedup": 1.11941,
   "kv_bytes_rel": 1.0,
-  "core_mm2": 0.504,
-  "total_j_assumed": 166.79,
-  "energy_change_assumed": -0.3204,
-  "total_j_synthesis": 179.92,
-  "energy_change_synthesis": -0.4483
+  "core_mm2": 0.4315,
+  "total_j_assumed": 166.14,
+  "energy_change_assumed": -0.3231,
+  "total_j_synthesis": 259.67,
+  "energy_change_synthesis": -0.5724
  },
  {
   "context": 32768,
@@ -821,11 +821,11 @@
   "decode_speedup": 1.32829,
   "total_speedup": 1.16932,
   "kv_bytes_rel": 0.638,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 189.51,
-  "energy_change_assumed": -0.2279,
-  "total_j_synthesis": 195.65,
-  "energy_change_synthesis": -0.4001
+  "core_mm2": 0.5171,
+  "total_j_assumed": 189.25,
+  "energy_change_assumed": -0.2289,
+  "total_j_synthesis": 267.66,
+  "energy_change_synthesis": -0.5592
  },
  {
   "context": 32768,
@@ -841,11 +841,11 @@
   "decode_speedup": 2.33015,
   "total_speedup": 1.33596,
   "kv_bytes_rel": 0.638,
-  "core_mm2": 1.0568,
-  "total_j_assumed": 145.43,
-  "energy_change_assumed": -0.4075,
-  "total_j_synthesis": 220.15,
-  "energy_change_synthesis": -0.3249
+  "core_mm2": 0.8901,
+  "total_j_assumed": 145.67,
+  "energy_change_assumed": -0.4065,
+  "total_j_synthesis": 474.27,
+  "energy_change_synthesis": -0.219
  },
  {
   "context": 32768,
@@ -861,11 +861,11 @@
   "decode_speedup": 1.90934,
   "total_speedup": 1.28255,
   "kv_bytes_rel": 0.7652,
-  "core_mm2": 0.5407,
-  "total_j_assumed": 139.12,
-  "energy_change_assumed": -0.4332,
-  "total_j_synthesis": 150.09,
-  "energy_change_synthesis": -0.5398
+  "core_mm2": 0.4647,
+  "total_j_assumed": 138.61,
+  "energy_change_assumed": -0.4353,
+  "total_j_synthesis": 222.23,
+  "energy_change_synthesis": -0.634
  },
  {
   "context": 32768,
@@ -881,11 +881,11 @@
   "decode_speedup": 2.13357,
   "total_speedup": 1.21225,
   "kv_bytes_rel": 0.7301,
-  "core_mm2": 0.5612,
-  "total_j_assumed": 144.46,
-  "energy_change_assumed": -0.4114,
-  "total_j_synthesis": 156.73,
-  "energy_change_synthesis": -0.5194
+  "core_mm2": 0.484,
+  "total_j_assumed": 144.04,
+  "energy_change_assumed": -0.4132,
+  "total_j_synthesis": 236.28,
+  "energy_change_synthesis": -0.6109
  },
  {
   "context": 32768,
@@ -902,10 +902,10 @@
   "decode_speedup": 2.33015,
   "total_speedup": 1.33596,
   "kv_bytes_rel": 0.638,
-  "core_mm2": 0.5978,
-  "total_j_assumed": 129.73,
-  "energy_change_assumed": -0.4714,
-  "total_j_synthesis": 139.23,
-  "energy_change_synthesis": -0.5731
+  "core_mm2": 0.5171,
+  "total_j_assumed": 129.44,
+  "energy_change_assumed": -0.4726,
+  "total_j_synthesis": 211.3,
+  "energy_change_synthesis": -0.652
  }
 ]

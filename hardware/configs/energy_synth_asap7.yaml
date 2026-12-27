@@ -1,41 +1,40 @@
-# Per-event energies derived from synthesis (Yosys + ASAP7 7 nm RVT TT, 500 MHz),
-# by hardware/scripts/synth_to_energy.py from hardware/syn/results.json. Units: pJ per event (static: mW).
+# Per-event energies derived from synthesis (Design Compiler + PrimeTime, ASAP7 7 nm RVT TT, 500 MHz),
+# by hardware/scripts/synth_to_energy.py from hardware/syn/results_dc.json. Units: pJ per event (static: mW).
 #
-# ESTIMATE: block power from OpenSTA with default input activity 0.1, ideal clock,
-# no gate sizing, no simulation activity. Energy per event = power x 2 ns (one
-# operation per cycle). Rerun the script after a new synthesis run (or DC/PrimeTime).
+# Block power from a gate-level simulation with gate delays (glitches included) and recorded inputs.
+# Energy per event = power x recorded time / operations. No wires, no clock tree.
 #
 # Not from synthesis: compare, lut_read, weight_reg_bit, sram_read_bit, sram_write_bit, dram_bit (copied from energy_pratyush.yaml).
 # lut_read and compare are unused here (rac_lookup and bqu_vector replace them).
 placeholder: false
 
 # --- From synthesis ---
-fp16_add: 0.07294
+fp16_add: 0.315
 # ^ FP16 adder block. Used by the baselines' FP16 array (FPE, FIGLUT backend) and FIGLUT's LUT generator.
-fp16_mul: 0.1569
+fp16_mul: 0.3596
 # ^ FP16 multiplier block. Same users as fp16_add (+ FIGLUT post-lookup scaling).
-rac_lookup: 0.2844
-# ^ one RAC (LUT read + sign flip + FP32 accumulate) per cycle. Replaces lut_read + fp16_add.
-lut_entry_move: 0.1577
-# ^ (PE - 32 x RAC) per cycle = LUT + weight registers of one PE, spread over the 10 entries of an average LUT (16 on the first of 4 bit-planes, else 8).
-lgu_lut_build: 5.393
-# ^ one LGU (3 stages, z folded in) per cycle = one LUT built. Replaces 4 mul + 12 add.
+rac_lookup: 0.8114
+# ^ one RAC (LUT read + sign flip + FP32 accumulate). Replaces lut_read + fp16_add.
+lut_entry_move: 0.7662
+# ^ (PE - 32 x RAC) per step = LUT + weight registers of one PE and their fan-out, spread over the 10 entries of an average LUT (16 on the first of 4 bit-planes, else 8).
+lgu_lut_build: 10.32
+# ^ one LGU (3 stages, z folded in), one LUT built. Replaces 4 mul + 12 add.
 lgu_zp_extra: 0
-# ^ 0: the z-fold adders are inside the LGU block estimate above (activity 0.1 on all inputs).
-fifo_bit: 0.01349
-# ^ the Weight FIFO of one PE per cycle / 128 bits. Mostly clock (internal) power of its flops.
-accum_add: 0.1975
-# ^ accumulator bank of one column per cycle / 32 FP32 adders.
-bqu_vector: 127.9
-# ^ BQU (D = 128, 5 planes, pipelined) per cycle = one key or value head vector. Replaces compare/add/mul counts.
-static_power_mw: 0.785
+# ^ 0: the z-fold adders are inside the LGU block above.
+fifo_bit: 0.01517
+# ^ the Weight FIFO of one PE, one entry written and read / 128 bits. Mostly clock (internal) power of its flops.
+accum_add: 0.7033
+# ^ accumulator bank of one column / 32 FP32 adders.
+bqu_vector: 310.2
+# ^ BQU (D = 128, 5 planes, pipelined), one key or value head vector. Replaces compare/add/mul counts.
+static_power_mw: 0.6273
 # ^ summed cell leakage of the core: 128 PE + 32 LGU + 128 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.
 
 # --- Baselines from synthesis (same flow) ---
-fp_mac: 0.4943
-# ^ baseline FPE PE (FP16 mul + FP32 accumulate + registers) per cycle = one MAC. FPE and FIGLUT's FP backend.
-figlut_lut_build: 1.869
-# ^ baseline FIGLUT LUT generator (14 FP16 adds, 3 stages) per cycle = one LUT.
+fp_mac: 1.598
+# ^ baseline FPE PE (FP16 mul + FP32 accumulate + registers), one MAC. FPE and FIGLUT's FP backend.
+figlut_lut_build: 4.431
+# ^ baseline FIGLUT LUT generator (14 FP16 adds, 3 stages), one LUT.
 
 # --- Copied from energy_pratyush.yaml (not synthesized) ---
 compare: 0.005

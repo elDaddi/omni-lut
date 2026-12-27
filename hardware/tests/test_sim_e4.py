@@ -33,7 +33,7 @@ def test_out_convert_is_charged_per_output():
     assert r1.energy_pj["pe_array"] == r0.energy_pj["pe_array"]
 
 
-@pytest.mark.parametrize("name", ["energy_pratyush_e4_eb16_ab32.yaml", "energy_synth_asap7_e4_eb16_ab32.yaml"])
+@pytest.mark.parametrize("name", ["energy_pratyush_e4_eb16_ab32.yaml", "energy_synth_asap7_yosys_e4_eb16_ab32.yaml"])
 def test_e4_tables_lower_compute_energy(name):
     p = os.path.join(ROOT, "hardware", "configs", name)
     if not os.path.exists(p):

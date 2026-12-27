@@ -37,8 +37,8 @@ class HardwareConfig:
     area_mm2_omni: float = 0.53      # Table I. Leakage (static_power_mw, given for Omni-LUT) is scaled by
     area_mm2_fpe: float = 0.64       # area for the baselines. ASSUMPTION: leakage proportional to area.
     area_mm2_figlut: float = 1.03    # FIGLUT incl. its FP backend (Table I footnote)
-    e12_core_mm2: float = 0.963      # synthesized core the E1/E2 logic is added to (quant.e12_hw):
-                                     # 0.963 (hardware/syn/results.json), 0.504 with E3's integer LUT
+    e12_core_mm2: float = 0.8045     # synthesized core the E1/E2 logic is added to (quant.e12_hw):
+                                     # 0.8045, or 0.4315 with E3's integer LUT (hardware/syn/results_dc.json)
     figlut_lut_adds: int = 14        # FIGLUT LUT generator: 14 additions per 4-input LUT, no multipliers (FIGLUT paper)
     # --- ASSUMPTIONS (not in the paper) --------------------------------
     fold_pipelining: bool = False     # Do consecutive folds overlap (double-buffered weight registers in WS,
@@ -118,7 +118,7 @@ class QuantConfig:
     e3_k_read_frac: float = 1.0     # fraction of key bit-planes read (tokens exit after plane j)
     # E1 + E2 as the RTL builds them (hardware/sim/e12.py): main + ring Q.K^T passes,
     # every key plane read (e3_k_read_frac ignored), segment read-outs, added logic
-    # energy and area from hardware/syn/results_e12.json.
+    # energy and area from hardware/syn/results_dc.json.
     e12_hw: bool = False
     # Which E2 rule the RTL model builds: "bound" (e2_bound.v + e2_skip.v) or the tested
     # alternative "final" (e2_final.v: final score against the best one, no segments).

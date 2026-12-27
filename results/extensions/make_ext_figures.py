@@ -157,7 +157,7 @@ def fig_e2_bound():
 def fig_energy():
     fig, ax = plt.subplots(figsize=(5.6, 2.9))
     ctx = ["2K", "8K", "32K"]
-    ours = [0.97, 0.92, 0.83]       # as the RTL builds it (e12_hw: logic, leakage, every key plane read)
+    ours = [0.97, 0.92, 0.84]       # as the RTL builds it (e12_hw: logic, leakage, every key plane read)
     x = np.arange(3)
     w = 0.36
     ax.bar(x - w / 2, [1, 1, 1], w, color=G3, label="uniform KV4 (paper)")
@@ -175,12 +175,11 @@ def fig_energy():
 
 # ------------------------------------------------------------ E3: integer LUT datapath
 def fig_e4():
-    """ASAP7 synthesis and simulator, integer LUT (EB 24 / AB 32) relative to the FP16-LUT datapath."""
-    items = [("RAC area\n167.9 → 66.4 µm²", 66.4 / 167.9),
-             ("32×4 core area\n0.963 → 0.504 mm²", 0.504 / 0.963),
-             ("core power", 0.48),
-             ("RAC critical path\n4.7 → 1.1 ns", 1.1 / 4.7),
-             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.86)]
+    """Design Compiler + PrimeTime (ASAP7) and simulator, integer LUT (EB 24 / AB 32) relative to the FP16-LUT datapath."""
+    items = [("RAC area\n137.5 → 56.5 µm²", 56.5 / 137.5),
+             ("32×4 core area\n0.805 → 0.431 mm²", 0.4315 / 0.8045),
+             ("core power\n1.90 → 0.74 W", 0.7364 / 1.9022),
+             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.68)]
     fig, ax = plt.subplots(figsize=(8.4, 3.0))
     x = np.arange(len(items))
     w = 0.36

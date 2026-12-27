@@ -1,5 +1,5 @@
 """E3 follow-up: simulator energy of the LUT entry formats (hardware/syn/results_formats.json),
-with the same mapping from synthesis to the energy tables as e4_energy.py.
+open-source flow (Yosys, OpenSTA power estimates), relative to energy_synth_asap7_yosys.yaml.
 
     python hardware/scripts/formats_energy.py --json results/extensions/e3_formats_sim.json
 
@@ -20,16 +20,58 @@ import yaml
 HW = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HW)
 
-from scripts.e4_energy import BASES, ROOT, e4_values  # noqa: E402  (chdir to repo root)
+from scripts.e4_energy import ROOT  # noqa: E402  (chdir to repo root)
 from sim.config import load_config  # noqa: E402
+from sim.energy import load_energy_table  # noqa: E402
 from sim.simulate import run  # noqa: E402
 from scripts.e2_m5_batch_dataflow import one  # noqa: E402
 
+BASES = ["hardware/configs/energy_synth_asap7_yosys.yaml", "hardware/configs/energy_pratyush.yaml"]
 HWCFG = {"prefill_dataflow": "ws", "decode_dataflow": "osv", "fold_pipelining": True, "psum_drain_per_cycle": 4}
 
 
+def e4_values(base_path, syn, row):
+    b = syn["blocks"]
+    period_ns = syn["period_ps"] / 1000.0
+    pw = lambda n: b[n]["power_w_estimate"]["total"]
+    lk = lambda n: b[n]["power_w_estimate"]["leakage"]
+    t, lt, ab = row["tag"], f"eb{row['eb']}" + ("_pi" if row["preinv"] else ""), row["ab"]
+    r_rac = pw(f"rac_e4_{t}") / pw("rac")
+    r_lgu = pw(f"lgu_e4_{lt}") / pw("lgu")
+    r_acc = pw(f"acc_bank_e4_ab{ab}") / pw("acc_bank")
+    r_reg = (pw(f"pe_e4_{t}") - 32 * pw(f"rac_e4_{t}")) / (pw("pe") - 32 * pw("rac"))
+    conv_pj = pw("fix_to_fp32") * period_ns * 1e3
+    v = dict(load_energy_table(base_path).values)
+    if "synth" in os.path.basename(base_path):
+        v["rac_lookup"] = v["rac_lookup"] * r_rac
+        v["lgu_lut_build"] = v["lgu_lut_build"] * r_lgu
+        v["accum_add"] = v["accum_add"] * r_acc
+        v["lut_entry_move"] = v["lut_entry_move"] * r_reg
+        v["out_convert"] = conv_pj
+        base = json.load(open(os.path.join(HW, "syn", "results.json")))["blocks"]
+        fixed = 128 * base["fifo"]["power_w_estimate"]["leakage"] + base["bqu"]["power_w_estimate"]["leakage"]
+        v["static_power_mw"] = 1e3 * (128 * lk(f"pe_e4_{t}") + 32 * lk(f"lgu_e4_{lt}") + 4 * lk(f"acc_bank_e4_ab{ab}")
+                                      + 128 * lk("fix_to_fp32") + fixed)
+        how = (f"rac_lookup x {r_rac:.3f}, lgu_lut_build x {r_lgu:.3f}, accum_add x {r_acc:.3f}, "
+               f"lut_entry_move x {r_reg:.3f}, out_convert {conv_pj:.4f} pJ, static = E4 core leakage")
+    else:
+        fp16_add_syn = None
+        sb = json.load(open(os.path.join(HW, "syn", "results.json")))["blocks"]
+        fp16_add_syn = sb["fp16_add"]["power_w_estimate"]["total"]
+        g = 4
+        v["rac_lookup"] = (v["lut_read"] + v["fp16_add"]) * r_rac
+        v["lgu_lut_build"] = (g * v["fp16_mul"] + 12 * v["fp16_add"]) * r_lgu
+        v["lgu_zp_extra"] = (g * v["fp16_mul"] + (g - 1) * v["fp16_add"] + 8 * v["fp16_add"]) * r_lgu
+        v["accum_add"] = v["fp16_add"] * r_acc
+        v["lut_entry_move"] = v["lut_entry_move"] * row["eb"] / 16
+        v["out_convert"] = v["fp16_add"] * pw("fix_to_fp32") / fp16_add_syn
+        how = (f"rac_lookup = (lut_read + fp16_add) x {r_rac:.3f}, lgu x {r_lgu:.3f}, accum_add = fp16_add x {r_acc:.3f}, "
+               f"lut_entry_move x {row['eb']}/16, out_convert = fp16_add x {pw('fix_to_fp32') / fp16_add_syn:.3f}")
+    return {k: (round(x, 6) if isinstance(x, float) else x) for k, x in v.items()}, how
+
+
 def as_e4(syn, label, rac, pe, lgu, acc, bits, lgu_extra=None):
-    """Re-key one format's blocks under the names e4_energy.e4_values reads."""
+    """Re-key one format's blocks under the names e4_values reads."""
     b = dict(syn["blocks"])
     b["rac_e4_X"], b["pe_e4_X"], b["acc_bank_e4_abX"] = b[rac], b[pe], b[acc]
     lg = json.loads(json.dumps(b[lgu]))

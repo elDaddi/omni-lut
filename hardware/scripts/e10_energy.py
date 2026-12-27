@@ -4,7 +4,7 @@
     python hardware/scripts/e10_energy.py --configs hardware/configs/omni_opt6.7b.yaml
 
 Writes hardware/configs/energy_<base>_e10m<m>.yaml for both energy tables:
-  energy_synth_asap7: lgu_lut_build scaled by the E10 LGU / baseline LGU
+  energy_synth_asap7_yosys: lgu_lut_build scaled by the E10 LGU / baseline LGU
                       power ratio (hardware/syn/results_e10.json, same synthesis run)
   energy_pratyush:    lgu_lut_build = 4 x fp16_mul x (E10 mul / full mul
                       power ratio) + 12 x fp16_add (the table's own formula
@@ -30,7 +30,7 @@ from sim.config import load_config  # noqa: E402
 from sim.energy import EnergyTable, load_energy_table  # noqa: E402
 from sim.simulate import run  # noqa: E402
 
-BASES = ["hardware/configs/energy_synth_asap7.yaml", "hardware/configs/energy_pratyush.yaml"]
+BASES = ["hardware/configs/energy_synth_asap7_yosys.yaml", "hardware/configs/energy_pratyush.yaml"]
 
 
 def e10_table(base_path, row, g=4):

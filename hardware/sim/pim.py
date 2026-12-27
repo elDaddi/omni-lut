@@ -90,8 +90,8 @@ class PimConfig:
     # Bank-logic energy per event, in a DRAM process. MAC values: P3-LLM (arXiv 2511.06838,
     # 20 nm DRAM process): 0.69 pJ per FP16 MAC, 0.18 pJ per MAC of its fixed-point PE.
     # lookup_pj: one lookup + integer add of our bank unit, scaled to the same process by our
-    # own ASAP7 synthesis ratio: E4/E3 integer RAC lookup 0.0883 pJ / FP16 MAC PE 0.4943 pJ
-    # (hardware/configs/energy_synth_asap7_e4_eb24_ab32.yaml) x 0.69 = 0.123 pJ. One lookup
+    # older open-source ASAP7 synthesis ratio: E3 integer RAC lookup 0.0883 pJ / FP16 MAC PE 0.4943 pJ
+    # x 0.69 = 0.123 pJ (Design Compiler + PrimeTime values would give 0.101 pJ). One lookup
     # covers 4 elements x 1 bit-plane, the same work as one 4-bit MAC.
     lookup_pj: float = 0.123
     mac_pj_fp16: float = 0.69

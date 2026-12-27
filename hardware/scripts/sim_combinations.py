@@ -18,11 +18,11 @@ E1 and E2 are simulated as the RTL builds them (quant.e12_hw, hardware/sim/e12.p
 every key plane is read (the RTL has no key-plane early exit, so the measured
 key-plane share is not used), Q.K^T runs as a main and a ring pass, E2 reads the
 tile out once per test plane, and the added logic costs energy and leakage
-(hardware/syn/results_e12.json). --average gives the older model: E1 and E2 as
+(hardware/syn/results_dc.json). --average gives the older model: E1 and E2 as
 averages, key planes read as measured, logic not counted.
 
 Columns also give the decode KV-cache bytes and the core area relative to the
-paper's design (synthesized core 0.963 mm2; E3 0.504 mm2; + E1 / E2 logic).
+paper's design (synthesized core 0.8045 mm2; E3 0.4315 mm2; + E1 / E2 logic).
 """
 import argparse
 import itertools
@@ -44,7 +44,7 @@ from sim_extensions import decode_kv_bytes  # noqa: E402
 ENERGY = {"assumed": "hardware/configs/energy_pratyush{}.yaml",
           "synthesis": "hardware/configs/energy_synth_asap7{}.yaml"}
 CONTEXTS = (1024, 8192, 32768)
-CORE, CORE_E3 = 0.963, 0.504     # mm2: hardware/syn/results.json, results_e4.md (EB 24)
+CORE, CORE_E3 = 0.8045, 0.4315     # mm2: hardware/syn/results_dc.json
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]
 
 

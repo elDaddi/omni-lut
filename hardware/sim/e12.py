@@ -13,10 +13,11 @@ offset, e3_v_skip, e3_k_read_frac). With it:
     segment costs a read-out of the tile (COLS + NRAC + 5 cycles) and one more
     score word per token.
   - P.V reads only the kept rows (e3_v_skip), as before.
-  - Logic energy and area from hardware/syn/results_e12.json
-    (hardware/scripts/run_synth_e12.py): block power (OpenSTA estimate) x the
-    cycles the block works, and the core's leakage scaled by the added area
-    (relative to hw.e12_core_mm2: 0.963 mm2, 0.504 with E3's integer LUT).
+  - Logic energy and area from hardware/syn/results_dc.json: PrimeTime energy
+    per operation x operations, and the core's leakage scaled by the added area
+    (relative to hw.e12_core_mm2: 0.8045 mm2, 0.4315 with E3's integer LUT).
+    Four small blocks have no recorded inputs. Their power is the open-source
+    flow's estimate (results_e12.json); it is below 0.1 % of the core's.
     Only the blocks the policy needs are counted: E1 alone has no bound / skip
     unit and no segments; E2 alone has no ring pass, lane counts, exponent
     shifters or wider BQU.
@@ -32,11 +33,11 @@ from functools import lru_cache
 from math import ceil
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SYNTH = os.path.join(ROOT, "hardware", "syn", "results_e12.json")
+SYNTH = os.path.join(ROOT, "hardware", "syn", "results_dc.json")
 FIFO_WIDTH = (4 * 32 + 6) / (4 * 32)   # FIFO entry: 4 pattern bits per RAC + a 6-bit lane count
 
 
-# blocks of results_e12.json "parts" that each extension needs (the walker serves both)
+# blocks of results_dc.json "e12" that each extension needs (the walker serves both)
 E1_BLOCKS = {"fifo_e12", "e1_lane_gate", "e1_lane_count", "fp16_exp_shift", "bqu_e12", "e12_walk"}
 E2_BLOCKS = {"e2_bound", "sideband_fifo", "e2_skip", "e2_skip_1slot", "e12_walk"}
 E2_FINAL_BLOCKS = {"e2_final", "e12_walk"}     # quant.e2_rule "final"
@@ -44,12 +45,17 @@ E2_FINAL_BLOCKS = {"e2_final", "e12_walk"}     # quant.e2_rule "final"
 
 @lru_cache(maxsize=None)
 def logic(path=SYNTH):
-    """Power (mW) of each block, and the area of each part added to the core."""
-    r = json.load(open(path))
-    p = {n: b["power_w_estimate"]["total"] * 1e3 for n, b in r["blocks"].items()}
-    return dict(power_mw=p, lanes=r["lanes"], core_mm2=r["core_ref"]["area_mm2"],
-                part_mm2={x["block"]: x["area_mm2"] for x in r["parts"] + r["alternative"]},
-                bqu_mw_delta=next(x["power_mw_estimate"] for x in r["parts"] if x["block"] == "bqu_e12"))
+    """Power (mW) of each block while it works, and the area of each part added to the core."""
+    with open(path, encoding="utf-8") as f:
+        r = json.load(f)
+    ns = r["period_ps"] / 1000.0
+    p = {n: b["pj_per_op"] / ns for n, b in r["blocks"].items() if "pj_per_op" in b}   # one operation per working cycle
+    parts = r["e12"]["parts"]
+    p.update({x["block"]: x["power_mw"] / x["count"] for x in parts if x.get("estimate")})
+    area = {x["block"]: x["area_mm2"] for x in parts}
+    area["e2_final"] = r["blocks"]["e2_final"]["area_um2"] / 1e6
+    return dict(power_mw=p, lanes=r["e12"]["lanes"], core_mm2=r["core"]["base"]["area_mm2"], part_mm2=area,
+                bqu_mw_delta=p["bqu_e12"] - p["bqu"])
 
 
 def uses(quant):

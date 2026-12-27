@@ -11,7 +11,7 @@ two tracks:
 | Track | What | Folder | Details |
 |---|---|---|---|
 | **A** Software | KV-cache and W4 weight quantizers (BC-UQ, BCQ, AS-Bit), perplexity and zero-shot evaluation, bit-exact golden model of the LUT datapath | `software/` | [software/README.md](software/README.md) |
-| **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), Yosys + ASAP7 synthesis, cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
+| **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), synthesis in 7 nm (ASAP7), cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
 
 **Results at a glance**
 
@@ -114,7 +114,7 @@ Hardware tools, needed only for Track B:
 
 * RTL simulation: **Icarus Verilog** 12. See [hardware/rtl/README.md](hardware/rtl/README.md).
 * Latency validation: **Verilator** 5 on Linux or WSL.
-* Synthesis: **Yosys**, **OpenSTA** and **7z** on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
+* Synthesis: Design Compiler, VCS and PrimeTime, or the open-source **Yosys**, **OpenSTA** and **7z**, on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
 
 ## Quick start
 
@@ -162,12 +162,13 @@ The choices that affect reported numbers:
 | Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Yosys + ASAP7) | done; 0.96 mm² |
-| Timing closure and activity-based power (Design Compiler / PrimeTime, ASAP7) | in progress; RAC done: 137.5 µm² (Yosys 158.7), 500 MHz met, 0.089 mW; other blocks to follow ([results_dc.md](hardware/syn/results_dc.md)) |
+| Synthesis (Design Compiler, ASAP7, 500 MHz) | done; 0.80 mm² (paper 0.53), every block meets 500 MHz ([results_dc.md](hardware/syn/results_dc.md)) |
+| Power from simulated switching activity (VCS, PrimeTime PX) | done; 1.90 W for the core with every block busy |
+| Open-source synthesis (Yosys + ASAP7) | done, kept as a cross-check; 0.96 mm² |
 
-Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
-and route, and power from simulated switching activity exists only for the RAC so far. All energy
-results still use the open-source synthesis estimates.
+Known limitations: the core is 1.5× the paper's area, in an open 7 nm library instead of the
+paper's TSMC 7 nm; there is no place and route, so wires and the clock tree are missing from
+area and power; SRAM and DRAM energies are assumed values.
 
 ## Extensions (this branch)
 
@@ -183,8 +184,8 @@ LLaMA2-7B the keys are quantized after RoPE). The
 **baseline is the paper's own method as reproduced here**: KV4 = 14.73 (paper 14.74)
 and KV3 = 15.27 on OPT-1.3B; KV4 = 10.92 and KV3 = 11.30 on OPT-6.7B;
 KV4 = 5.63 and KV3 = 5.87 on LLaMA2-7B. Hardware
-numbers come from the ASAP7 synthesis flow and the cycle and energy simulator in
-`hardware/`.
+numbers come from synthesis with Design Compiler and PrimeTime (ASAP7,
+[results_dc.md](hardware/syn/results_dc.md)) and the cycle and energy simulator in `hardware/`.
 
 The simulator prices energy with one of two tables, and the text says which one is used:
 **assumed** energies per operation from the literature, or **synthesis** energies from our own
@@ -200,9 +201,9 @@ cycles, area and energy of the E1 and E2 logic.
 |---|---|---|
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
-| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.92× / 0.83×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.92× / 0.85× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 9.7 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
-| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.14× to 1.19× at 8K and from 1.35× to 1.51× at 32K, and the E1 + E2 logic shrinks from 9.7 % to 4.0 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
-| E3 | Integer LUT datapath (design choice) | 32×4 core area **0.963 → 0.504 mm² (−48 %)**, core power **−52 %**, RAC critical path 4.7 → 1.1 ns; total energy −14 % with synthesis energies, −3 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
+| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.92× / 0.84×** of KV4 at 2K / 8K / 32K context with assumed energies, 0.97× / 0.93× / 0.87× with synthesis energies, at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 10.6 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
+| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.14× to 1.19× at 8K and from 1.35× to 1.51× at 32K, and the E1 + E2 logic shrinks from 10.6 % to 4.3 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
+| E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −32 % with synthesis energies, −4 % with assumed ones (8K context, batch 1). Error no larger than the paper's FP16-LUT datapath. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **3.3× / 8.1× / 12.7× less energy per token** (OPT-6.7B, 1K context, assumed energies). Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
 
@@ -213,27 +214,29 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 
 | Extensions | Decode speed at 1K / 8K / 32K input | Total energy at 1K / 8K / 32K, synthesis energies | Total energy, assumed energies |
 |---|---|---|---|
-| E1 | 1.01× / 1.07× / 1.18× | −1 % / −6 % / −12 % | −1 % / −6 % / −12 % |
-| E2 | 1.02× / 1.11× / 1.26× | −1 % / −5 % / −7 % | −1 % / −6 % / −10 % |
-| E3 | 1.00× / 1.00× / 1.00× | −4 % / −14 % / −28 % | −1 % / −3 % / −8 % |
-| E4 | 6.28× / 2.62× / 1.48× | −82 % / −49 % / −17 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −8 % / −15 % | −1 % / −8 % / −17 % |
-| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −5 % / −22 % / −40 % | −2 % / −11 % / −23 % |
-| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −57 % / −33 % | −87 % / −66 % / −41 % |
-| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −88 % / −71 % / −57 % | −88 % / −69 % / −47 % |
+| E1 | 1.01× / 1.07× / 1.18× | −1 % / −5 % / −11 % | −1 % / −6 % / −12 % |
+| E2 | 1.02× / 1.11× / 1.26× | −1 % / −4 % / −4 % | −1 % / −6 % / −9 % |
+| E3 | 1.00× / 1.00× / 1.00× | −11 % / −32 % / −48 % | −1 % / −4 % / −8 % |
+| E4 | 6.28× / 2.62× / 1.48× | −74 % / −34 % / −9 % | −86 % / −58 % / −24 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −16 % |
+| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −12 % / −38 % / −56 % | −1 % / −11 % / −23 % |
+| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −76 % / −41 % / −22 % | −87 % / −66 % / −41 % |
+| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −86 % / −72 % / −65 % | −88 % / −69 % / −47 % |
 
 * **E1 and E2** read less of the KV cache, so they help more as the context grows. At short
   contexts decode time is mostly reading the weights, which they do not change.
 * **E1's speed is about that of plain KV3.** What E1 adds is accuracy: on OPT-6.7B, PPL
   11.04 instead of 11.30.
-* **E3** never changes the speed. It saves energy and area.
+* **E3** never changes the speed. It saves energy and area. Its energy saving depends most on the energy
+  table: with synthesis energies the logic is 46 % of the total at 8K (FP32 adders with their glitches),
+  with assumed energies 6 %.
 * **E4** gives the largest gain, and only when several requests run together. At 8K context the
   KV cache of 16 KV4 requests takes 19.4 GB, more than a 16 GB memory holds. With 8 requests E4 gives
   2.22× and all four together 2.97× the decode speed.
 * These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
   and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
   with E2 but without E1. E1 and E2 include the costs of their RTL: every key plane is read, and the added
-  logic (9.7 % of the core area for both) uses energy and leaks.
+  logic (10.6 % of the core area for both) uses energy and leaks.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.
@@ -433,10 +436,10 @@ table of combinations:
 
 | | Decode speed | Total energy, synthesis energies | Total energy, assumed energies | Added core area |
 |---|---|---|---|---|
-| E2 | 1.02× / 1.11× / 1.27× | −1 % / −5 % / −7 % | −1 % / −6 % / −10 % | 5.9 % |
-| E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −6 % / −9 % | −2 % / −8 % / −12 % | 0.2 % |
-| E1 + E2 | 1.01× / 1.14× / 1.35× | −2 % / −8 % / −16 % | −1 % / −9 % / −17 % | 9.7 % |
-| E1 + E2 simple version | 1.03× / 1.19× / 1.51× | −2 % / −10 % / −19 % | −2 % / −11 % / −22 % | 4.0 % |
+| E2 | 1.02× / 1.11× / 1.27× | −1 % / −4 % / −4 % | −1 % / −6 % / −10 % | 6.5 % |
+| E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −5 % / −5 % | −2 % / −8 % / −12 % | 0.2 % |
+| E1 + E2 | 1.01× / 1.14× / 1.35× | −2 % / −7 % / −13 % | −1 % / −9 % / −17 % | 10.6 % |
+| E1 + E2 simple version | 1.03× / 1.19× / 1.51× | −2 % / −8 % / −14 % | −2 % / −11 % / −22 % | 4.3 % |
 
 The gain is small at 8K and grows with context. E2 stays the default: its bound from the lookup table
 is the contribution, while comparing final scores is a plain threshold. The bound is also known before
@@ -458,7 +461,7 @@ identical bits. RTL is bit-exact against the golden model (122 of 122 checks).
 
 ![E3 integer LUT vs FP16 LUT](results/extensions/figures/fig_e3_integer_lut.png)
 
-*ASAP7 synthesis (same flow as the reproduction) and simulator. On real OPT-1.3B
+*Design Compiler and PrimeTime (ASAP7, same flow as the reproduction) and simulator. On real OPT-1.3B
 tensors the 24-bit datapath's error is 0.56–1.17× that of the FP16-LUT datapath.
 16-bit entries are not enough (P·V error as large as the KV4 quantization error).*
 

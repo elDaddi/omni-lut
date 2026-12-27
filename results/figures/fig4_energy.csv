@@ -1,16 +1,16 @@
 panel,point,source,value
 Total energy saved by Omni-KV4,vs FPE,Paper,50.0
 Total energy saved by Omni-KV4,vs FPE,"Ours, assumed energies",44.53
-Total energy saved by Omni-KV4,vs FPE,"Ours, synthesis energies*",37.496
+Total energy saved by Omni-KV4,vs FPE,"Ours, synthesis energies*",35.837
 Total energy saved by Omni-KV4,vs FIGLUT,Paper,38.0
 Total energy saved by Omni-KV4,vs FIGLUT,"Ours, assumed energies",43.974
-Total energy saved by Omni-KV4,vs FIGLUT,"Ours, synthesis energies*",35.199
+Total energy saved by Omni-KV4,vs FIGLUT,"Ours, synthesis energies*",27.72
 "GEMM compute energy, baseline ÷ Omni-KV4",vs FPE,Paper,2.552
 "GEMM compute energy, baseline ÷ Omni-KV4",vs FPE,"Ours, assumed energies",2.428
-"GEMM compute energy, baseline ÷ Omni-KV4",vs FPE,"Ours, synthesis energies*",1.325
+"GEMM compute energy, baseline ÷ Omni-KV4",vs FPE,"Ours, synthesis energies*",1.419
 "GEMM compute energy, baseline ÷ Omni-KV4",vs FIGLUT,Paper,1.459
 "GEMM compute energy, baseline ÷ Omni-KV4",vs FIGLUT,"Ours, assumed energies",1.192
-"GEMM compute energy, baseline ÷ Omni-KV4",vs FIGLUT,"Ours, synthesis energies*",0.982
+"GEMM compute energy, baseline ÷ Omni-KV4",vs FIGLUT,"Ours, synthesis energies*",1.013
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 128,"Ours, assumed energies",1.198
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 1024,"Ours, assumed energies",1.371
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 8192,"Ours, assumed energies",2.087
@@ -23,15 +23,15 @@ Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 8192,"Ours, assumed energies",1.553
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 128,"Ours, assumed energies",1.125
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 1024,"Ours, assumed energies",1.156
 Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 8192,"Ours, assumed energies",1.359
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 128,"Ours, synthesis energies*",1.086
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 1024,"Ours, synthesis energies*",1.251
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 8192,"Ours, synthesis energies*",1.847
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 128,"Ours, synthesis energies*",1.046
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 1024,"Ours, synthesis energies*",1.135
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 8192,"Ours, synthesis energies*",1.543
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 128,"Ours, synthesis energies*",1.027
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 1024,"Ours, synthesis energies*",1.079
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 8192,"Ours, synthesis energies*",1.343
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 128,"Ours, synthesis energies*",1.013
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 1024,"Ours, synthesis energies*",1.033
-Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 8192,"Ours, synthesis energies*",1.145
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 128,"Ours, synthesis energies*",1.083
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 1024,"Ours, synthesis energies*",1.227
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-1.3b in 8192,"Ours, synthesis energies*",1.621
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 128,"Ours, synthesis energies*",1.044
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 1024,"Ours, synthesis energies*",1.12
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-6.7b in 8192,"Ours, synthesis energies*",1.384
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 128,"Ours, synthesis energies*",1.025
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 1024,"Ours, synthesis energies*",1.068
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,opt-30b in 8192,"Ours, synthesis energies*",1.233
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 128,"Ours, synthesis energies*",1.012
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 1024,"Ours, synthesis energies*",1.028
+Fig. 12 TOPS/W Omni-KV4 / FIGLUT,llama3-8b in 8192,"Ours, synthesis energies*",1.103

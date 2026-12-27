@@ -1,20 +1,22 @@
 """E4 (extension): feed the integer LUT / RAC synthesis into the simulator.
 
-    python hardware/scripts/e4_energy.py                      # variant eb16_ab32
-    python hardware/scripts/e4_energy.py --variant eb16_ab28 --json results/extensions/e4_sim.json
+    python hardware/scripts/e4_energy.py --json results/extensions/e4_sim_eb24.json
 
-Writes hardware/configs/energy_<base>_e4_<variant>.yaml for both energy tables,
-from hardware/syn/results_e4.json (baseline and E4 blocks of the same run):
-  energy_synth_asap7: rac_lookup, lgu_lut_build, accum_add scaled by the E4 / FP
-      block power ratios; lut_entry_move by the (PE - 32 RAC) power ratio (LUT
-      + weight registers); out_convert = fix_to_fp32 power x period; static
-      power = summed leakage of the E4 core (BQU and FIFOs unchanged)
+Writes hardware/configs/energy_<base>_e4_eb24_ab32.yaml for both energy tables,
+from hardware/syn/results_dc.json (Design Compiler, PrimeTime power with gate delays):
+  energy_synth_asap7: rac_lookup and lut_entry_move scaled by the E3 / FP PE power
+      ratio (there is no power for the E3 RAC alone, and both PEs were recorded with
+      the same pass), lgu_lut_build and accum_add by their blocks' ratios;
+      out_convert = one fix_to_fp32 conversion; static power = summed leakage of the
+      E3 core (BQU and FIFOs unchanged)
   energy_pratyush: the same ratios applied to its primitive formulas
-      (rac_lookup = (lut_read + fp16_add) x RAC ratio, lgu_lut_build =
+      (rac_lookup = (lut_read + fp16_add) x PE ratio, lgu_lut_build =
       (4 fp16_mul + 12 fp16_add) x LGU ratio, lgu_zp_extra x LGU ratio,
-      accum_add = fp16_add x accumulator ratio, lut_entry_move x EB/16,
-      out_convert = fp16_add x fix_to_fp32 / fp16 adder power); static power
+      accum_add = fp16_add x accumulator ratio, lut_entry_move x 24/16,
+      out_convert = fp16_add x fix_to_fp32 / fp16 adder energy); static power
       unchanged (Pratyush's 100 mW models clock/idle, not core leakage)
+The files energy_*_e4_eb16_ab32.yaml (16-bit entries, not used) come from the older
+open-source flow and belong to energy_synth_asap7_yosys.yaml.
 Then simulates, for each table, base vs E4:
   * batch 1, the paper's setting (8192 in / 512 out, OPT-6.7B, KV4 and KV3)
   * batches 4 / 16 / 64 with M5 (per-op dataflow, WS for batched decode,
@@ -43,63 +45,51 @@ from scripts.e2_m5_batch_dataflow import one  # noqa: E402
 BASES = ["hardware/configs/energy_synth_asap7.yaml", "hardware/configs/energy_pratyush.yaml"]
 
 
-def e4_values(base_path, syn, row):
+VARIANT, ENTRY_BITS = "eb24_ab32", 24
+
+
+def e4_values(base_path, syn):
     b = syn["blocks"]
-    period_ns = syn["period_ps"] / 1000.0
-    pw = lambda n: b[n]["power_w_estimate"]["total"]
-    lk = lambda n: b[n]["power_w_estimate"]["leakage"]
-    t, lt, ab = row["tag"], f"eb{row['eb']}" + ("_pi" if row["preinv"] else ""), row["ab"]
-    r_rac = pw(f"rac_e4_{t}") / pw("rac")
-    r_lgu = pw(f"lgu_e4_{lt}") / pw("lgu")
-    r_acc = pw(f"acc_bank_e4_ab{ab}") / pw("acc_bank")
-    r_reg = (pw(f"pe_e4_{t}") - 32 * pw(f"rac_e4_{t}")) / (pw("pe") - 32 * pw("rac"))
-    conv_pj = pw("fix_to_fp32") * period_ns * 1e3
+    pj = {n: x["pj_per_op"] for n, x in b.items() if "pj_per_op" in x}
+    r_pe, r_lgu, r_acc = pj["pe_e3"] / pj["pe"], pj["lgu_e3"] / pj["lgu"], pj["acc_bank_e3"] / pj["acc_bank"]
     v = dict(load_energy_table(base_path).values)
     if "synth" in os.path.basename(base_path):
-        v["rac_lookup"] = v["rac_lookup"] * r_rac
-        v["lgu_lut_build"] = v["lgu_lut_build"] * r_lgu
-        v["accum_add"] = v["accum_add"] * r_acc
-        v["lut_entry_move"] = v["lut_entry_move"] * r_reg
-        v["out_convert"] = conv_pj
-        base = json.load(open(os.path.join(HW, "syn", "results.json")))["blocks"]
-        fixed = 128 * base["fifo"]["power_w_estimate"]["leakage"] + base["bqu"]["power_w_estimate"]["leakage"]
-        v["static_power_mw"] = 1e3 * (128 * lk(f"pe_e4_{t}") + 32 * lk(f"lgu_e4_{lt}") + 4 * lk(f"acc_bank_e4_ab{ab}")
-                                      + 128 * lk("fix_to_fp32") + fixed)
-        how = (f"rac_lookup x {r_rac:.3f}, lgu_lut_build x {r_lgu:.3f}, accum_add x {r_acc:.3f}, "
-               f"lut_entry_move x {r_reg:.3f}, out_convert {conv_pj:.4f} pJ, static = E4 core leakage")
+        v["rac_lookup"] *= r_pe
+        v["lut_entry_move"] *= r_pe
+        v["lgu_lut_build"] *= r_lgu
+        v["accum_add"] *= r_acc
+        v["out_convert"] = pj["fix_to_fp32"]
+        v["static_power_mw"] = syn["core"]["e3"]["leakage_mw"]
+        how = (f"rac_lookup and lut_entry_move x {r_pe:.3f}, lgu_lut_build x {r_lgu:.3f}, accum_add x {r_acc:.3f}, "
+               f"out_convert {pj['fix_to_fp32']:.4f} pJ, static = E3 core leakage")
     else:
-        fp16_add_syn = None
-        sb = json.load(open(os.path.join(HW, "syn", "results.json")))["blocks"]
-        fp16_add_syn = sb["fp16_add"]["power_w_estimate"]["total"]
-        g = 4
-        v["rac_lookup"] = (v["lut_read"] + v["fp16_add"]) * r_rac
+        r_conv, g = pj["fix_to_fp32"] / pj["fp16_add"], 4
+        v["rac_lookup"] = (v["lut_read"] + v["fp16_add"]) * r_pe
         v["lgu_lut_build"] = (g * v["fp16_mul"] + 12 * v["fp16_add"]) * r_lgu
         v["lgu_zp_extra"] = (g * v["fp16_mul"] + (g - 1) * v["fp16_add"] + 8 * v["fp16_add"]) * r_lgu
         v["accum_add"] = v["fp16_add"] * r_acc
-        v["lut_entry_move"] = v["lut_entry_move"] * row["eb"] / 16
-        v["out_convert"] = v["fp16_add"] * pw("fix_to_fp32") / fp16_add_syn
-        how = (f"rac_lookup = (lut_read + fp16_add) x {r_rac:.3f}, lgu x {r_lgu:.3f}, accum_add = fp16_add x {r_acc:.3f}, "
-               f"lut_entry_move x {row['eb']}/16, out_convert = fp16_add x {pw('fix_to_fp32') / fp16_add_syn:.3f}")
+        v["lut_entry_move"] = v["lut_entry_move"] * ENTRY_BITS / 16
+        v["out_convert"] = v["fp16_add"] * r_conv
+        how = (f"rac_lookup = (lut_read + fp16_add) x {r_pe:.3f}, lgu x {r_lgu:.3f}, accum_add = fp16_add x {r_acc:.3f}, "
+               f"lut_entry_move x {ENTRY_BITS}/16, out_convert = fp16_add x {r_conv:.3f}")
     return {k: (round(x, 6) if isinstance(x, float) else x) for k, x in v.items()}, how
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--results", default=os.path.join(HW, "syn", "results_e4.json"))
-    ap.add_argument("--variant", default="eb16_ab32")
+    ap.add_argument("--results", default=os.path.join(HW, "syn", "results_dc.json"))
     ap.add_argument("--batches", type=int, nargs="+", default=[4, 16, 64])
     ap.add_argument("--inputs", type=int, nargs="+", default=[1024, 8192])
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
     syn = json.load(open(args.results))
-    row = [r for r in syn["e4"] if r["tag"] == args.variant][0]
     tables = {}
     for base in BASES:
-        v, how = e4_values(base, syn, row)
-        out = base.replace(".yaml", f"_e4_{args.variant}.yaml")
+        v, how = e4_values(base, syn)
+        out = base.replace(".yaml", f"_e4_{VARIANT}.yaml")
         with open(out, "w", newline="\n") as f:
-            f.write(f"# E4 {args.variant} (extension): copy of {os.path.basename(base)} with\n# {how}.\n"
-                    "# Generated by hardware/scripts/e4_energy.py from hardware/syn/results_e4.json.\n")
+            f.write(f"# E4 {VARIANT} (extension): copy of {os.path.basename(base)} with\n# {how}.\n"
+                    "# Generated by hardware/scripts/e4_energy.py from hardware/syn/results_dc.json.\n")
             yaml.safe_dump(v, f, sort_keys=False)
         tables[base] = out
         print(f"wrote {out}")
@@ -141,7 +131,7 @@ def main():
                                 base_decode_mj_tok=x0["mj_per_token"], e4_decode_mj_tok=x1["mj_per_token"]))
     if args.json:
         os.makedirs(os.path.dirname(args.json) or ".", exist_ok=True)
-        json.dump(dict(variant=args.variant, rows=res), open(args.json, "w"), indent=1)
+        json.dump(dict(variant=VARIANT, rows=res), open(args.json, "w"), indent=1)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ hardware/
   rtl/         Verilog: fp/ (FP16 / FP32 units), lut/ (LGU, PE, RAC), array/ (32x4 array, FIFOs,
                accumulator, KV writer), bqu/, baseline/ (FPE PE, FIGLUT LGU), tb/ (testbenches);
                extensions: fix/ (integer converters, E3), pim/ (area study only)
-  syn/         Yosys + ASAP7 flow, wrappers, DC / PrimeTime scripts, results.md / .json, results_dc.md
+  syn/         results_dc.md / .json (Design Compiler + PrimeTime), open-source Yosys flow, wrappers, scripts
   sim/         Python simulator: workload, dataflows, BQU, VPU, energy, FPE / FIGLUT baselines
   configs/     simulator configs and the two energy tables
   scripts/     RTL tests and test-vector export, synthesis, simulator runs
@@ -20,7 +20,7 @@ READMEs. The RTL is checked bit for bit against the Python golden model in
 `software/omnilut/lut/`, so the test-vector scripts import the `software/` package.
 
 Tools: **Icarus Verilog** 12 for RTL simulation; **Verilator** 5 for the latency
-validation; **Yosys**, **OpenSTA** and **7z** on Linux or WSL for synthesis. The simulator
+validation; Design Compiler, VCS and PrimeTime, or the open-source **Yosys**, **OpenSTA** and **7z**, on Linux or WSL for synthesis. The simulator
 needs only `pyyaml`.
 
 ```
@@ -57,7 +57,7 @@ python hardware/scripts/run_latency_check.py --quick    # small cases and attent
 
 See [results/latency/latency_check.md](../results/latency/latency_check.md).
 
-### Synthesis (Linux or WSL)
+### Open-source synthesis (Linux or WSL); the values used for E1 to E3 are in hardware/syn/results_dc.md
 
 ```
 python hardware/scripts/get_asap7.py             # once: ASAP7 RVT TT liberty -> hardware/syn/lib/
@@ -75,7 +75,7 @@ python hardware/scripts/run_sim.py hardware/configs/omni_kv3_opt6.7b.yaml   # KV
 python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (paper Fig. 10)
 python hardware/scripts/sim_compare.py --all                           # vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
 python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7.yaml
-python hardware/scripts/synth_to_energy.py                             # hardware/syn/results.json -> energy_synth_asap7.yaml
+python hardware/scripts/synth_to_energy.py                             # hardware/syn/results_dc.json -> energy_synth_asap7.yaml
 python -m pytest -q hardware/tests/test_sim.py
 ```
 
@@ -90,7 +90,7 @@ scales (tried, not used).
 python hardware/scripts/sim_combinations.py                  # all 15 combinations of E1 to E4, speed and energy
 python hardware/scripts/sim_extensions.py hardware/configs/ext_e1e3_opt6.7b.yaml   # E1 and E2: KV traffic and energy
 python hardware/scripts/sim_e2_rules.py                      # E2 against its simple version
-python hardware/scripts/e4_energy.py --variant eb24_ab32     # E3: energy tables and total energy
+python hardware/scripts/e4_energy.py                         # E3: energy tables and total energy
 python hardware/scripts/e2_m5_batch_dataflow.py              # E4: batched decode, batch 1 to 64
 python hardware/scripts/e2_head_parallel.py                  # several heads side by side in P·V
 python hardware/scripts/pim_study.py                         # attention inside the DRAM banks (not adopted)
@@ -101,7 +101,7 @@ python hardware/scripts/run_bfp_rtl_tests.py                 # block floating po
 python hardware/scripts/run_e10_rtl_tests.py                 # mantissa-limited scales (tried), about 4 min
 python hardware/scripts/run_latency_check.py                 # also runs the batched-decode cases of E4
 
-# Synthesis (Linux or WSL)
+# Open-source synthesis (Linux or WSL); the values used for E1 to E3 are in hardware/syn/results_dc.md
 python hardware/scripts/run_synth_e4.py                      # E3 -> hardware/syn/results_e4.md
 python hardware/scripts/run_synth_formats.py                 # other LUT entry formats -> results_formats.md
 python hardware/scripts/run_synth_pclass.py                  # several accumulators per RAC -> results_pclass.md
@@ -112,8 +112,10 @@ python hardware/scripts/run_synth_e10.py                     # mantissa-limited 
 
 Two energy tables are provided: `hardware/configs/energy_pratyush.yaml` (assumed per-event
 energies from the literature, 100 mW static power) and `hardware/configs/energy_synth_asap7.yaml`
-(derived from our ASAP7 synthesis). The files with a suffix (`_e4_*`, `_e10m*`) are the same tables with
-the blocks of an extension replaced. See [hardware/sim/README.md](sim/README.md).
+(derived from our ASAP7 synthesis with Design Compiler and PrimeTime). `*_e4_eb24_ab32` are the same
+tables with the blocks of E3 replaced. The tables of the ideas that were not used (`*_e4_eb16_*`,
+`*_e10m*`) come from the older open-source flow and belong to `energy_synth_asap7_yosys.yaml`. See
+[hardware/sim/README.md](sim/README.md).
 
 ## Results
 
@@ -124,24 +126,22 @@ vectors each), LGU, one PE row in WS and OS-V, BQU, the KV-cache path
 (BQU → cache → Q·Kᵀ and P·V) and the whole core in both dataflows, with and without
 overlapped WS folds, and with one or several sets of weight scales.
 
-### Synthesis (Yosys + ASAP7 RVT TT, 500 MHz, sum of blocks, excluding SRAM)
+### Synthesis (Design Compiler, ASAP7 RVT TT, 500 MHz, sum of blocks, excluding SRAM)
 
-| Block | Ours (mm²) | Paper Table VII (mm²) |
-|---|---|---|
-| PE array (128 PEs × 32 RACs) | 0.742 | 0.459 |
-| LGUs (32) | 0.085 | 0.017 |
-| BQU | 0.048 | 0.014 |
-| Weight FIFOs (32 rows) | 0.072 | 0.030 |
-| Accumulator adders | 0.016 | – |
-| Total | 0.963 | 0.532 (incl. control) |
+| Block | Ours (mm²) | Paper Table VII (mm²) | Power, block busy (mW) |
+|---|---:|---:|---:|
+| PE array (128 PEs × 32 RACs) | 0.627 | 0.459 | 1530 |
+| LGUs (32) | 0.063 | 0.017 | 117 |
+| BQU | 0.043 | 0.014 | 121 |
+| Weight FIFOs (32 rows) | 0.058 | 0.030 | 88 |
+| Accumulator adders | 0.015 | – | 45 |
+| Total | 0.805 | 0.532 (incl. control) | 1902 |
 
-The open-source flow gives 1.8× the paper's area, mostly from unoptimized FP adders and a
-fully parallel BQU (see [hardware/syn/README.md](syn/README.md)). Timing is not closed (no gate
-sizing), and power is an OpenSTA estimate at default switching activity.
-
-Design Compiler + PrimeTime, same ASAP7 cells: only the RAC so far. It takes 137.5 µm² (Yosys
-158.7 µm² for the same Verilog), meets 500 MHz, and uses 0.089 mW with simulated switching activity. The table above and
-the energy table change once all blocks are done ([results_dc.md](syn/results_dc.md)).
+Every block meets 500 MHz and every netlist is bit-exact against the RTL. The core is 1.5× the paper's
+area; the library is the open ASAP7, not the paper's TSMC 7 nm. Power comes from PrimeTime with
+recorded inputs and gate delays, so it includes glitches. Method and limits:
+[results_dc.md](syn/results_dc.md). The open-source flow (Yosys) gives 0.963 mm² and is kept as a cross-check
+([hardware/syn/README.md](syn/README.md)).
 
 ### Simulator (OPT-6.7B, 8192 input / 512 output tokens unless noted)
 
@@ -166,19 +166,20 @@ Energy:
 
 | Quantity | Ours, assumed energies | Ours, synthesis energies | Paper | Where in the paper |
 |---|---:|---:|---:|---|
-| Compute energy FPE / Omni-KV4 | 2.43 | 1.32 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
-| Compute energy FIGLUT / Omni-KV4 | 1.19 | 0.98 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
-| Total energy, Omni-KV4 vs FPE | −45 % | −37 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| Total energy, Omni-KV4 vs FIGLUT | −44 % | −35 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.85× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
+| Compute energy FPE / Omni-KV4 | 2.43 | 1.42 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
+| Compute energy FIGLUT / Omni-KV4 | 1.19 | 1.01 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
+| Total energy, Omni-KV4 vs FPE | −45 % | −36 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| Total energy, Omni-KV4 vs FIGLUT | −44 % | −28 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.62× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
 The two energy columns use the two energy tables described under Usage: values assumed from the
 literature, and values derived from our own synthesis. The energy includes the SRAM traffic of the
 partial sums between WS folds and the DRAM traffic of the weight scales (one set per input channel,
 shared by all outputs; the baselines are charged the same). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
-energies the compute saving is smaller than the paper's, because our RAC's FP32
-accumulate costs about as much as an FP16 MAC. Details in [hardware/sim/README.md](sim/README.md).
+energies our compute energy for Omni-KV4 is 76.7 J (paper 64 J), but the saving against the baselines is
+smaller than the paper's, because our RAC's FP32 accumulate costs about half as much as a whole
+FP16 multiply-accumulate. Details in [hardware/sim/README.md](sim/README.md).
 
 **Latency validation.** The simulator computes the 78.1 s from cycle formulas, and those cycles are
 verified against the Verilog design (RTL) in three steps:

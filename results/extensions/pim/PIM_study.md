@@ -95,7 +95,7 @@ Speed is tokens/s and energy is per generated token, both relative to Omni-LUT. 
 | 2K, B16 | 1.19 / 1.16 | 1.30 / 1.29 | 1.49 / 1.45 |
 | 32K, B16 | 1.47 / 1.33 | 1.85 / 1.67 | 2.87 / 2.23 |
 
-So the ranking holds and the gains shrink by about a quarter. The synthesized ASAP7 energy table (EB24) gives the same ratios within 0.03.
+So the ranking holds and the gains shrink by about a quarter. The synthesis energy table (EB24, Design Compiler + PrimeTime) gives the same ranking; its energy ratios differ by at most 0.17. The energy of the lookup in the bank still comes from the older open-source synthesis.
 
 ![OPT-6.7B](fig_pim_opt-6.7b.png)
 

@@ -54,6 +54,11 @@ bits, so it can never beat a row grid of EB + S bits; it only narrows the stored
 
 ## Hardware (ASAP7, 500 MHz, `hardware/syn/results_formats.md`) and simulator (OPT-6.7B W4 KV4, synth energy table)
 
+All values in this section come from the open-source flow (Yosys, power estimates) and its energy table
+`energy_synth_asap7_yosys.yaml`, so the formats can be compared with each other. Only the FP16 and the 24-bit
+design were also run with Design Compiler and PrimeTime ([results_dc.md](../../hardware/syn/results_dc.md)):
+core −46 % area and −61 % power there.
+
 | Format | RAC µm² | core mm² | vs EB24 | core mW | vs EB24 | energy vs EB24: B=1 8K / B=16 1K / B=16 8K |
 |---|---:|---:|---:|---:|---:|---|
 | paper FP16 + FP32 | 167.9 | 0.963 | +91 % | 957 | +110 % | +17 / +27 / +40 % |

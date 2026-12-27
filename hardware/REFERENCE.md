@@ -249,7 +249,7 @@ Fig. 10: overlapping folds, and a read-out of 4 outputs per cycle.
 | File | Logic | SRAM and DRAM |
 |---|---|---|
 | **`energy_synth_asap7_mem.yaml`** (the main table) | Synopsys | DRAMPower, a Micron datasheet and CACTI (section 8) |
-| `energy_synth_asap7_mem_clk.yaml` (comparison with FPE and FIGLUT) | Synopsys, plus the clock of idle registers from the open-source flow | same |
+| `energy_synth_asap7_mem_clk.yaml` (comparison with FPE and FIGLUT) | Synopsys, plus the clock of idle registers from the open-source flow (confirmed with Synopsys) | same |
 | `energy_synth_asap7.yaml` | Synopsys | assumed |
 | `energy_pratyush.yaml` ("assumed") | literature, 45 nm | assumed |
 
@@ -496,8 +496,8 @@ We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with th
 
 **Why is the area 1.5× the paper's?**
 About 35 % of the difference is hardware we chose: a BQU that handles all planes in parallel, 8-deep FIFOs, adders for the zero point,
-and accumulators. The rest is larger FP arithmetic, whose cause we have not separated. The library (open ASAP7, not TSMC 7 nm) alone
-does not explain it: our FPE PE is 1.76× the paper's, our LUT PE 1.36× ([syn/README.md](syn/README.md)).
+and accumulators. The rest is larger FP arithmetic. The library (open ASAP7, not TSMC 7 nm) could explain much of that part, but we have not
+separated it. Our adder is not the cause: the one from Synopsys DesignWare is only 4 % smaller ([syn/README.md](syn/README.md)).
 
 **Where does the energy go?**
 Over the whole run 53 % is DRAM and 39 % the PE array. In decode DRAM is 93 %.

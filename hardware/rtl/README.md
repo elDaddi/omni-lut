@@ -140,8 +140,8 @@ Buffers are modelled as banked memories (a whole key column or value row segment
 * The OS-V output line of a row is 4 × FP32 wide, so the array sends 128 outputs per cycle. The paper does
   not give the width (the simulator's calibrated `psum_drain_per_cycle = 4` is slower).
 * PEs that hold no output columns are gated (no LUT load).
-* RAC read + FP32 add is one combinational path, registered once; reaching 500 MHz
-  needs faster adders or an extra pipeline stage (see `hardware/syn/README.md`).
+* RAC read + FP32 add is one combinational path, registered once. With Design Compiler it
+  meets 500 MHz without wires and with no margin (see `hardware/syn/README.md`).
 * One register per level in the BQU's min/max tree; the paper says the tree is pipelined
   but not into how many stages.
 * FP16 arithmetic throughout the BQU; division by 2^b−1 is a multiply by the rounded

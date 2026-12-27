@@ -82,8 +82,20 @@ Sources of the remaining gap. Points 2 to 4 and the accumulator adders are about
   memory and its adders.
 * **Changed after these runs.** The two register stages above are newer than the Synopsys results. In the PE, the
   selection between prefill and decode patterns moved from behind the weight register to in front of it, with the
-  same number of registers. The accumulator's memory registers (3,072 data bits per column) are not in the area.
-  Neither change has been synthesized yet.
+  same number of registers. The accumulator's memory registers (3,072 data bits per column) are not in the area, and
+  that change has not been synthesized.
+* **Decode path in one netlist.** One Weight FIFO and one PE, synthesized together at 2 ns without the read-out multiplexer:
+
+  | | Area (µm²) | Slack, Design Compiler | Slack, PrimeTime | Worst path |
+  |---|---:|---:|---:|---|
+  | Before the change | 5,569 | 0.000 ns | −0.002 ns | FIFO → table read → FP32 adder |
+  | Now | 5,249 (−5.7 %) | 0.000 ns | −0.003 ns | table register → table read → FP32 adder; paths from the FIFO have 1.25 ns left |
+
+  Both reach 2 ns without wires. The 2 to 3 ps in PrimeTime (0.15 % of the clock) come from the slightly different delay
+  calculation of the two tools. Design Compiler stops improving a path once it meets the clock, so a slack of zero is
+  no measure of the highest speed, but it leaves no margin: wires and clock uncertainty would need a slower clock or a
+  further register. The PE and the FIFO synthesized separately add up to 5,347 µm² with the multiplexer (about 130 µm² with
+  Yosys), so the core area of 0.80 mm² stays valid for the current Verilog to about 1 %.
 * **Yosys.** The flow does no gate sizing or
   buffering, so its large negative slacks (RAC −2.7 ns) say nothing about the design.
 * **Power.** PrimeTime PX with recorded inputs and gate delays: 1.90 W for the core, the average over

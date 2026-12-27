@@ -1,0 +1,199 @@
+{
+ "tool": "CACTI 7.0, github.com/HewlettPackard/cacti (BSD-3)",
+ "node": "22 nm, not scaled to 7 nm",
+ "config": "cache.cfg shipped with CACTI with: cache type \"ram\", 1 bank, 1 read-write port, technology 0.022, block size = bus width = port_bits, cell and periphery = devices, rest unchanged",
+ "rows": [
+  {
+   "bytes": 8192,
+   "port_bits": 64,
+   "devices": "itrs-hp",
+   "read_pj": 1.7271,
+   "write_pj": 1.9317,
+   "access_ns": 0.137
+  },
+  {
+   "bytes": 8192,
+   "port_bits": 256,
+   "devices": "itrs-hp",
+   "read_pj": 3.0721,
+   "write_pj": 6.7852,
+   "access_ns": 0.137
+  },
+  {
+   "bytes": 8192,
+   "port_bits": 512,
+   "devices": "itrs-hp",
+   "read_pj": 8.2102,
+   "write_pj": 11.838,
+   "access_ns": 0.136
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 64,
+   "devices": "itrs-hp",
+   "read_pj": 4.0007,
+   "write_pj": 3.2404,
+   "access_ns": 0.247
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 256,
+   "devices": "itrs-hp",
+   "read_pj": 7.7706,
+   "write_pj": 13.3675,
+   "access_ns": 0.227
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 512,
+   "devices": "itrs-hp",
+   "read_pj": 11.1033,
+   "write_pj": 26.1262,
+   "access_ns": 0.227
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 64,
+   "devices": "itrs-hp",
+   "read_pj": 11.2695,
+   "write_pj": 8.5793,
+   "access_ns": 0.604
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 256,
+   "devices": "itrs-hp",
+   "read_pj": 29.3589,
+   "write_pj": 31.1268,
+   "access_ns": 0.587
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 512,
+   "devices": "itrs-hp",
+   "read_pj": 47.2877,
+   "write_pj": 69.8768,
+   "access_ns": 0.628
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 64,
+   "devices": "itrs-hp",
+   "read_pj": 21.0915,
+   "write_pj": 18.2913,
+   "access_ns": 1.092
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 256,
+   "devices": "itrs-hp",
+   "read_pj": 65.4952,
+   "write_pj": 67.2631,
+   "access_ns": 1.117
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 512,
+   "devices": "itrs-hp",
+   "read_pj": 111.838,
+   "write_pj": 119.172,
+   "access_ns": 1.198
+  },
+  {
+   "bytes": 8192,
+   "port_bits": 64,
+   "devices": "itrs-lop",
+   "read_pj": 1.2102,
+   "write_pj": 1.1414,
+   "access_ns": 0.363
+  },
+  {
+   "bytes": 8192,
+   "port_bits": 256,
+   "devices": "itrs-lop",
+   "read_pj": 2.0924,
+   "write_pj": 4.0017,
+   "access_ns": 0.363
+  },
+  {
+   "bytes": 8192,
+   "port_bits": 512,
+   "devices": "itrs-lop",
+   "read_pj": 5.4697,
+   "write_pj": 7.3198,
+   "access_ns": 0.316
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 64,
+   "devices": "itrs-lop",
+   "read_pj": 2.4373,
+   "write_pj": 2.0205,
+   "access_ns": 0.565
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 256,
+   "devices": "itrs-lop",
+   "read_pj": 5.4471,
+   "write_pj": 7.8809,
+   "access_ns": 0.559
+  },
+  {
+   "bytes": 32768,
+   "port_bits": 512,
+   "devices": "itrs-lop",
+   "read_pj": 7.6425,
+   "write_pj": 15.3982,
+   "access_ns": 0.559
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 64,
+   "devices": "itrs-lop",
+   "read_pj": 7.941,
+   "write_pj": 5.6876,
+   "access_ns": 1.071
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 256,
+   "devices": "itrs-lop",
+   "read_pj": 20.5165,
+   "write_pj": 20.0623,
+   "access_ns": 1.099
+  },
+  {
+   "bytes": 262144,
+   "port_bits": 512,
+   "devices": "itrs-lop",
+   "read_pj": 36.4818,
+   "write_pj": 41.3495,
+   "access_ns": 1.13
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 64,
+   "devices": "itrs-lop",
+   "read_pj": 14.6337,
+   "write_pj": 12.357,
+   "access_ns": 1.843
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 256,
+   "devices": "itrs-lop",
+   "read_pj": 43.8484,
+   "write_pj": 37.6181,
+   "access_ns": 1.859
+  },
+  {
+   "bytes": 1048576,
+   "port_bits": 512,
+   "devices": "itrs-lop",
+   "read_pj": 79.0932,
+   "write_pj": 78.1848,
+   "access_ns": 1.94
+  }
+ ]
+}

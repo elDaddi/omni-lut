@@ -324,3 +324,18 @@ def test_weight_scale_sets():
     # the activations are read once for all rows, the scales once per row
     extra = 31 * (single.lut_builds + single.lut_builds_zp) * 4 * 16
     assert many.sram_act_bits == single.sram_act_bits + extra
+
+
+def test_dram_read_write_and_background_keys():
+    # equal read and write values and no background = the single dram_bit value
+    base = load_energy_table(ENERGY)
+    v = dict(base.values, dram_read_bit=base["dram_bit"], dram_write_bit=base["dram_bit"])
+    a = run(cfg(), base).total
+    assert run(cfg(), energy.EnergyTable(v)).total.energy_pj["dram"] == pytest.approx(a.energy_pj["dram"])
+    # background power is charged for the run time, for every design alike
+    v["dram_background_mw"] = 100.0
+    for design in ("omni", "fpe"):
+        c = cfg(design=design)
+        t0, t1 = run(c, base).total, run(c, energy.EnergyTable(v)).total
+        seconds = t1.latency_cycles / (c.hardware.freq_mhz * 1e6)
+        assert (t1.energy_pj["dram"] - t0.energy_pj["dram"]) * 1e-12 == pytest.approx(0.1 * seconds)

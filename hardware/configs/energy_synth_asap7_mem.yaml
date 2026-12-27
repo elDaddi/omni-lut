@@ -1,0 +1,44 @@
+# energy_synth_asap7.yaml with the memory energies of hardware/memory/README.md.
+# Written by hardware/scripts/mem_energy.py; logic values unchanged. pJ per event, static and background in mW.
+placeholder: false
+
+fp16_add: 0.315
+# ^ FP16 adder block. Used by the baselines' FP16 array (FPE, FIGLUT backend) and FIGLUT's LUT generator.
+fp16_mul: 0.3596
+# ^ FP16 multiplier block. Same users as fp16_add (+ FIGLUT post-lookup scaling).
+rac_lookup: 0.8114
+# ^ one RAC (LUT read + sign flip + FP32 accumulate). Replaces lut_read + fp16_add.
+lut_entry_move: 0.7662
+# ^ (PE - 32 x RAC) per step = LUT + weight registers of one PE and their fan-out, spread over the 10 entries of an average LUT (16 on the first of 4 bit-planes, else 8).
+lgu_lut_build: 10.32
+# ^ one LGU (3 stages, z folded in), one LUT built. Replaces 4 mul + 12 add.
+lgu_zp_extra: 0
+# ^ 0: the z-fold adders are inside the LGU block above.
+fifo_bit: 0.01517
+# ^ the Weight FIFO of one PE, one entry written and read / 128 bits. Mostly clock (internal) power of its flops.
+accum_add: 0.7033
+# ^ accumulator bank of one column / 32 FP32 adders.
+bqu_vector: 310.2
+# ^ BQU (D = 128, 5 planes, pipelined), one key or value head vector. Replaces compare/add/mul counts.
+static_power_mw: 0.6273
+# ^ summed cell leakage of the core: 128 PE + 32 LGU + 128 FIFO + 4 acc banks + BQU. No SRAM, no clock tree.
+
+fp_mac: 1.598
+# ^ baseline FPE PE (FP16 mul + FP32 accumulate + registers), one MAC. FPE and FIGLUT's FP backend.
+figlut_lut_build: 4.431
+# ^ baseline FIGLUT LUT generator (14 FP16 adds, 3 stages), one LUT.
+
+compare: 0.005
+lut_read: 0.02
+weight_reg_bit: 0.001
+
+# --- Memory ---
+sram_read_bit: 0.03808
+sram_write_bit: 0.03157
+# ^ CACTI 7.0, 32 KB, 64-bit port, 22 nm, not scaled.
+dram_read_bit: 4.003
+dram_write_bit: 2.843
+dram_background_mw: 287.3
+# ^ DRAMPower with Micron LPDDR5-6400 currents; background = standby and refresh of 8 GB, charged for the whole run.
+dram_bit: 4.003
+# ^ only for code that does not split reads and writes (hardware/sim/pim.py).

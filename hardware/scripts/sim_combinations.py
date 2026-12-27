@@ -50,6 +50,7 @@ from sim_extensions import decode_kv_bytes  # noqa: E402
 
 ENERGY = {"assumed": "hardware/configs/energy_pratyush{}.yaml",
           "synthesis": "hardware/configs/energy_synth_asap7{}.yaml"}
+MEMORY = {"assumed": "", "sourced": "_mem", "sourced-sram7": "_mem_sram7"}   # synthesis table only, hardware/memory
 CONTEXTS = (1024, 8192, 32768)
 CORE, CORE_E3 = 0.8045, 0.4315     # mm2: hardware/syn/results_dc.json
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]
@@ -84,7 +85,7 @@ def plan_quant(plan):
 
 
 def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
-                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN):
+                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN, memory="assumed"):
     e1, e2, e3, e4 = (x in combo for x in "1234")
     quant = dict(w_bits=4, k_bits=4, v_bits=4, as_bit_frac=0.25)
     if e1:
@@ -99,7 +100,8 @@ def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
         hw.update(weight_buffer_kb=256.0, decode_aw_dataflow="auto",
                   prefill_aw_dataflow="auto", prefill_aa_dataflow="auto")
     return dict(model=model, quant=quant, hardware=hw,
-                energy=ENERGY[energy].format("_e4_eb24_ab32" if e3 else ""),
+                energy=ENERGY[energy].format(
+                    ("_e4_eb24_ab32" if e3 else "") + (MEMORY[memory] if energy == "synthesis" else "")),
                 workload=dict(input_tokens=context, output_tokens=512, batch=batch if e4 else 1))
 
 
@@ -128,8 +130,11 @@ def main():
                         help=f"E2 {what}: share of value rows skipped, share of key planes read; "
                              "pass the values measured on --model (default: OPT-6.7B's)")
     ap.add_argument("--e1-plan", default=HAND_PLAN, help="E1's bit-plane plan (default: %(default)s)")
+    ap.add_argument("--memory", choices=MEMORY, default="assumed",
+                    help="SRAM and DRAM energies used with the synthesis table: the assumed ones, or those of "
+                         "hardware/memory/README.md (sourced: CACTI SRAM; sourced-sram7: published 7 nm SRAM)")
     a = ap.parse_args()
-    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan)
+    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan, a.memory)
     jobs = [(c, t, e, a.batch, a.average, *extra) for t in a.contexts for c in COMBOS for e in ENERGY]
     with ProcessPoolExecutor() as pool:
         res = dict(zip(jobs, pool.map(simulate, jobs)))

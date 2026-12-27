@@ -15,7 +15,7 @@ import copy
 
 from . import array, bqu, e12, fp_array, vpu
 from .config import load_config
-from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
+from .energy import COMPONENTS, COMPUTE, dram_background_pj, load_energy_table, op_energy_pj, static_energy_pj
 from .models import get_model
 from .workload import decode_layer_ops, prefill_layer_ops
 
@@ -144,6 +144,7 @@ def _simulate_op(op, model, cfg, etable, dataflow):
     latency = max(cost.cycles, mem_cycles)
     e = op_energy_pj(cost, bq, dram_read, op.dram_write, etable, hw)
     e["e12"] = op.logic_pj
+    e["dram"] += dram_background_pj(latency, etable, hw)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
     e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni * _e12_leak(cfg)
     df = (dataflow or omni_dataflow(op, hw, op.phase)) if cfg.design == "omni" else ""
@@ -275,6 +276,7 @@ def vpu_total(model, cfg, etable, T_in, T_out, batch=1):
     t = PhaseTotal()
     t.latency_cycles = t.compute_cycles = vpu.cycles(work, hw)
     t.energy_pj["vpu"], t.energy_pj["sram"] = vpu.energy_pj(work, etable)
+    t.energy_pj["dram"] = dram_background_pj(t.latency_cycles, etable, hw)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
     t.energy_pj["static"] = static_energy_pj(t.latency_cycles, etable, hw) * area / hw.area_mm2_omni * _e12_leak(cfg)
     return t

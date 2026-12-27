@@ -264,6 +264,8 @@ A plan ending in `p3` has the prefill read only the first 3 stored planes of eve
 
 ## Modelling assumptions
 
+The full list, with the effect of each one: [ASSUMPTIONS.md](../../ASSUMPTIONS.md) (`python hardware/scripts/sim_assumptions.py`).
+
 1. **P·V in decode with OS-V.** With one broadcast LUT, P·V of one head has only 128
    outputs (head_dim) for a 4096-wide output tile, so the array runs at about 3 % and
    `av` becomes the only compute-bound decode op. The paper says the other LGUs are gated

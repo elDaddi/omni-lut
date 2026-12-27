@@ -1,6 +1,6 @@
 # Extensions E1 to E4
 
-**[README](README.md)** · [Hardware of each extension](hardware/REFERENCE.md#14-what-the-extensions-e1-to-e4-add-in-hardware) · [Data and logs](results/extensions/README.md)
+**[README](README.md)** · [Hardware of each extension](hardware/REFERENCE.md#14-what-the-extensions-e1-to-e4-add-in-hardware) · [Data and logs](results/extensions/README.md) · [Assumptions](ASSUMPTIONS.md#extensions-e1-to-e4)
 
 Beyond reproducing the paper, we tried about a dozen ideas on top of it. **Two are our
 contributions (E1 and E2). Two more are design choices that make the hardware cheaper or

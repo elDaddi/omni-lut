@@ -243,6 +243,7 @@ Fig. 10: overlapping folds, and a read-out of 4 outputs per cycle.
 | File | Logic | SRAM and DRAM |
 |---|---|---|
 | **`energy_synth_asap7_mem.yaml`** (the main table) | Synopsys | DRAMPower, a Micron datasheet and CACTI (section 8) |
+| `energy_synth_asap7_mem_clk.yaml` (comparison with FPE and FIGLUT) | Synopsys, plus the clock of idle registers from the open-source flow | same |
 | `energy_synth_asap7.yaml` | Synopsys | assumed |
 | `energy_pratyush.yaml` ("assumed") | literature, 45 nm | assumed |
 
@@ -304,13 +305,23 @@ OPT-6.7B, 4-bit weights, 8,192 input and 512 output tokens, one request (**simul
 | FIGLUT | 72.6 | 1.9 | 3.3 | 8.9 | 165.6 | 252.3 | 126.5 s |
 | **Omni-LUT KV4** | 70.0 | 5.1 | 1.7 | 8.2 | 96.6 | **181.7** | **78.1 s** |
 
-**Step 3: compare**
+**Step 3: add the clock.** Steps 1 and 2 charge only finished operations. In decode the baselines' arrays are 1.6 to 3 % used, but their
+registers are clocked every cycle and new weights shift through them. Values and rules: [syn/clock_energy.md](syn/clock_energy.md).
 
-* Total against FPE: 181.7 / 294.5 = 0.62, so **−38 %** (paper −50 %). Of the 112.8 J saved, 83.8 come from DRAM.
-* Total against FIGLUT: 181.7 / 252.3 = 0.72, so **−28 %** (paper −38 %).
+| J | Compute, operations only | + clock and weight shift | Compute | Total |
+|---|---:|---:|---:|---:|
+| FPE | 108.9 | 33.1 | 142.0 (paper 163.3) | **327.6** |
+| FIGLUT | 77.7 | 14.4 | 92.1 (paper 93.4) | **266.7** |
+| Omni-LUT KV4 | 76.7 | 1.4 | 78.2 (paper 64.0) | **183.1** |
+
+**Step 4: compare**
+
+* Total against FPE: 183.1 / 327.6 = 0.56, so **−44 %** (paper −50 %). Operations only: −38 %.
+* Total against FIGLUT: 183.1 / 266.7 = 0.69, so **−31 %** (paper −38 %). Operations only: −28 %.
+* 83.8 of the 144.5 J saved against FPE come from DRAM.
 * The DRAM saving has two causes. The KV cache has 4 bits instead of 16, so 2.32 TB move instead of 4.04 TB. And the run is
   shorter, so standby power is paid for 78 s instead of 178 s.
-* With the assumed memory values the totals are 257.8, 228.8 and 165.4 J: −36 % and −28 %.
+* With the assumed memory values and operations only the totals are 257.8, 228.8 and 165.4 J: −36 % and −28 %.
 
 **Where the time and energy go**
 
@@ -410,15 +421,18 @@ We do not take a claim as true because it is printed. "Confirmed" means that our
 | OS-V is 1.49× faster than OS in decode, 1.68× than WS; WS 1.30× than OS in prefill | 1.52×, 1.54×, 1.43× | **not independent**: two simulator settings were tuned to this figure, and OS is not in our Verilog |
 | Latency about 84 s (64 J / 0.76 W) | 78.1 s | close, 7 % lower |
 | Core area 0.532 mm² | 0.8045 mm², in another 7 nm library | **1.5× larger** |
-| Compute energy FPE / Omni-LUT = 2.55 | 1.42 | **smaller saving** |
-| Compute energy FIGLUT / Omni-LUT = 1.46 | 1.01 | **not confirmed**: almost no saving |
-| Total energy −50 % vs FPE, −38 % vs FIGLUT | −38 %, −28 % | **smaller saving** |
-| Compute energy shares: PE 90.1 %, LGU 5.4 %, FIFO 3.9 %, BQU 0.25 % (Table VII) | 91.3 %, 6.6 %, 0.35 %, 0.01 %, and accumulator 1.7 % | same order for PE and LGU; FIFO and BQU lower |
+| Compute energy FPE / Omni-LUT = 2.55 | 1.82 (operations only: 1.42) | **smaller saving** |
+| Compute energy FIGLUT / Omni-LUT = 1.46 | 1.18 (operations only: 1.01) | **smaller saving**, and only because idle PEs are clocked |
+| Total energy −50 % vs FPE, −38 % vs FIGLUT | −44 %, −31 % (operations only: −38 %, −28 %) | **smaller saving** |
+| Compute energy shares: PE 90.1 %, LGU 5.4 %, FIFO 3.9 %, BQU 0.25 % (Table VII) | 90.2 %, 6.3 %, 1.6 %, 0.14 %, and accumulator 1.7 % | close; FIFO lower |
 
-**Why our compute saving is smaller.** One FP16 multiply-accumulate costs 1.60 pJ in our synthesis, one lookup with its share of the table
-1.13 pJ. The FP32 adder in the RAC is most of that. The ratio per operation is 1.4×, so the total cannot reach 2.55×.
-Against FIGLUT, our LGU costs 10.3 pJ per table and theirs 4.4 pJ. This uses up what we save by not scaling after the lookup.
-The paper's energy per operation is not published, so we cannot say which part differs.
+**Where the paper's compute saving comes from.** Not from cheaper operations. At full load its Table VI gives 1.75 W for FPE and 1.65 to
+1.83 W for Omni-LUT at the same throughput. The saving comes from decode, where the baselines' arrays run 6 to 9 times longer than ours, almost empty.
+We first charged these empty cycles nothing. With their clock and weight shifting, the two ratios rise from 1.42 to 1.82 and from 1.01 to 1.18.
+
+**What still differs.** FIGLUT's compute energy now agrees (92 J, paper 93 J). Our Omni-LUT needs 78 J instead of 64 J: the FP32 adder in the RAC is most of
+it, in another 7 nm library. Our FPE needs 142 J instead of 163 J: the paper's idle array draws more than ours, and the paper does not describe why.
+With clock gating in all designs the savings would shrink again to about −38 % and −28 %. Details: [syn/clock_energy.md](syn/clock_energy.md).
 
 ## 12. Limits
 
@@ -469,7 +483,8 @@ Not on a chip. Logic: Synopsys PrimeTime calculates it from the synthesized gate
 with the currents of a Micron LPDDR5 datasheet. SRAM: CACTI.
 
 **Why are the paper's savings not reached?**
-See [section 11](#11-claims-of-the-paper-checked): in our synthesis an FP16 MAC is only 1.4× as expensive as a lookup with its table.
+We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with the paper; the rest is compute energy, where our Omni-LUT needs 78 J
+(paper 64 J) and our FPE 142 J (paper 163 J). See [section 11](#11-claims-of-the-paper-checked).
 
 **Why is the area 1.5× the paper's?**
 Another library (open ASAP7, not TSMC 7 nm), adders written for clarity, a BQU that handles all planes in parallel, and three extra

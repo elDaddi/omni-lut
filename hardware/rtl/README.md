@@ -24,6 +24,7 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V Weight FIFOs: one per row, split into one part per PE). |
 | `bqu/bqu.v` | Binary-coding Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
 | `baseline/fpe_pe.v` | One PE of the 64×64 FP16 baseline array (FP16 multiply + FP32 accumulate). Synthesis only. |
+| `baseline/fpe_pe_overlap.v` | The same PE with a second weight register, for the clock energy in `hardware/syn/clock_energy.md`. Synthesis only. |
 | `baseline/figlut_lgu.v` | FIGLUT's adder-only LUT generator (14 FP16 adds, 3 stages). Synthesis only. |
 | `tb/tb_fp.v` | Checks each FP unit on about 240k vectors (random, close exponents, subnormals, cancellation, corner values); FP16→FP32 exhaustively. |
 | `tb/tb_lgu.v` | Feeds every (step, activation row) of a golden case to the LGU and checks each 16-entry LUT word. |

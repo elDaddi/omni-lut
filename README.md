@@ -81,12 +81,13 @@ OPT-6.7B, 4-bit weights and KV cache, 8,192 input and 512 output tokens. Logic e
 | Latency | 78.1 s | about 84 s | close |
 | Effective throughput | 1.70 TOPS | 1.78 TOPS | close |
 | Core area | 0.80 mm² | 0.53 mm² | 1.5× larger, other 7 nm library |
-| Total energy against FPE (FP16 array) | −38 % | −50 % | smaller saving |
-| Total energy against FIGLUT | −28 % | −38 % | smaller saving |
-| Compute energy, FPE / Omni-LUT | 1.42× | 2.55× | smaller saving |
-| Compute energy, FIGLUT / Omni-LUT | 1.01× | 1.46× | **not confirmed** |
+| Total energy against FPE (FP16 array) | −44 % | −50 % | smaller saving |
+| Total energy against FIGLUT | −31 % | −38 % | smaller saving |
+| Compute energy, FPE / Omni-LUT | 1.82× | 2.55× | smaller saving |
+| Compute energy, FIGLUT / Omni-LUT | 1.18× | 1.46× | smaller saving |
 
-Why the savings differ, and every other claim we checked: [hardware/REFERENCE.md, section 11](hardware/REFERENCE.md#11-claims-of-the-paper-checked).
+The paper's compute saving comes from the baselines' arrays running almost empty in decode, not from cheaper operations. How we charge that:
+[hardware/syn/clock_energy.md](hardware/syn/clock_energy.md). Why the savings still differ, and every other claim we checked: [hardware/REFERENCE.md, section 11](hardware/REFERENCE.md#11-claims-of-the-paper-checked).
 
 ## Installation
 
@@ -133,7 +134,7 @@ python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml        # l
 | Fig. 3: Q, K, V magnitudes | `python software/scripts/fig_qkv.py` | [fig6](results/figures/fig6_qkv_opt-1.3b_layer4.png) |
 | Fig. 4: AS-Bit sweep | `python software/scripts/ppl.py --config software/configs/fig4_asbit_opt.yaml` | [fig7](results/figures/fig7_asbit.png) |
 | Fig. 10: dataflows | `python hardware/scripts/sim_fig10.py` | [sim/README.md](hardware/sim/README.md) |
-| Table VI, Fig. 11, 12: energy | `python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml` | [fig4](results/figures/fig4_energy.png) |
+| Table VI, Fig. 11, 12: energy | `python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem_clk.yaml` | [fig4](results/figures/fig4_energy.png) |
 | Table VII: area | `python hardware/scripts/run_synth.py` (open-source flow) | [results_dc.md](hardware/syn/results_dc.md), [fig3](results/figures/fig3_area.png) |
 | Fig. 13, 14, 15: end to end | `python results/make_figures.py` | [fig8](results/figures/fig8_area_efficiency.png), [fig9](results/figures/fig9_end_to_end.png), [fig10](results/figures/fig10_accuracy_efficiency.png) |
 | Cycle validation (not in the paper) | `python hardware/scripts/run_latency_check.py` | [latency_check.md](results/latency/latency_check.md) |

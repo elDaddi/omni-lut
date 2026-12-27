@@ -63,3 +63,15 @@ def test_whole_run(design, row, total, seconds, monkeypatch):
     assert float(c[7].split()[0]) == seconds == pytest.approx(t.latency_cycles / 5e8, abs=0.06)
     logic = sum(float(x) for x in c[1:4] if x != "–")
     assert logic == pytest.approx(compute_energy_j(t), abs=0.2)
+
+
+@pytest.mark.parametrize("design,row,compute,total", [
+    ("fpe", "FPE", 142.0, 327.6), ("figlut", "FIGLUT", 92.1, 266.7), ("omni", "Omni-LUT KV4", 78.2, 183.1)])
+def test_whole_run_with_clock(design, row, compute, total, monkeypatch):
+    monkeypatch.chdir(os.path.dirname(HW))
+    cfg = load_config("hardware/configs/omni_opt6.7b.yaml")
+    cfg.design, cfg.energy = design, "hardware/configs/energy_synth_asap7_mem_clk.yaml"
+    t = run(cfg).total
+    assert compute == pytest.approx(compute_energy_j(t), abs=0.06) and total == pytest.approx(t.energy_j, abs=0.06)
+    line = next(x for x in TEXT.splitlines() if x.startswith(f"| {row} |") and "(paper" in x)
+    assert f"| {compute} (paper" in line and f"**{total}**" in line

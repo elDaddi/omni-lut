@@ -74,6 +74,10 @@ class ArrayCost:
     sram_out_bits: float = 0.0     # outputs written to the unified buffer
     sram_psum_bits: float = 0.0    # partial sums between folds: bits read and, again, bits written
     lookup_slots: float = 0.0      # cycles * PEs * RACs: lookups the array could have done
+    # --- clock and weight shifting (priced only by tables that have the keys, see energy.py) ---
+    lgu_slots: float = 0.0         # LGU-cycles with a running clock (gated LGUs not counted)
+    fifo_slots: float = 0.0        # FIFO-cycles with a running clock (OS-V only, one FIFO per PE)
+    weight_hop_bits: float = 0.0   # weight bits x registers they shift through on the way to their row
     # --- baselines (B4) ---
     fp_macs: float = 0.0           # FP16 multiply-accumulates on the FP systolic array (FPE / FIGLUT backend)
     dequant_ops: float = 0.0       # INT4 -> FP16 weight dequantizations (FPE): 1 mul + 1 add each
@@ -150,6 +154,8 @@ def ws(op, hw):
     cost.lut_builds = op.M * op.steps * col_tiles
     cost.weight_reg_bits = op.steps * g * op.N          # each weight bit loaded once
     cost.sram_weight_bits = cost.weight_reg_bits
+    cost.weight_hop_bits = cost.weight_reg_bits * R     # R cycles of shifting down R rows
+    cost.lgu_slots = cycles * R
     cost.accum_adds = op.M * op.N * max(red_folds - 1, 0)
     return _common(op, hw, cost, min(C, ceil(op.N / rac)))
 
@@ -169,6 +175,8 @@ def os_(op, hw):
     active_rows = min(R, op.M)
     cost.sram_weight_bits = op.steps * g * op.N * row_tiles
     cost.weight_reg_bits = cost.sram_weight_bits * active_rows
+    cost.weight_hop_bits = cost.weight_reg_bits
+    cost.lgu_slots = cycles * active_rows
     return _common(op, hw, cost, min(C, ceil(op.N / rac)))
 
 
@@ -186,6 +194,8 @@ def osv(op, hw):
     cost.fifo_bits = op.M * op.steps * g * op.N
     cost.sram_weight_bits = cost.fifo_bits
     luts = op.M * op.steps * col_tiles
+    cost.fifo_slots = cycles * hw.num_pes
+    cost.lgu_slots = cycles * (min(R, ceil(op.N / (C * rac))) if op.scale_sets > 1 else 1)
     if op.scale_sets > 1:      # weights: every row with outputs builds its own LUT from the same activations
         cost.lut_builds = op.M * op.steps * ceil(op.N / (C * rac))
         return _common(op, hw, cost, min(C, ceil(op.N / rac)), act_reads=luts)
@@ -207,6 +217,8 @@ def osv_per_row_heads(op, hw):
     waves = ceil(op.count / R)
     allc.cycles = waves * one.cycles
     allc.lookup_slots = allc.cycles * hw.num_pes * rac
+    allc.fifo_slots = allc.cycles * hw.num_pes
+    allc.lgu_slots = allc.cycles * R
     return allc
 
 

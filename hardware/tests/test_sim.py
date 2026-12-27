@@ -1,5 +1,7 @@
 """Tests for the Track B simulator (hardware/sim/). Run: pytest hardware/tests/test_sim.py"""
+import json
 import os
+import sys
 from math import ceil
 
 import pytest
@@ -351,3 +353,34 @@ def test_dram_capacity():
     assert energy.with_dram_capacity(e, small) is e
     assert energy.with_dram_capacity(e, 8 * gib) is e
     assert energy.with_dram_capacity(e, large)["dram_background_mw"] == pytest.approx(287 + 2 * 138)
+
+
+def test_clock_table_charges_idle_pes_and_nothing_twice():
+    main, clk = (os.path.join(ROOT, "configs", f"energy_synth_asap7_mem{s}.yaml") for s in ("", "_clk"))
+    a, b = load_energy_table(main), load_energy_table(clk)
+    # a PE that works every cycle: 32 lookups + one table of 10 entries on average. The recording behind the main
+    # table had 128 working cycles of 180, so its value holds the clock of 52 idle cycles as well.
+    full = 32 * b["rac_lookup"] + 10 * b["lut_entry_move"] + b["pe_clock"]
+    assert full == pytest.approx(32 * a["rac_lookup"] + 10 * a["lut_entry_move"], rel=0.03)
+    assert b["fp_mac"] + b["fp_pe_clock"] == pytest.approx(a["fp_mac"], rel=0.02)
+    # decode: the FP array is 1/64 used, so the clock costs more than its MACs
+    r = {}
+    for d in ("fpe", "omni"):
+        for t in (main, clk):
+            r[d, t] = run(load_config(dict(design=d, energy=t, hardware=dict(fold_pipelining=True, psum_drain_per_cycle=4),
+                                           workload=dict(input_tokens=1024, output_tokens=8))))
+    e = lambda d, t, p: getattr(r[d, t], p).energy_pj["fp_array" if d == "fpe" else "pe_array"]
+    assert e("fpe", clk, "decode") > 3 * e("fpe", main, "decode")
+    assert e("fpe", clk, "prefill") == pytest.approx(e("fpe", main, "prefill"), rel=0.12)
+    assert r["fpe", clk].total.latency_cycles == r["fpe", main].total.latency_cycles
+
+
+def test_clock_table_matches_its_script():
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import clock_energy
+    e = load_energy_table(os.path.join(ROOT, "configs", "energy_synth_asap7_mem_clk.yaml"))
+    for k, v in clock_energy.values().items():
+        assert e[k] == pytest.approx(v, rel=1e-3), k
+    with open(os.path.join(ROOT, "syn", "clock_energy.json")) as f:
+        c = json.load(f)
+    assert all(abs(x - c["clock_fj_per_flop_cycle"]) < 0.002 for x in c["clock_measured"].values())

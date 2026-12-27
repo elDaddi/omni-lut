@@ -31,9 +31,16 @@ REQUIRED = [
 #   dram_background_mw   DRAM standby and refresh power of 8 GB, charged for the whole run (absent = 0:
 #                   dram_bit is then meant to include it)
 #   dram_extra_8gb_mw    the same for every further 8 GB that the weights and KV cache need
+#   Clock (hardware/syn/clock_energy.md): registers draw clock power in every cycle the array runs, also in
+#   PEs without work. Tables with these keys hold operation energies without that part.
+#   pe_clock, fp_pe_clock      one LUT PE / one FP16 PE, per cycle of the operation
+#   lgu_clock, figlut_lgu_clock, fifo_clock   one LGU / one Weight FIFO, per cycle it is in use
+#   bqu_clock                  the BQU, per cycle of an operation that writes keys or values
+#   weight_hop_bit             one weight bit shifted by one row, replaces weight_reg_bit
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
             "fp_mac", "figlut_lut_build", "vpu_op",
-            "dram_read_bit", "dram_write_bit", "dram_background_mw", "dram_extra_8gb_mw"]
+            "dram_read_bit", "dram_write_bit", "dram_background_mw", "dram_extra_8gb_mw",
+            "pe_clock", "fp_pe_clock", "lgu_clock", "figlut_lgu_clock", "fifo_clock", "bqu_clock", "weight_hop_bit"]
 
 COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
@@ -93,6 +100,19 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     out["lgu"] += cost.lut_builds_unscaled * e.get("figlut_lut_build", hw.figlut_lut_adds * e["fp16_add"])  # FIGLUT LUT generator
     out["fp_array"] = (cost.fp_macs * e.get("fp_mac", e["fp16_mul"] + e["fp16_add"])
                        + cost.dequant_ops * (e["fp16_mul"] + e["fp16_add"]))      # INT4 -> FP16 dequantizers
+    # Clock of every register in use, for each cycle of the operation (0 in tables without these keys).
+    if cost.fp_macs:
+        out["fp_array"] += cost.lookup_slots * e.get("fp_pe_clock", 0.0)
+    else:
+        out["pe_array"] += cost.lookup_slots / hw.rac_per_pe * e.get("pe_clock", 0.0)
+        out["lgu"] += cost.lgu_slots * e.get("figlut_lgu_clock" if cost.lut_builds_unscaled else "lgu_clock", 0.0)
+        out["fifo"] += cost.fifo_slots * e.get("fifo_clock", 0.0)
+    if bqu.vectors:
+        out["bqu"] += cost.cycles * e.get("bqu_clock", 0.0)
+    if e.get("weight_hop_bit") is not None:
+        part = "fp_array" if cost.fp_macs else "pe_array"
+        out["pe_array"] -= cost.weight_reg_bits * e["weight_reg_bit"]
+        out[part] += cost.weight_hop_bits * e["weight_hop_bit"]
     # SRAM: array-side reads/writes, plus DRAM fills (written into SRAM) and
     # write-backs (read out of SRAM).
     sram_reads = cost.sram_act_bits + cost.sram_weight_bits + cost.sram_psum_bits + dram_write_bytes * 8

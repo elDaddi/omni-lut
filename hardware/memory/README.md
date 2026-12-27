@@ -9,6 +9,7 @@ paper's method (Sec. V-C: DRAMPower for LPDDR5 at 51.2 GB/s, SRAM macros).
 | DRAM read, pJ/bit | 4.5 | **4.00** (3.49 core + 0.51 I/O) | DRAMPower 6.3.1 + Micron LPDDR5-6400 currents |
 | DRAM write, pJ/bit | 4.5 | **2.84** | same |
 | DRAM standby + refresh, mW | 0 | **287** | same, 8 GB: one active rank, one in power-down |
+| each further 8 GB, mW | 0 | **138** | same, two more ranks in power-down |
 | SRAM read / write, pJ/bit | 0.02 / 0.025 | **0.038 / 0.032** | CACTI 7.0, 32 KB, 64-bit port, 22 nm |
 | SRAM, high case, pJ/bit | | 0.133 / 0.133 | 7 nm, 32 KB: Jouppi et al., ISCA 2021, Table 2 (8.5 pJ per 64 bits) |
 
@@ -17,8 +18,14 @@ python hardware/scripts/mem_energy.py --drampower <DRAMPower build>/bin/cli   # 
 python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml
 ```
 
-`energy_synth_asap7_mem.yaml` holds the sourced values and `energy_synth_asap7_mem_sram7.yaml`
-the high SRAM case. The older tables are unchanged.
+`energy_synth_asap7_mem.yaml` holds the sourced values and is the main table;
+`energy_synth_asap7_mem_sram7.yaml` is the high SRAM case. The tables without
+`_mem` keep the assumed memory energies, unchanged.
+
+**Memory size.** The simulator adds up the weights and the KV cache and charges
+standby for that many 8 GB steps. Embeddings are left out. For OPT-6.7B, KV4 with one request fits
+in 8 GB up to 32768 tokens. The FP16 KV cache of FPE and FIGLUT
+needs 16 GB at 16384 tokens and 24 GB at 32768.
 
 ## DRAM
 
@@ -53,11 +60,12 @@ bar's scale, so SRAM is uncertain by about 1 J at 8192 tokens and 3 J at 32768).
 | 2048 | 79 / 66 / 71 | 2.1 / 1.6 / 2.6 | 100 / 109 |
 | 4096 | 85 / 72 / 80 | 3.7 / 2.7 / 4.3 | 124 / 132 |
 | 8192 | **97 / 84 / 97** | **6.9 / 5.0 / 8.2** | 172 / 180 |
-| 16384 | 121 / 108 / 134 | 14 / 11 / 18 | 269 / 283 |
-| 32768 | 169 / 161 / 221 | 26 / 25 / 42 | 462 / 508 |
+| 16384 | 121 / 108 / 134 | 14 / 11 / 18 | 269 / 319 |
+| 32768 | 169 / 161 / 221 | 26 / 25 / 42 | 462 / 634 |
 
 At 32768 tokens the sourced DRAM energy is 31 % above the paper's: the run is long and mostly
-compute-bound, and standby power (79 J) is charged throughout. The high SRAM case gives 31 J at
+compute-bound, and standby power (79 J) is charged throughout. For FPE it is 37 % above, also
+because of the 24 GB. The high SRAM case gives 31 J at
 8192 tokens, 4.4 times the paper's.
 
 ## Effect on the results (synthesis logic energies)

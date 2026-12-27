@@ -196,6 +196,16 @@ def prefill_layer_ops(model, quant, hw, T):
     return ops
 
 
+def memory_footprint_bytes(model, quant, tokens, scale_bits=16):
+    """DRAM a run needs: the weights of every layer (all experts) and the KV cache of
+    `tokens` tokens. Embeddings and activations are left out."""
+    w = sum(weight_bytes(K, N, quant, scale_bits) * (model.n_experts if model.is_moe and name in FFN_NAMES else 1)
+            for name, K, N in model.linear_layers())
+    hd = model.head_dim
+    kv = tokens * model.n_kv_heads * (key_bits_per_vector(hd, quant) + value_bits_per_vector(hd, quant, scale_bits)) / 8
+    return model.n_layers * (w + kv)
+
+
 def decode_layer_ops(model, quant, hw, T_ctx):
     """GEMMs of one decoder layer for one decode step. T_ctx = tokens in the
     KV cache after this step's token was appended."""

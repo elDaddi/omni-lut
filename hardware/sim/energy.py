@@ -6,6 +6,7 @@ plus the accumulator, on-chip SRAM, off-chip DRAM and leakage, so the
 output can be compared with Table VII and Fig. 11 (DRAM / SRAM / compute).
 """
 from dataclasses import dataclass
+from math import ceil
 
 import yaml
 
@@ -27,11 +28,12 @@ REQUIRED = [
 #   figlut_lut_build  one FIGLUT LUT (adders only), replaces figlut_lut_adds x fp16_add
 #   vpu_op          one FP16 element-op on the non-GEMM VPU, replaces fp16_mul + fp16_add
 #   dram_read_bit, dram_write_bit   DRAM energy per bit by direction, both replace dram_bit
-#   dram_background_mw   DRAM standby and refresh power, charged for the whole run (absent = 0:
+#   dram_background_mw   DRAM standby and refresh power of 8 GB, charged for the whole run (absent = 0:
 #                   dram_bit is then meant to include it)
+#   dram_extra_8gb_mw    the same for every further 8 GB that the weights and KV cache need
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
             "fp_mac", "figlut_lut_build", "vpu_op",
-            "dram_read_bit", "dram_write_bit", "dram_background_mw"]
+            "dram_read_bit", "dram_write_bit", "dram_background_mw", "dram_extra_8gb_mw"]
 
 COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
@@ -99,6 +101,14 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     out["dram"] = 8 * (dram_read_bytes * e.get("dram_read_bit", e["dram_bit"])
                        + dram_write_bytes * e.get("dram_write_bit", e["dram_bit"]))
     return out
+
+
+def with_dram_capacity(e, footprint_bytes):
+    """The table with dram_background_mw raised to the memory this run needs, in steps of 8 GB."""
+    extra = max(0, ceil(footprint_bytes / 2**33) - 1) * e.get("dram_extra_8gb_mw", 0.0)
+    if not extra:
+        return e
+    return EnergyTable(dict(e.values, dram_background_mw=e.get("dram_background_mw", 0.0) + extra), e.source)
 
 
 def dram_background_pj(cycles, e, hw):

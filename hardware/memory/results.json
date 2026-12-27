@@ -38,6 +38,7 @@
   "dram_read_bit": 4.003288743458305,
   "dram_write_bit": 2.842699466787387,
   "dram_background_mw": 287.32586879999997,
+  "dram_extra_8gb_mw": 138.43764480000004,
   "active_die_mw": 54.5267616,
   "power_down_die_mw": 17.304705600000005
  },

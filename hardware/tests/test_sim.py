@@ -10,7 +10,7 @@ from sim.energy import load_energy_table
 from sim.models import get_model
 from sim.simulate import run
 from sim.workload import (GemmOp, decode_layer_ops, key_bits_per_vector, key_steps,
-                          prefill_layer_ops, weight_bytes)
+                          memory_footprint_bytes, prefill_layer_ops, weight_bytes)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENERGY = os.path.join(ROOT, "configs", "energy_pratyush.yaml")
@@ -339,3 +339,15 @@ def test_dram_read_write_and_background_keys():
         t0, t1 = run(c, base).total, run(c, energy.EnergyTable(v)).total
         seconds = t1.latency_cycles / (c.hardware.freq_mhz * 1e6)
         assert (t1.energy_pj["dram"] - t0.energy_pj["dram"]) * 1e-12 == pytest.approx(0.1 * seconds)
+
+
+def test_dram_capacity():
+    """Standby power grows with the memory the weights and KV cache need, in 8 GB steps."""
+    m, gib = get_model("opt-6.7b"), 2**30
+    kv4, fp16 = QuantConfig(k_bits=4, v_bits=4), QuantConfig(kv_fp16=True)
+    small, large = memory_footprint_bytes(m, kv4, 8704), memory_footprint_bytes(m, fp16, 33280)
+    assert small < 8 * gib and 16 * gib < large < 24 * gib
+    e = energy.EnergyTable({"dram_background_mw": 287.0, "dram_extra_8gb_mw": 138.0}, "test")
+    assert energy.with_dram_capacity(e, small) is e
+    assert energy.with_dram_capacity(e, 8 * gib) is e
+    assert energy.with_dram_capacity(e, large)["dram_background_mw"] == pytest.approx(287 + 2 * 138)

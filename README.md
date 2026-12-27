@@ -11,7 +11,7 @@ two tracks:
 | Track | What | Folder | Details |
 |---|---|---|---|
 | **A** Software | KV-cache and W4 weight quantizers (BC-UQ, BCQ, AS-Bit), perplexity and zero-shot evaluation, bit-exact golden model of the LUT datapath | `software/` | [software/README.md](software/README.md) |
-| **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), Yosys + ASAP7 synthesis, cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
+| **B** Hardware | Verilog RTL (LGU, PE/RAC, 32×4 array, BQU, KV-cache path), synthesis in 7 nm (ASAP7), cycle and energy simulator with its energy tables | `hardware/` | [hardware/README.md](hardware/README.md) |
 
 **Results at a glance**
 
@@ -108,7 +108,7 @@ Hardware tools, needed only for Track B:
 
 * RTL simulation: **Icarus Verilog** 12. See [hardware/rtl/README.md](hardware/rtl/README.md).
 * Latency validation: **Verilator** 5 on Linux or WSL.
-* Synthesis: **Yosys**, **OpenSTA** and **7z** on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
+* Synthesis: Design Compiler, VCS and PrimeTime, or the open-source **Yosys**, **OpenSTA** and **7z**, on Linux or WSL. See [hardware/syn/README.md](hardware/syn/README.md).
 
 ## Quick start
 
@@ -156,12 +156,13 @@ The choices that affect reported numbers:
 | Bit-exact golden model (LGU, PE/RAC, BQU) and test vectors | done |
 | Simulator: workload, dataflows, energy, FPE and FIGLUT baselines | done; calibrated to Fig. 10 |
 | RTL: FP units, LGU, PE/RAC, 32×4 array, BQU, KV-cache path | done; bit-exact |
-| Synthesis (Yosys + ASAP7) | done; 0.96 mm² |
-| Timing closure and activity-based power (Design Compiler / PrimeTime, ASAP7) | in progress; RAC done: 137.5 µm² (Yosys 158.7), 500 MHz met, 0.089 mW; other blocks to follow ([results_dc.md](hardware/syn/results_dc.md)) |
+| Synthesis (Design Compiler, ASAP7, 500 MHz) | done; 0.80 mm² (paper 0.53), every block meets 500 MHz ([results_dc.md](hardware/syn/results_dc.md)) |
+| Power from simulated switching activity (VCS, PrimeTime PX) | done; 1.90 W for the core with every block busy |
+| Open-source synthesis (Yosys + ASAP7) | done, kept as a cross-check; 0.96 mm² |
 
-Known limitations: the open-source flow gives 1.8× the paper's area; there is no place
-and route, and power from simulated switching activity exists only for the RAC so far. All energy
-results still use the open-source synthesis estimates.
+Known limitations: the core is 1.5× the paper's area, in an open 7 nm library instead of the
+paper's TSMC 7 nm; there is no place and route, so wires and the clock tree are missing from
+area and power; SRAM and DRAM energies are assumed values.
 
 Ideas beyond the paper are implemented and measured on the `extensions` branch: elastic
 bit-planes per token, value-row skipping, integer LUT entries and batched decode. This

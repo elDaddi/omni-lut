@@ -7,7 +7,7 @@
 Figures (PNG, 16:9, 200 dpi) and a CSV of the numbers behind each one:
   fig1_ppl_opt1.3b.png       WikiText-2 PPL, OPT-1.3B: KV4/KV3/W4KV4 x BCQ/BC-UQ keys
   fig2_zeroshot_opt6.7b.png  PIQA / WinoGrande / HellaSwag, OPT-6.7B
-  fig3_area.png              32x4 core area: Yosys + ASAP7 vs paper Table VII
+  fig3_area.png              32x4 core area: Design Compiler + ASAP7 vs paper Table VII
   fig4_energy.png            energy and TOPS/W vs FPE and FIGLUT (Table VI, Fig. 11b, Fig. 12)
   fig5_llama2-7b.png         LLaMA2-7B: WikiText-2 PPL and zero-shot average (Tables II, III)
   fig6_qkv_<model>_layer4    Q/K/V magnitudes (paper Fig. 3): made by software/scripts/fig_qkv.py, not here
@@ -26,10 +26,10 @@ Where our numbers come from (re-run this script after any of them changes):
         (KV rows, value groups of 128), results/w4_comp_opt6.7b_prajna.log (W4 rows), plus any --zeroshot-log file
         (the JSON or "RESULT ... | <config>" lines that software/scripts/zeroshot.py prints), plus
         the ZEROSHOT_SEEN rows below for configs found nowhere else
-  fig3  hardware/syn/results.json (hardware/scripts/run_synth.py)
+  fig3  hardware/syn/results_dc.json (Design Compiler)
   fig4  the simulator, run live through hardware/scripts/sim_compare.py, once with the energy
         table in hardware/configs/omni_opt6.7b.yaml and once with
-        hardware/configs/energy_synth_asap7.yaml (Yosys power estimates)
+        hardware/configs/energy_synth_asap7.yaml (PrimeTime power)
   fig5  results/hpc2_llama2-7b_prajna.log (FP16 row), results/hpc5_llama2-7b_prajna.log
         (KV-only rows: keys after RoPE, value groups of 128) and
         results/w4_tuned_llama2-7b_prajna.log (W4 rows, same key and value settings)
@@ -344,16 +344,16 @@ def fig_zeroshot(out_dir, logs):
 
 # ---------------------------------------------------------------- figure 3
 def fig_area(out_dir):
-    with open(os.path.join(ROOT, "hardware/syn/results.json"), encoding="utf-8") as f:
-        syn = json.load(f)
-    core = {p["part"]: p["area_mm2"] for p in syn["core"]}
+    with open(os.path.join(ROOT, "hardware/syn/results_dc.json"), encoding="utf-8") as f:
+        syn = json.load(f)["core"]["base"]
+    core = {p["part"]: p["area_mm2"] for p in syn["parts"]}
 
     def pick(prefix):
         return sum(v for k, v in core.items() if k.startswith(prefix))
 
     parts = ["PE array", "LGU", "Weight FIFO", "BQU"]
     ours = [pick("PE array"), pick("LGU"), pick("Weight FIFO"), pick("BQU")]
-    ours_other = syn["core_total_mm2"] - sum(ours)          # accumulator adders
+    ours_other = syn["area_mm2"] - sum(ours)          # accumulator adders
     paper = [PAPER_AREA[p] for p in parts]
     paper_other = PAPER_AREA_TOTAL - sum(paper)             # control
     labels = parts + ["Other"]
@@ -361,7 +361,7 @@ def fig_area(out_dir):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=SIZE, gridspec_kw={"width_ratios": [1.5, 1]})
     fig.subplots_adjust(left=0.15, right=0.97, top=0.74, bottom=0.12, wspace=0.3)
     bars = [("Paper\n(Table VII, 7 nm)", paper + [paper_other]),
-            ("Ours\n(Yosys + ASAP7)", ours + [ours_other])]
+            ("Ours\n(Design Compiler,\nASAP7)", ours + [ours_other])]
     for yi, (bname, vals) in enumerate(bars):
         y = 1 - yi
         left = 0.0
@@ -371,9 +371,9 @@ def fig_area(out_dir):
                 a1.text(left + v / 2, y, f"{v:.3f}", ha="center", va="center", color="#ffffff",
                         fontsize=10.5, fontweight="bold")
             left += v
-        a1.text(left + 0.012, y, f"{left:.3f} mm²", va="center", fontsize=11.5, fontweight="bold")
+        a1.text(left + 0.012, y, f"{left + 1e-9:.3f} mm²", va="center", fontsize=11.5, fontweight="bold")
     a1.set_yticks([1, 0], [b for b, _ in bars], fontsize=11, color=INK)
-    a1.set_xlim(0, max(PAPER_AREA_TOTAL, syn["core_total_mm2"]) * 1.2)
+    a1.set_xlim(0, max(PAPER_AREA_TOTAL, syn["area_mm2"]) * 1.2)
     a1.set_ylim(-0.6, 1.6)
     a1.set_xlabel("area (mm²)")
     a1.set_title("Core area by block", loc="left")
@@ -393,12 +393,12 @@ def fig_area(out_dir):
     a2.set_xlabel("ours ÷ paper")
     a2.set_title("Ours relative to the paper", loc="left")
     _grid(a2, "x")
-    _title(fig, f"32×4 core area: {syn['core_total_mm2']:.2f} mm² vs the paper's {PAPER_AREA_TOTAL} mm²",
+    _title(fig, f"32×4 core area: {syn['area_mm2']:.2f} mm² vs the paper's {PAPER_AREA_TOTAL} mm²",
            "Sum of synthesized blocks (cell area, no wires, no SRAM), z-point folded into the LGU. "
-           "Different nodes and tools: read as a rough check.")
+           "The paper uses the same tools with TSMC 7 nm.")
     rows = [[l, p, round(o, 4), round(o / p, 2) if p else ""] for l, p, o in
             zip(labels, paper + [paper_other], ours + [ours_other])]
-    rows.append(["Total", PAPER_AREA_TOTAL, round(syn["core_total_mm2"], 4), round(syn["core_total_mm2"] / PAPER_AREA_TOTAL, 2)])
+    rows.append(["Total", PAPER_AREA_TOTAL, round(syn["area_mm2"], 4), round(syn["area_mm2"] / PAPER_AREA_TOTAL, 2)])
     _save(fig, out_dir, "fig3_area", rows, ["part", "paper_mm2", "ours_mm2", "ratio"])
 
 
@@ -470,8 +470,8 @@ def fig_energy(out_dir, config, synth_energy):
     fig.legend(handles, [s for s, _ in sources], loc="upper left", bbox_to_anchor=(0.06, 0.86), ncol=3,
                fontsize=10.5, handlelength=1.2)
     _title(fig, "Energy vs FPE and FIGLUT: simulator with two energy tables, next to the paper",
-           "OPT-6.7B, 8192 in / 512 out unless noted. *Synthesis energies use Yosys + OpenSTA power ESTIMATES "
-           "(activity 0.1), not simulated activity.")
+           "OPT-6.7B, 8192 in / 512 out unless noted. *Logic: Design Compiler + PrimeTime (ASAP7). "
+           "SRAM and DRAM: assumed.")
     _save(fig, out_dir, "fig4_energy", rows, ["panel", "point", "source", "value"])
 
 

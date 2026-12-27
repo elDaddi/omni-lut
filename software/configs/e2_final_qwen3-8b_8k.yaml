@@ -1,0 +1,15 @@
+# E2 simple version (e3_rule final: drop a token when its full score is more than tau below the
+# best score) on Qwen3-8B, 8192 tokens, alone (KV4) and with E1: "3 bits, newest 64 tokens at 4"
+# (hand-set) and "4 bits aged to 3, newest 16 at 6" (auto-tuned on OPT-1.3B, used unchanged).
+# Same calibration and defaults as e1e2_qwen3-8b*.yaml, which has the rows without E2 and with
+# the bound rule. Run with --dtype bf16; models/ is a folder of downloaded checkpoints.
+models:
+  - models/Qwen3-8B
+seqlen: 8192
+out: results/extensions/e2_final_qwen3-8b_8k.jsonl
+calib: {nsamples: 16, seqlen: 8192, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcuq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {k_bits: 4, v_bits: 4, e3_tau: 8, e3_rule: final}
+  - {k_bits: 3, v_bits: 3, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[64, 4]], e3_tau: 8, e3_rule: final}
+  - {k_bits: 4, v_bits: 4, e1: true, e1_sink_tokens: 1, e1_sink_planes: 8, e1_recent: [[16, 6]], e1_old_planes: 3, e3_tau: 8, e3_rule: final}

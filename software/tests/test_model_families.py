@@ -128,6 +128,24 @@ def test_query_blocks_do_not_change_the_result(grouped, kw):
         assert torch.allclose(got, ref, atol=1e-4) and eg == e, block
 
 
+@pytest.mark.parametrize("tiers", [{}, TIERS])
+def test_final_rule_on_grouped_heads(grouped, tiers):
+    """E2 simple version: no skipping at a huge tau, at least the bound rule's share at the
+    same tau, every key plane read, and the same result for any query block."""
+    _, m, stats = grouped
+    kqs = quantizers(stats, config(**tiers))
+    plain, _ = logits(m, config(**dict(tiers, e3_tau=1e9)), kqs, ids())
+    got, e = logits(m, config(**dict(tiers, e3_tau=1e9, e3_rule="final")), kqs, ids())
+    assert torch.allclose(got, plain, atol=1e-4) and e["e3_v_rows_skipped"] == 0
+    _, bound = logits(m, config(**dict(tiers, e3_tau=TAU)), kqs, ids())
+    cfg = config(**dict(tiers, e3_tau=TAU, e3_rule="final"))
+    ref, e = logits(m, cfg, kqs, ids())
+    assert e["e3_v_rows_skipped"] >= bound["e3_v_rows_skipped"] > 0
+    assert e["e3_avg_k_planes"] == e["e3_full_k_planes"]
+    got, eg = logits(m, cfg, kqs, ids(), 7)
+    assert torch.allclose(got, ref, atol=1e-4) and eg["e3_v_rows_skipped"] == e["e3_v_rows_skipped"]
+
+
 def test_tier_rows_and_average():
     cfg = config(**TIERS)
     full = elastic.tier_matrix(cfg, 30)

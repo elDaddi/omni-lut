@@ -80,7 +80,7 @@ OPT-6.7B, 4-bit weights and KV cache, 8,192 input and 512 output tokens. Logic e
 | Peak throughput, W4 / KV3 | 4.1 / 5.46 TOPS | 4.1 / 5.46 TOPS | same |
 | Latency | 78.1 s | about 84 s | close |
 | Effective throughput | 1.70 TOPS | 1.78 TOPS | close |
-| Core area | 0.80 mm² | 0.53 mm² | 1.5× larger, other 7 nm library |
+| Core area | 0.80 mm² | 0.53 mm² | 1.5× larger; about a third is extra hardware, the rest is larger FP arithmetic, cause not separated |
 | Total energy against FPE (FP16 array) | −44 % | −50 % | smaller saving |
 | Total energy against FIGLUT | −31 % | −38 % | smaller saving |
 | Compute energy, FPE / Omni-LUT | 1.82× | 2.55× | smaller saving |

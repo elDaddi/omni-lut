@@ -389,9 +389,7 @@ Code: `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`, opt
 `e3_tau`, `e3_mass_cap` (the code still uses the study's working name "E3" for this);
 configs `software/configs/e3_vskip_asbit50_opt1.3b.yaml`, `e1e3_opt1.3b.yaml`,
 `hpc14_e2_opt6.7b.yaml`, `e1e2_llama2-7b.yaml`, `e1e2_bcuq_llama2-7b.yaml`.
-Ready to run, no results yet: LLaMA3-8B, Llama-3.1-8B, Qwen3-4B, Qwen3-8B and Mistral-7B (grouped K/V
-heads) at 2K tokens, 8K (`*_8k.yaml`, not Mistral-7B) and 32K (`e1e2_llama3.1-8b_32k_*.yaml`,
-`e1e2_qwen3-8b_32k_*.yaml`); run them with `--dtype bf16`.
+Newer models and longer contexts: [five models with grouped K/V heads](#five-models-with-grouped-kv-heads-up-to-32k-tokens).
 
 #### E1 + E2 in the simulator
 
@@ -409,6 +407,80 @@ Accuracy of this setting on OPT-6.7B (KV3 + E1 at 3.16 bits + E2, FP16 weights):
 | KV3 | 76.22 | 63.38 | 64.97 | 68.19 | 11.30 |
 
 Code: `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml`.
+
+#### Five models with grouped K/V heads, up to 32K tokens
+
+WikiText-2 PPL with weights in BF16, BC-UQ keys quantized after RoPE and AS-Bit 25 %. KV4 and KV3 take 4.125
+and 3.125 bits per value; the two E1 plans take 3.13 to 3.16 bits at a full cache: hand-set (3 planes, newest 64
+tokens at 4) and auto-tuned (4 planes aged to 3, newest 16 at 6; tuned on OPT-1.3B, used unchanged). "E1 + E2"
+uses the hand-set plan. E2 uses τ = 8; the last two columns are the shares of value rows it skips.
+
+| Model | Context | FP16 | KV4 | KV3 | E1, hand-set | E1, auto-tuned | KV4 + E2 | E1 + E2 | E2 skips on KV4 | on E1 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LLaMA3-8B | 2K | 6.14 | 6.25 | 6.68 | 6.24 | 6.20 | 6.25 | 6.24 | 61.9 % | 8.3 % |
+| LLaMA3-8B | 8K | 5.54 | 5.67 | 6.20 | 5.65 | 5.61 | 5.68 | 5.66 | 79.6 % | 20.0 % |
+| Llama-3.1-8B | 2K | 6.24 | 6.33 | 6.71 | 6.34 | 6.30 | 6.33 | 6.34 | 60.9 % | 7.2 % |
+| Llama-3.1-8B | 8K | 5.61 | 5.70 | 6.07 | 5.71 | 5.67 | 5.70 | 5.71 | 78.1 % | 16.9 % |
+| Llama-3.1-8B | 32K | 5.40 | 5.69 | 6.06 | 5.67 | 5.64 | 5.74 | 5.66 | 88.6 % | 36.5 % |
+| Qwen3-8B | 2K | 9.73 | 9.76 | 9.94 | 9.80 | 9.79 | 9.74 | 9.80 | 54.5 % | 14.0 % |
+| Qwen3-8B | 8K | 8.55 | 8.56 | 8.78 | 8.61 | 8.60 | 8.52 | 8.61 | 71.7 % | 29.4 % |
+| Qwen3-8B | 32K | 8.08 | 8.11 | 8.34 | 8.14 | 8.13 | 8.08 | 8.14 | 83.4 % | 49.3 % |
+| Qwen3-4B | 2K | 13.66 | 13.82 | 14.04 | 13.84 | 13.79 | 13.79 | 13.85 | 56.5 % | 14.2 % |
+| Qwen3-4B | 8K | 11.67 | 11.91 | 12.02 | 11.89 | 11.77 | 11.81 | 11.89 | 73.2 % | 30.2 % |
+| Mistral-7B | 2K | 5.25 | 5.28 | 5.39 | 5.32 | 5.31 | 5.28 | 5.32 | 53.2 % | 27.2 % |
+
+- **E1 carries over.** It closes 76–120 % of the KV3–KV4 gap on the Llama and Qwen models with the hand-set plan
+  and 64 % on Mistral-7B; the auto-tuned plan is better on every row.
+- **E2 costs no accuracy on E1**: PPL changes by less than 0.01. On KV4 the same holds or PPL improves, except on
+  Llama-3.1-8B at 32K (+0.04). There τ = 11 gives 5.70, as without E2, and still skips 64.5 %.
+- **E2 skips far less on E1 than on KV4.** The bound can only drop a token while planes are unread, and the
+  counts show that on E1 practically every drop is decided with one plane left. A 3-plane code leaves a larger
+  uncertainty in that plane than a 4-plane code, so fewer tokens can be ruled out. The auto-tuned plan behaves
+  the same, since its old tokens also have 3 planes. The E2 simple version below has no such limit, but it has
+  not been measured on these models.
+
+Simulator with the skip shares measured on the same model and length: W4 weights, 512 output tokens, 8 requests
+together with E4, hand-set E1 plan. Speed relative to KV4 with one request, decode / whole run:
+
+| Model | Input | E1 | E2 | E1 + E2 | E4 | E2 + E3 + E4 | All four |
+|---|---|---|---|---|---|---|---|
+| LLaMA3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.64× / 2.56× | 4.21× / 2.79× | 3.74× / 2.62× |
+| LLaMA3-8B | 8K | 1.04× / 1.04× | 1.17× / 1.09× | 1.07× / 1.05× | 2.39× / 1.53× | 3.64× / 1.76× | 2.83× / 1.66× |
+| Llama-3.1-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.64× / 2.56× | 4.20× / 2.78× | 3.73× / 2.61× |
+| Llama-3.1-8B | 8K | 1.04× / 1.04× | 1.16× / 1.09× | 1.06× / 1.05× | 2.39× / 1.53× | 3.60× / 1.75× | 2.79× / 1.65× |
+| Llama-3.1-8B | 32K | 1.12× / 1.10× | 1.60× / 1.13× | 1.28× / 1.15× | 1.54× / 1.12× | 3.64× / 1.27× | 2.30× / 1.30× |
+| Qwen3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.52× / 2.52× | 4.05× / 2.73× | 3.67× / 2.59× |
+| Qwen3-8B | 8K | 1.05× / 1.04× | 1.16× / 1.09× | 1.09× / 1.07× | 2.28× / 1.51× | 3.36× / 1.72× | 2.83× / 1.67× |
+| Qwen3-8B | 32K | 1.12× / 1.11× | 1.59× / 1.13× | 1.37× / 1.18× | 1.48× / 1.11× | 3.31× / 1.26× | 2.48× / 1.33× |
+| Qwen3-4B | 2K | 1.02× / 1.02× | 1.07× / 1.06× | 1.02× / 1.02× | 2.89× / 2.24× | 3.57× / 2.57× | 3.07× / 2.35× |
+| Qwen3-4B | 8K | 1.07× / 1.07× | 1.28× / 1.15× | 1.15× / 1.11× | 1.79× / 1.38× | 2.93× / 1.69× | 2.33× / 1.61× |
+| Mistral-7B | 2K | 1.01× / 1.01× | 1.03× / 1.03× | 1.02× / 1.02× | 3.64× / 2.56× | 4.12× / 2.75× | 3.87× / 2.67× |
+
+Total energy per request, synthesis / assumed energies:
+
+| Model | Input | E1 + E2 | E3 | E2 + E3 + E4 | All four |
+|---|---|---|---|---|---|
+| LLaMA3-8B | 2K | −1 % / 0 % | −17 % / −1 % | −80 % / −82 % | −80 % / −82 % |
+| LLaMA3-8B | 8K | −3 % / −2 % | −36 % / −4 % | −73 % / −72 % | −73 % / −71 % |
+| Llama-3.1-8B | 2K | −1 % / 0 % | −17 % / −1 % | −80 % / −82 % | −80 % / −82 % |
+| Llama-3.1-8B | 8K | −3 % / −2 % | −36 % / −4 % | −73 % / −72 % | −73 % / −71 % |
+| Llama-3.1-8B | 32K | −9 % / −8 % | −54 % / −12 % | −66 % / −50 % | −69 % / −51 % |
+| Qwen3-8B | 2K | −1 % / 0 % | −17 % / −1 % | −80 % / −82 % | −80 % / −81 % |
+| Qwen3-8B | 8K | −4 % / −2 % | −36 % / −4 % | −72 % / −71 % | −73 % / −71 % |
+| Qwen3-8B | 32K | −10 % / −10 % | −54 % / −12 % | −66 % / −49 % | −69 % / −51 % |
+| Qwen3-4B | 2K | −2 % / −1 % | −17 % / −1 % | −79 % / −80 % | −79 % / −79 % |
+| Qwen3-4B | 8K | −6 % / −5 % | −37 % / −4 % | −70 % / −67 % | −71 % / −67 % |
+| Mistral-7B | 2K | −1 % / 0 % | −17 % / −1 % | −80 % / −82 % | −80 % / −82 % |
+
+On these models **E2 + E3 + E4 decodes faster than all four**, because adding E1 lowers the share of skipped value
+rows. E1 still makes the KV cache 23 % smaller, and at 32K all four are ahead on the whole run and on energy.
+LLaMA3-8B's 8K row passes the model's own limit of 8,192 tokens by the 512 output tokens.
+In the PPL runs every query, prompt included, reads the extra planes of the first and newest tokens, while the
+simulated prefill reads 3 planes; this also holds for the E1 results of the other models.
+
+Data: `results/extensions/hpc17_19_e1e2_more_models_prajna.log`, `combinations_more_models.json` (also with 16
+requests); configs `software/configs/e1e2_{llama3-8b,llama3.1-8b,qwen3-8b,qwen3-4b,mistral-7b}*.yaml`, run with
+`--dtype bf16`; `hardware/scripts/sim_combinations.py --model ... --contexts ... --skip-kv4 ... --skip-e1 ... --batch 8`.
 
 ### Design choices (not claimed as novel)
 
@@ -464,6 +536,8 @@ identical bits. RTL is bit-exact against the golden model (122 of 122 checks).
 
 *Design Compiler and PrimeTime (ASAP7, same flow as the reproduction) and simulator. On real OPT-1.3B
 tensors the 24-bit datapath's error is 0.56–1.17× that of the FP16-LUT datapath.
+On the five newer models above it is 0.57–0.70× for Q·Kᵀ and A·W and 1.00–1.40× for P·V, there about 100×
+or more below the KV4 quantization error.
 16-bit entries are not enough (P·V error as large as the KV4 quantization error).*
 
 Whole-model perplexity with the tables' own arithmetic (OPT-1.3B, KV4 BCQ, WikiText-2, 2K-token

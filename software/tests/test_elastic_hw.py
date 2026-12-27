@@ -23,7 +23,7 @@ POLICIES = {
 
 
 def _cfg(p: TierPolicy):
-    return types.SimpleNamespace(k_bits=p.k_bits, e1_old_planes=p.old_planes, e1_recent=p.recent,
+    return types.SimpleNamespace(k_bits=p.k_bits, e1_prompt_tokens=0, e1_old_planes=p.old_planes, e1_recent=p.recent,
                                  e1_sink_tokens=p.sink_tokens, e1_sink_planes=p.sink_planes)
 
 
@@ -136,3 +136,22 @@ def test_pv_matches_float64_reference():
     ref = c.pv_a.double() @ c.pv_matrix.dequant()
     assert (out64 - ref).abs().max() < 1e-9
     assert (c.out.double() - ref).abs().max() < 2e-3 * ref.abs().max()
+
+
+def test_prefill_reads_a_prefix_of_the_stored_planes():
+    """Prefill of a 4-plane code with 3 planes: the WS datapath (golden.lut_gemm_folded) with the
+    step list cut to the first planes gives the scores of the software's truncated keys."""
+    from omnilut.elastic import decode_keys
+    from omnilut.lut.golden_model import BitPlaneMatrix, lut_gemm_folded
+    from omnilut.lut.numerics import HW
+    from omnilut.quant.key_channel import calibrate_key_quantizer
+    torch.manual_seed(0)
+    k = torch.randn(200, 64) * torch.linspace(0.5, 3, 64)
+    kq = calibrate_key_quantizer(k, 4, method="bcq", as_bit_frac=0.25, q_energy=torch.rand(64))
+    full = BitPlaneMatrix.from_keys(k[:32], kq)
+    q = torch.randn(8, 64)
+    keep = torch.arange(full.b_max - 1)[None] < full.bits[:, None] - 1
+    cut = BitPlaneMatrix(full.signs[..., :-1], full.alpha[:, :-1] * keep, full.zp, full.bits - 1)
+    out = lut_gemm_folded(q, cut, 32, HW).double()
+    want = q.double() @ decode_keys(k[None, :32], kq, torch.zeros(64, 0), [-1])[-1][0].double().T
+    assert (out - want).norm() / want.norm() < 2e-3

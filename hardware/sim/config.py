@@ -112,6 +112,8 @@ class QuantConfig:
     e1_sink_planes: int = 8
     e1_recent: list = None          # [[window, planes], ...]
     e1_old_planes: int = None       # default k_bits
+    e1_prefill_planes: int = None   # planes the prefill reads of every key and value (default k_bits):
+                                    # a prefix of the stored code, so only the step list gets shorter
     # E3 V-row skipping, measured shares from the perplexity hook
     # (software/scripts/ppl.py fields e3_v_rows_skipped and e3_avg_k_planes / full planes).
     e3_v_skip: float = 0.0          # fraction of V rows never read in decode attention

@@ -239,3 +239,95 @@ def test_search_end_to_end(which, request, tmp_path):
     assert bud["bits_at_L"] <= res["rows"][0]["bits_at_L"] + 10      # sane fields
     assert bud["handset"] == "b3 s1x8 r16x4" and "vs_handset" in bud and "vs_kv3" in bud
     assert any(p["pick"].startswith("eps 10.0") for p in picks)
+
+
+# ------------------------------------------------------------------ prompt phase and whole-run limits
+
+def test_prefill_candidates():
+    cs = grid({"bases": [3, 4], "sink_tokens": [1], "sink_planes": ["8"], "windows": [16, 64],
+               "recent_planes": [], "two_tier": [[2, 1], ["6", "5"]], "old": [0, -1], "prefill": ["b", "old"]})
+    names = [c.name() for c in cs]
+    assert len(names) == len(set(names))
+    assert {"b3 s1x8 r16x6 r64x5", "b4 s1x8 r16x6 r64x5 o3", "b4 s1x8 r16x6 r64x5 o3 p3"} <= set(names)
+    c = next(c for c in cs if c.name() == "b4 s1x8 r16x6 r64x5 o3 p3")
+    cfg = c.prompt_config(10)
+    d = tier_matrix(cfg, T) + 4
+    assert (d[:10] == 3).all()                                       # prefill: 3 planes of every token
+    assert torch.equal(d[10:], tier_matrix(c.kv_config(), T)[10:] + 4)    # decode: the tiers
+    assert torch.equal(tier_matrix(cfg, T, rows=(6, 30)) + 4, d[6:30, :30])
+    bad = [dict(name="x", bits_at_L=3, bits_chunk_mean=3, proxy=0, over_limit=True),
+           dict(name="y", bits_at_L=3, bits_chunk_mean=3, proxy=1, over_limit=False)]
+    assert [r["name"] for r in shortlist(bad, [{"at": 4}], 2, 2)] == ["y"]
+
+
+@pytest.mark.parametrize("which", ["tiny", "tiny_llama"])
+def test_prompt_mode_matches_the_two_phases(which, request):
+    """Block 0 sees the same input either way, so its prefill queries must give the output
+    of reading 3 planes everywhere and its decode queries that of the tiers. E2 counts
+    decode queries only."""
+    from omnilut.patch_attention import KVHook
+    m, ids, stats = request.getfixturevalue(which)
+    dfl = {"key_rope": "post"} if which == "tiny_llama" else {}
+    c = Candidate(4, 0.25, 1, 8, ((4, 6), (12, 5)), 3, 3)
+    flat = Candidate(4, 0.25, 0, 8, (), 3)                           # 3 planes for every pair
+    kqs, _ = _kqs(stats, 4, 4)
+    first = next(iter(kqs))
+    x = ids[:, :T]
+
+    def block0(cfg):
+        got = []
+        with KVHook(m, cfg, kqs) as h:
+            hd = dict(m.named_modules())[first].register_forward_hook(lambda _m, _a, o: got.append(o[0]))
+            m(x, use_cache=False)
+            hd.remove()
+            return got[0], dict(h._stack.e3_counts)
+    n = 20
+    both, _ = block0(c.prompt_config(n, dfl))
+    assert torch.allclose(both[:, :n], block0(flat.kv_config(dfl))[0][:, :n], atol=1e-5)
+    tiers, _ = block0(c.kv_config(dfl))
+    assert torch.allclose(both[:, n:], tiers[:, n:], atol=1e-5)
+    assert not torch.allclose(both[:, :n], tiers[:, :n], atol=1e-5)
+    _, counts = block0(c.prompt_config(n, dict(dfl, e3_tau=8)))
+    layers, heads = len(kqs), 4
+    assert counts["queries"] == (T - n) * heads * layers
+
+
+def test_prompt_tokens_are_not_scored(tiny):
+    from omnilut.eval.perplexity import chunk_nll, perplexity
+    m, ids, _ = tiny
+    x = ids[:, :T]
+    lp = torch.log_softmax(m(x).logits[0].float(), -1)
+    want = -sum(float(lp[t, x[0, t + 1]]) for t in range(30, T - 1)) / (T - 1 - 30)
+    assert chunk_nll(m, x, 30) == pytest.approx(want, rel=1e-5)
+    assert perplexity(m, x, T, prompt=30)[0] == pytest.approx(math.exp(want), rel=1e-5)
+
+
+def test_search_with_limits_and_prompt(tiny, tmp_path):
+    m, ids, _ = tiny
+    s4 = _script()
+    g = torch.Generator().manual_seed(6)
+    val, tst = (torch.randint(4, 256, (1, T * 2), generator=g) for _ in range(2))
+    out = tmp_path / "s4.jsonl"
+    hand = dict(sink_tokens=1, sink_planes=8, recent=[[16, 4]])
+    y = dict(model="tiny", seqlen=T, out=str(out), calib=dict(nsamples=3, seqlen=T, tokens_per_sample=24),
+             proxy=dict(windows=1, seed=3, sink_cols=1, head_chunk=2),
+             grid=dict(bases=[3, 4], sink_tokens=[1], sink_planes=["8"], windows=[4, 16], recent_planes=[1],
+                       two_tier=[["6", "5"]], old=[0, -1], prefill=["b", "old"]),
+             budgets=[dict(name="r16", ref=hand, at=4.5, chunk=5)], shortlist=dict(top_k=2, front=2),
+             limits=dict(ref=hand, inputs=[2048], tolerance=0.01), extra_refs=[dict(b=4, old=3, **hand)],
+             heldout=dict(chunks=2, prompt=24), gate=dict(eps=[10.0]),
+             sim=dict(model="opt-125m", energy="hardware/configs/energy_pratyush.yaml",
+                      workload=dict(input_tokens=32, output_tokens=16), w_bits=4))
+    cwd = os.getcwd()
+    os.chdir(ROOT)
+    try:
+        res = s4.search(m, None, y, "cpu", test=True, val_ids=val, test_ids=tst, train_ids=ids, log=lambda s: None)
+    finally:
+        os.chdir(cwd)
+    over = {r["name"]: r["over_limit"] for r in res["rows"]}
+    assert over["KV4"] and over["b4 s1x8 r4x6 r16x5 o3"]             # the prefill reads 4 planes
+    assert not over["b4 s1x8 r4x6 r16x5 o3 p3"] and not over["b3 s1x8 r16x4"]
+    assert res["picks"] and not any(r["over_limit"] for _l, r, _b in res["picks"])
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    done = {r["name"] for r in rows if r["kind"] == "prompt_test"}
+    assert {"FP16", "KV3", "KV4", "b3 s1x8 r16x4", *(r["name"] for _l, r, _b in res["picks"])} <= done

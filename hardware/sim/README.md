@@ -246,7 +246,9 @@ pass, every key plane read (`e3_k_read_frac` is ignored), one more tile read-out
 entries with a lane count, the energy of the added logic and the leakage of its area (both from
 `hardware/syn/results_dc.json`). Without it E1 and E2 are averages and their logic is not counted.
 `sim_e2_rules.py` compares E2 with its simple version.
-`sim_combinations.py` uses `e12_hw` (`--average` for the averages). Run all combinations with
+`sim_combinations.py` uses `e12_hw` (`--average` for the averages).
+`--e1-plan "b4 s4x8 r16x6 r64x5 o3"` simulates a plan picked by the search instead of the hand-set one.
+A plan ending in `p3` has the prefill read only the first 3 stored planes of every token (`e1_prefill_planes`). Run all combinations with
 `python hardware/scripts/sim_combinations.py`; results in
 [results/extensions/README.md](../../results/extensions/README.md#all-combinations).
 

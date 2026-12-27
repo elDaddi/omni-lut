@@ -7,7 +7,13 @@ Simulator only. OPT-6.7B with W4 weights, 512 output tokens, 500 MHz, with the
 calibrated cycle model (--model, with --skip-kv4 and --skip-e1, for another one). Every value is relative to the paper's design with KV4 at
 batch 1; batched runs are counted per request.
 
-  E1  KV3, 8 planes for the first token, 4 planes for the newest 64 tokens
+  E1  KV3, 8 planes for the first token, 4 planes for the newest 64 tokens (the hand-set
+      plan, "b3 s1x8 r64x4"). --e1-plan takes any plan in the notation of the plan search
+      (software/scripts/s4_search.py), such as LLaMA2-7B's pick "b4 s4x8 r16x6 r64x5 o3":
+      b = native planes, sNxP = first N tokens at P planes, rNxP = newest N at P, oP = the
+      other tokens at P. Plans act in decode; prefill reads b planes of every token, or
+      with pP only the first P planes ("b4 s4x8 r16x6 r64x5 o3 p3": a shorter step list).
+      Give --skip-e1 the share measured with the same plan
   E2  tau = 8. Shares of skipped value rows and of key planes read, measured on OPT-6.7B at
       2048 tokens: with E1 in hpc7_e1e3_opt6.7b_prajna.log, without E1 (KV4) in
       hpc14_e1_e2_opt6.7b_prajna.log
@@ -28,6 +34,7 @@ import argparse
 import itertools
 import json
 import os
+import re
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
@@ -47,18 +54,41 @@ CONTEXTS = (1024, 8192, 32768)
 CORE, CORE_E3 = 0.8045, 0.4315     # mm2: hardware/syn/results_dc.json
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]
 
+HAND_PLAN = "b3 s1x8 r64x4"
 
 # E2's (skipped value rows, key planes read) without E1 (KV4) and with E1, OPT-6.7B
 SKIP_KV4, SKIP_E1 = (0.5399, 0.8527), (0.3327, 0.9009)
 
 
+def plan_quant(plan):
+    """E1 plan in the notation of the search (omnilut.s4 Candidate.name) -> quant fields."""
+    q, recent = {}, []
+    for part in plan.split():
+        m = re.fullmatch(r"b(\d+)|s(\d+)x(\d+)|r(\d+)x(\d+)|o(\d+)|p(\d+)", part)
+        if not m:
+            raise ValueError(f"E1 plan {plan!r}: cannot read {part!r}")
+        b, sn, sp, rn, rp, o, pf = (int(x) if x else None for x in m.groups())
+        if b:
+            q.update(k_bits=b, v_bits=b)
+        elif sn:
+            q.update(e1_sink_tokens=sn, e1_sink_planes=sp)
+        elif rn:
+            recent.append([rn, rp])
+        elif o:
+            q.update(e1_old_planes=o)
+        else:
+            q.update(e1_prefill_planes=pf)
+    if "k_bits" not in q:
+        raise ValueError(f"E1 plan {plan!r} has no native planes (b3, b4)")
+    return dict(q, e1_recent=recent or None)
+
+
 def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
-                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1):
+                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN):
     e1, e2, e3, e4 = (x in combo for x in "1234")
-    bits = 3 if e1 else 4
-    quant = dict(w_bits=4, k_bits=bits, v_bits=bits, as_bit_frac=0.25)
+    quant = dict(w_bits=4, k_bits=4, v_bits=4, as_bit_frac=0.25)
     if e1:
-        quant.update(e1_sink_tokens=1, e1_sink_planes=8, e1_recent=[[64, 4]])
+        quant.update(plan_quant(e1_plan))
     if e2:
         skip, planes = skip_e1 if e1 else skip_kv4
         quant.update(e3_v_skip=skip, e3_k_read_frac=planes)
@@ -97,8 +127,9 @@ def main():
         ap.add_argument(name, type=float, nargs=2, default=d, metavar=("ROWS", "PLANES"),
                         help=f"E2 {what}: share of value rows skipped, share of key planes read; "
                              "pass the values measured on --model (default: OPT-6.7B's)")
+    ap.add_argument("--e1-plan", default=HAND_PLAN, help="E1's bit-plane plan (default: %(default)s)")
     a = ap.parse_args()
-    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1))
+    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan)
     jobs = [(c, t, e, a.batch, a.average, *extra) for t in a.contexts for c in COMBOS for e in ENERGY]
     with ProcessPoolExecutor() as pool:
         res = dict(zip(jobs, pool.map(simulate, jobs)))

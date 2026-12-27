@@ -37,6 +37,10 @@ distinct plane count, and per (query, key) pair uses the tier's copy:
     S[t, s] = q_t . K_hat_{p(t,s)}[s]          (causal)
     O[t]    = sum_s softmax(S)[t, s] V_hat_{p(t,s)}[s]
 
+With e1_prompt_tokens = N the first N queries are the prefill of a prompt, which the
+hardware runs with one plane count for all tokens (e1_prefill_planes, no tiers, no
+E2); a count below b reads the first planes of the stored code.
+
 This is exact for OPT and for the Llama family (Llama, Mistral, Qwen3; grouped
 K/V heads are read by every query head of their group), batch 1 without padding,
 as in the perplexity script. It is what a decode loop over a cache with these
@@ -100,6 +104,9 @@ def tier_matrix(cfg, T: int, device=None, rows=None) -> torch.Tensor:
         d = torch.where(age < w, torch.full_like(d, p - cfg.k_bits), d)
     if cfg.e1_sink_tokens:
         d[:, :cfg.e1_sink_tokens] = cfg.e1_sink_planes - cfg.k_bits
+    if a < cfg.e1_prompt_tokens:                 # prefill queries: the same planes of every token
+        pre = cfg.k_bits if cfg.e1_prefill_planes is None else cfg.e1_prefill_planes
+        d[:cfg.e1_prompt_tokens - a] = pre - cfg.k_bits
     return d
 
 
@@ -297,8 +304,9 @@ class ElasticAttention:
         key = (T, str(device))
         if key not in self._blocks:
             blocks = []
-            for a in range(0, T, self.query_block):
-                b = min(T, a + self.query_block)
+            n = min(T, self.cfg.e1_prompt_tokens)     # no block mixes prefill and decode queries
+            edges = sorted({*range(0, T, self.query_block), n, T})
+            for a, b in zip(edges, edges[1:]):
                 causal = causal_rows(a, b, device)
                 tab = tier_matrix(self.cfg, T, device, (a, b)) if self.cfg.e1 \
                     else torch.zeros(b - a, b, dtype=torch.long, device=device)
@@ -334,16 +342,19 @@ class ElasticAttention:
                 vh = decode_values(v, cfg.v_bits, cfg.v_group_size, extra, offs)
                 vh = {d: x.float().view(B, T, KH, D).transpose(1, 2) for d, x in vh.items()}
             out = torch.empty(B, H, T, D, device=h.device)
-            if cfg.e3_tau is not None or self.lut is not None:
-                self._e3(name, q, k, vh, blocks, offs, extra, KH, out)
-            else:
+            plain = blocks
+            if cfg.e3_tau is not None or self.lut is not None:      # E2 only in decode
+                plain = [bl for bl in blocks if bl[1] <= cfg.e1_prompt_tokens]
+                self._e3(name, q, k, vh, [bl for bl in blocks if bl[1] > cfg.e1_prompt_tokens],
+                         offs, extra, KH, out)
+            if plain:
                 kh = decode_keys(k, self.kq[name], self.ext[name], offs,
                                  drop_zp=cfg.k_drop_zp)
                 kh = {d: x.view(B, T, KH, D).transpose(1, 2) for d, x in kh.items()}
                 for h0 in range(0, H, self.head_chunk):
                     h1 = min(H, h0 + self.head_chunk)
                     kv = torch.arange(h0, h1, device=h.device) // (H // KH)  # K/V head of each query head
-                    for a, b, _causal, tiers in blocks:
+                    for a, b, _causal, tiers in plain:
                         s = torch.full((B, h1 - h0, b - a, b), float("-inf"), device=h.device)
                         for d, m, lo, hi in tiers:
                             s[..., lo:hi] = torch.where(

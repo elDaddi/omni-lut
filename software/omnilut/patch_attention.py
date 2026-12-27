@@ -102,6 +102,12 @@ class KVQuantConfig:
     e1_sink_planes: int = 8
     e1_recent: list | None = None     # [[window, planes], ...]: age < window -> planes
     e1_old_planes: int | None = None  # tokens older than every window (default k_bits)
+    # Generation with a prompt, as the hardware runs it: the first e1_prompt_tokens
+    # queries are the prefill and read e1_prefill_planes (default k_bits) planes of
+    # every key and value; the tiers above (and E2) start with the decode queries after
+    # them. 0 = every query is a decode query (the reported perplexity rows).
+    e1_prompt_tokens: int = 0
+    e1_prefill_planes: int | None = None
     # E3 as V-row skipping (omnilut.elastic): drop a token after key plane j
     # when its certified upper score is tau below the best lower score; it then
     # leaves the softmax and P.V. e3_mass_cap: certified dropped mass per query.
@@ -192,6 +198,10 @@ class KVQuantConfig:
             if self.fp_first_tokens or self.v_rotate != "none":
                 raise ValueError("e1 does not combine with fp_first_tokens or rotation")
             self.e1_recent = [list(map(int, x)) for x in (self.e1_recent or [])]
+        if self.e1_prompt_tokens and not self.e1:
+            raise ValueError("e1_prompt_tokens needs e1")
+        if self.e1_prompt_tokens and self.e4_lut is not None:
+            raise ValueError("e1_prompt_tokens does not combine with e4_lut")
         if self.e3_rule not in ("bound", "final"):
             raise ValueError(f"unknown e3_rule {self.e3_rule!r}")
         if self.e3_rule == "final" and (self.e3_tau is None or self.e3_mass_cap is not None):
@@ -332,6 +342,10 @@ class KVQuantConfig:
                 s += f"-r{w}x{p}"
             if self.e1_old_planes is not None and self.e1_old_planes != self.k_bits:
                 s += f"-o{self.e1_old_planes}"
+            if self.e1_prefill_planes not in (None, self.k_bits):
+                s += f"-p{self.e1_prefill_planes}"
+            if self.e1_prompt_tokens:
+                s += f"-prompt{self.e1_prompt_tokens}"
         if self.e4_lut is not None:
             s += f"-lut{self.e4_lut}" + (str(self.e4_bits) if self.e4_lut == "int" else "")
         return s

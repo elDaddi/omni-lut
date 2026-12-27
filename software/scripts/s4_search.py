@@ -8,10 +8,14 @@ Stages (omnilut/s4.py has the method):
   1. calibration (cached, same as the E1 runs) and E1 key extension planes;
      proxy tables from a few FP windows of WikiText-2 train;
   2. every grid candidate: proxy, average K/V bits, simulator decode KV bytes
-     and energy;
+     and energy; with a `limits:` block also the time and energy of whole runs
+     (prefill + decode) with long inputs. Candidates above the reference plan's
+     time or energy there are left out;
   3. held-out NLL on WikiText-2 validation chunks for the shortlist (top by
      proxy per bit budget + cost/proxy Pareto front) and the references
-     (FP16, KV3, KV4, the hand-set E1 rows of the budgets);
+     (FP16, KV3, KV4, the hand-set E1 rows of the budgets). `heldout: {prompt: N}`
+     measures it as the hardware runs a generation: the first N tokens of a chunk
+     are the prompt, read with the prefill's planes and not scored;
   4. picks: per budget the lowest held-out NLL; per eps the lowest simulator
      decode energy with dNLL <= eps. Only the picks run on the test split.
 
@@ -45,22 +49,41 @@ from omnilut.s4 import (Candidate, ProxyTables, avg_kv_bits, collect_tables, gri
 
 # ---------------------------------------------------------------- simulator cost
 
-def sim_cost(c: Candidate, spec: dict) -> dict:
-    """Decode KV bytes (GB), decode and total energy (J) from the Track B
-    simulator for candidate c. spec: the YAML `sim:` block (model, energy,
-    workload, hardware, w_bits)."""
+def _sim_config(c: Candidate, spec: dict, inputs: int | None = None):
     from sim.config import load_config
-    from sim.simulate import run
-    from sim.workload import decode_layer_ops
 
     d = {k: copy.deepcopy(v) for k, v in spec.items() if k != "w_bits"}
+    if inputs is not None:
+        d["workload"]["input_tokens"] = inputs
     q = dict(w_bits=spec.get("w_bits", 4), k_bits=c.b, v_bits=c.b, as_bit_frac=c.as_bit_frac)
     if not c.plain:
         q.update(e1_sink_tokens=c.sink_tokens, e1_sink_planes=c.sink_planes,
                  e1_recent=[list(x) for x in c.recent],
-                 e1_old_planes=c.old if c.old not in (None, c.b) else None)
+                 e1_old_planes=c.old if c.old not in (None, c.b) else None,
+                 e1_prefill_planes=c.prefill)
     d["quant"] = q
-    res = run(load_config(d))
+    return load_config(d)
+
+
+def whole_run(c: Candidate, spec: dict, inputs) -> dict:
+    """Simulated seconds and energy (J) of prefill + decode for each input length."""
+    from sim.simulate import run
+    out = {}
+    for t in inputs:
+        r = run(_sim_config(c, spec, t))
+        out[str(t)] = [round(r.total.latency_cycles / (r.config.hardware.freq_mhz * 1e6), 4),
+                       round(r.total.energy_j, 4)]
+    return out
+
+
+def sim_cost(c: Candidate, spec: dict) -> dict:
+    """Decode KV bytes (GB), decode and total energy (J) from the Track B
+    simulator for candidate c. spec: the YAML `sim:` block (model, energy,
+    workload, hardware, w_bits)."""
+    from sim.simulate import run
+    from sim.workload import decode_layer_ops
+
+    res = run(_sim_config(c, spec))
     cfg, model = res.config, res.model
     T_in, T_out = cfg.workload.input_tokens, cfg.workload.output_tokens
     kv = 0.0
@@ -97,7 +120,8 @@ def candidate_from(d: dict, b_default: int = 3, frac_default: float = 0.25) -> C
                      sink_tokens=d.get("sink_tokens", d.get("e1_sink_tokens", 0)),
                      sink_planes=d.get("sink_planes", d.get("e1_sink_planes", 8)),
                      recent=tuple(tuple(x) for x in d.get("recent", d.get("e1_recent", [])) or []),
-                     old=d.get("old", d.get("e1_old_planes", b)))
+                     old=d.get("old", d.get("e1_old_planes", b)),
+                     prefill=d.get("prefill", d.get("e1_prefill_planes")))
 
 
 def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True,
@@ -138,6 +162,10 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
         budgets.append(bud)
     for r in y.get("extra_refs", []):
         refs.append(candidate_from(r))
+    limits = y.get("limits")
+    if limits:
+        lim_ref = candidate_from(limits["ref"])
+        refs.append(lim_ref)
     allc = list(dict.fromkeys(cands + refs))
 
     # ---- key quantizers per (b, frac), with E1 extension planes for the widest tier
@@ -200,6 +228,14 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
     log(f"S4 grid: {len(cands)} candidates + {len(refs)} references scored "
         f"({time.time() - t0:.0f}s so far)")
     by_name = {r["name"]: r for r in rows}
+    if limits:
+        top = whole_run(lim_ref, sim_spec, limits["inputs"])
+        tol = 1 + float(limits.get("tolerance", 0.0))
+        for r in rows:
+            r["whole_run"] = whole_run(r["cand"], sim_spec, limits["inputs"])
+            r["over_limit"] = any(v > m * tol for t in top for v, m in zip(r["whole_run"][t], top[t]))
+        log(f"S4 limits: whole-run time and energy of {lim_ref.name()} at {limits['inputs']} input tokens: "
+            f"{sum(not r['over_limit'] for r in rows)} of {len(rows)} settings stay within them")
     grid_rows = [r for r in rows if r["cand"] in set(cands)]
     for bud in budgets:
         if "ref_cand" in bud:
@@ -224,22 +260,23 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
     n_val = int(ho.get("chunks", 12))
     if val_ids is None:
         val_ids = load_split_ids(tok, ho.get("split", "validation"), ho.get("data_file"))
+    prompt = int(ho.get("prompt", 0))
 
-    def nll_of(c: Candidate | None, ids, chunks):
+    def nll_of(c: Candidate | None, ids, chunks, prompt=0):
         if c is None:
-            ppl, n = perplexity(model, ids, L, chunks, device)
+            ppl, n = perplexity(model, ids, L, chunks, device, prompt=prompt)
             return math.log(ppl), n
-        cfg = c.kv_config(defaults)
+        cfg = c.prompt_config(prompt, defaults) if prompt else c.kv_config(defaults)
         kqs, _ = kqs_for(c.b, c.as_bit_frac)
         with KVHook(model, cfg, kqs):
-            ppl, n = perplexity(model, ids, L, chunks, device)
+            ppl, n = perplexity(model, ids, L, chunks, device, prompt=prompt)
         return math.log(ppl), n
 
-    nll_fp, nv = nll_of(None, val_ids, n_val)
+    nll_fp, nv = nll_of(None, val_ids, n_val, prompt)
     emit("heldout", dict(name="FP16", nll=round(nll_fp, 5), dnll=0.0, chunks=nv))
     for r in evals:
         t1 = time.time()
-        r["nll"], _ = nll_of(r["cand"], val_ids, n_val)
+        r["nll"], _ = nll_of(r["cand"], val_ids, n_val, prompt)
         r["dnll"] = r["nll"] - nll_fp
         emit("heldout", dict(_public(r), nll=round(r["nll"], 5), dnll=round(r["dnll"], 5),
                              chunks=nv, seconds=round(time.time() - t1, 1)))
@@ -258,7 +295,7 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
         picks.append((f"budget {bud.get('name', '')}", best, bud))
     for eps in y.get("gate", {}).get("eps", ["kv4"]):
         e = ref_d[eps] if isinstance(eps, str) else float(eps)
-        ok = [r for r in evals if r["dnll"] <= e + 1e-12 and not r["cand"].plain]
+        ok = [r for r in evals if r["dnll"] <= e + 1e-12 and not r["cand"].plain and not r.get("over_limit")]
         if ok:
             best = min(ok, key=lambda r: (r.get(cost, r["bits_at_L"]), r["nll"]))
             picks.append((f"eps {eps} (dNLL <= {e:.4f})", best, None))
@@ -291,6 +328,14 @@ def search(model, tok, y: dict, device: str, calib_cache=None, test: bool = True
                 if known.get(ref_name) is not None:
                     row[f"vs_{k}"] = round(row["test_ppl"] - known[ref_name], 4)
         emit("pick", row)
+    # the same measure as the held-out gate, on the test split: picks and references
+    if test and prompt:
+        if test_ids is None:
+            test_ids = load_split_ids(tok, "test", tst.get("data_file"))
+        for c in dict.fromkeys([None, *refs, *(r["cand"] for _l, r, _b in picks)]):
+            nll, n = nll_of(c, test_ids, tst.get("chunks"), prompt)
+            emit("prompt_test", dict(name=c.name() if c else "FP16", prompt=prompt, ppl=round(math.exp(nll), 4),
+                                     chunks=n, **({"whole_run": by_name[c.name()]["whole_run"]} if c and limits else {})))
     return dict(rows=rows, heldout=evals, picks=picks, nll_fp=nll_fp, spearman=rho)
 
 

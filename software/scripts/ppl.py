@@ -64,7 +64,8 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
             kqs, avg_k_bits = key_quantizers_for(cfg, stats, fit_cache, device,
                                                  save_params_dir, model_name, wtag)
             with KVHook(model, cfg, kqs) as h:
-                ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every)
+                ppl, n = perplexity(model, ids, seqlen, max_chunks, device, log_every,
+                                    prompt=cfg.e1_prompt_tokens)
             row = dict(model=model_name, config=wtag + cfg.label(), mode=cfg.mode,
                        eval_data=eval_data,
                        k_bits=cfg.k_bits, v_bits=cfg.v_bits,
@@ -111,7 +112,10 @@ def run(model_name, pairs, seqlen=2048, dtype=None, device=None,
                     d_at, d_mean = pl["at_L"] - cfg.k_bits, pl["chunk_mean"] - cfg.k_bits
                     row.update(e1=dict(sink_tokens=cfg.e1_sink_tokens,
                                        sink_planes=cfg.e1_sink_planes, recent=cfg.e1_recent,
-                                       old_planes=cfg.e1_old_planes),
+                                       old_planes=cfg.e1_old_planes,
+                                       **(dict(prompt_tokens=cfg.e1_prompt_tokens,
+                                               prefill_planes=cfg.e1_prefill_planes)
+                                          if cfg.e1_prompt_tokens else {})),
                                # average stored planes per token at context = seqlen;
                                # K adds AS-Bit's extra planes on top
                                e1_avg_k_bits=round(avg_k_bits + d_at, 4),

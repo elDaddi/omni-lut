@@ -179,7 +179,7 @@ def fig_e4():
     items = [("RAC area\n137.5 → 56.5 µm²", 56.5 / 137.5),
              ("32×4 core area\n0.805 → 0.431 mm²", 0.4315 / 0.8045),
              ("core power\n1.90 → 0.74 W", 0.7364 / 1.9022),
-             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.68)]
+             ("total energy, OPT-6.7B\n8K in / 512 out, batch 1", 0.71)]
     fig, ax = plt.subplots(figsize=(8.4, 3.0))
     x = np.arange(len(items))
     w = 0.36

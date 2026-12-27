@@ -387,8 +387,8 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 43.01,
   "energy_change_assumed": -0.5793,
-  "total_j_synthesis": 143.98,
-  "energy_change_synthesis": -0.2942
+  "total_j_synthesis": 157.52,
+  "energy_change_synthesis": -0.2278
  },
  {
   "context": 8192,
@@ -444,8 +444,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 37.11,
   "energy_change_assumed": -0.637,
-  "total_j_synthesis": 134.02,
-  "energy_change_synthesis": -0.343
+  "total_j_synthesis": 146.35,
+  "energy_change_synthesis": -0.2826
  },
  {
   "context": 8192,
@@ -482,8 +482,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 36.93,
   "energy_change_assumed": -0.6388,
-  "total_j_synthesis": 136.73,
-  "energy_change_synthesis": -0.3297
+  "total_j_synthesis": 148.95,
+  "energy_change_synthesis": -0.2698
  },
  {
   "context": 8192,
@@ -501,8 +501,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 39.34,
   "energy_change_assumed": -0.6151,
-  "total_j_synthesis": 90.77,
-  "energy_change_synthesis": -0.555
+  "total_j_synthesis": 104.31,
+  "energy_change_synthesis": -0.4886
  },
  {
   "context": 8192,
@@ -541,8 +541,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 34.41,
   "energy_change_assumed": -0.6634,
-  "total_j_synthesis": 130.67,
-  "energy_change_synthesis": -0.3594
+  "total_j_synthesis": 142.43,
+  "energy_change_synthesis": -0.3018
  },
  {
   "context": 8192,
@@ -561,8 +561,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 33.74,
   "energy_change_assumed": -0.67,
-  "total_j_synthesis": 82.76,
-  "energy_change_synthesis": -0.5943
+  "total_j_synthesis": 95.09,
+  "energy_change_synthesis": -0.5339
  },
  {
   "context": 8192,
@@ -581,8 +581,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 33.52,
   "energy_change_assumed": -0.672,
-  "total_j_synthesis": 83.75,
-  "energy_change_synthesis": -0.5894
+  "total_j_synthesis": 95.97,
+  "energy_change_synthesis": -0.5295
  },
  {
   "context": 8192,
@@ -602,8 +602,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 31.27,
   "energy_change_assumed": -0.694,
-  "total_j_synthesis": 79.52,
-  "energy_change_synthesis": -0.6102
+  "total_j_synthesis": 91.27,
+  "energy_change_synthesis": -0.5525
  },
  {
   "context": 32768,
@@ -690,8 +690,8 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 186.23,
   "energy_change_assumed": -0.2412,
-  "total_j_synthesis": 737.7,
-  "energy_change_synthesis": -0.0752
+  "total_j_synthesis": 1041.79,
+  "energy_change_synthesis": 0.306
  },
  {
   "context": 32768,
@@ -747,8 +747,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 155.99,
   "energy_change_assumed": -0.3645,
-  "total_j_synthesis": 652.88,
-  "energy_change_synthesis": -0.1816
+  "total_j_synthesis": 829.82,
+  "energy_change_synthesis": 0.0403
  },
  {
   "context": 32768,
@@ -785,8 +785,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 162.8,
   "energy_change_assumed": -0.3367,
-  "total_j_synthesis": 709.37,
-  "energy_change_synthesis": -0.1107
+  "total_j_synthesis": 990.17,
+  "energy_change_synthesis": 0.2413
  },
  {
   "context": 32768,
@@ -804,8 +804,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 166.14,
   "energy_change_assumed": -0.3231,
-  "total_j_synthesis": 446.35,
-  "energy_change_synthesis": -0.4405
+  "total_j_synthesis": 750.44,
+  "energy_change_synthesis": -0.0593
  },
  {
   "context": 32768,
@@ -844,8 +844,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 145.67,
   "energy_change_assumed": -0.4065,
-  "total_j_synthesis": 639.73,
-  "energy_change_synthesis": -0.198
+  "total_j_synthesis": 809.6,
+  "energy_change_synthesis": 0.0149
  },
  {
   "context": 32768,
@@ -864,8 +864,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 138.61,
   "energy_change_assumed": -0.4353,
-  "total_j_synthesis": 389.49,
-  "energy_change_synthesis": -0.5117
+  "total_j_synthesis": 566.43,
+  "energy_change_synthesis": -0.2899
  },
  {
   "context": 32768,
@@ -884,8 +884,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 144.04,
   "energy_change_assumed": -0.4132,
-  "total_j_synthesis": 418.92,
-  "energy_change_synthesis": -0.4748
+  "total_j_synthesis": 699.72,
+  "energy_change_synthesis": -0.1228
  },
  {
   "context": 32768,
@@ -905,7 +905,7 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 129.44,
   "energy_change_assumed": -0.4726,
-  "total_j_synthesis": 376.76,
-  "energy_change_synthesis": -0.5277
+  "total_j_synthesis": 546.62,
+  "energy_change_synthesis": -0.3148
  }
 ]

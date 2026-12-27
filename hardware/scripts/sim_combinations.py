@@ -27,6 +27,9 @@ tile out once per test plane, and the added logic costs energy and leakage
 (hardware/syn/results_dc.json). --average gives the older model: E1 and E2 as
 averages, key planes read as measured, logic not counted.
 
+The synthesis table uses the DRAM and SRAM energies of hardware/memory/README.md, with
+the standby power of as much memory as the weights and KV caches need (--memory).
+
 Columns also give the decode KV-cache bytes and the core area relative to the
 paper's design (synthesized core 0.8045 mm2; E3 0.4315 mm2; + E1 / E2 logic).
 """
@@ -85,7 +88,7 @@ def plan_quant(plan):
 
 
 def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
-                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN, memory="assumed"):
+                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN, memory="sourced"):
     e1, e2, e3, e4 = (x in combo for x in "1234")
     quant = dict(w_bits=4, k_bits=4, v_bits=4, as_bit_frac=0.25)
     if e1:
@@ -130,9 +133,9 @@ def main():
                         help=f"E2 {what}: share of value rows skipped, share of key planes read; "
                              "pass the values measured on --model (default: OPT-6.7B's)")
     ap.add_argument("--e1-plan", default=HAND_PLAN, help="E1's bit-plane plan (default: %(default)s)")
-    ap.add_argument("--memory", choices=MEMORY, default="assumed",
-                    help="SRAM and DRAM energies used with the synthesis table: the assumed ones, or those of "
-                         "hardware/memory/README.md (sourced: CACTI SRAM; sourced-sram7: published 7 nm SRAM)")
+    ap.add_argument("--memory", choices=MEMORY, default="sourced",
+                    help="SRAM and DRAM energies used with the synthesis table: sourced (default, "
+                         "hardware/memory/README.md), sourced-sram7 (the published 7 nm SRAM value) or assumed")
     a = ap.parse_args()
     extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan, a.memory)
     jobs = [(c, t, e, a.batch, a.average, *extra) for t in a.contexts for c in COMBOS for e in ENERGY]

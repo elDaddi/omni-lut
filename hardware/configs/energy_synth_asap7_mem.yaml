@@ -39,6 +39,8 @@ sram_write_bit: 0.03157
 dram_read_bit: 4.003
 dram_write_bit: 2.843
 dram_background_mw: 287.3
-# ^ DRAMPower with Micron LPDDR5-6400 currents; background = standby and refresh of 8 GB, charged for the whole run.
+dram_extra_8gb_mw: 138.4
+# ^ DRAMPower with Micron LPDDR5-6400 currents; background = standby and refresh of 8 GB, charged for the whole run,
+#   and of every further 8 GB in power-down when the weights and KV cache need it.
 dram_bit: 4.003
 # ^ only for code that does not split reads and writes (hardware/sim/pim.py).

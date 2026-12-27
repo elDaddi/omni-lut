@@ -228,6 +228,18 @@ def e1_mean_plane_offset(quant, T_ctx):
     return tot / T_ctx
 
 
+def memory_footprint_bytes(model, quant, tokens, batch=1, scale_bits=16):
+    """DRAM a run needs: the weights of every layer (all experts) and the KV cache of
+    `batch` requests of `tokens` tokens. Embeddings and activations are left out."""
+    w = sum(weight_bytes(K, N, quant, scale_bits) * (model.n_experts if model.is_moe and name in FFN_NAMES else 1)
+            for name, K, N in model.linear_layers())
+    hd = model.head_dim
+    extra = 0.0 if quant.kv_fp16 else 2 * hd * e1_mean_plane_offset(quant, tokens)
+    kv = tokens * model.n_kv_heads * (key_bits_per_vector(hd, quant)
+                                      + value_bits_per_vector(hd, quant, scale_bits) + extra) / 8
+    return model.n_layers * (w + batch * kv)
+
+
 def decode_layer_ops(model, quant, hw, T_ctx, batch=1):
     """GEMMs of one decoder layer for one decode step. T_ctx = tokens in the
     KV cache after this step's token was appended. With batch > 1 (M5) the

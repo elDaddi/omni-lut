@@ -9,17 +9,24 @@ paper's method (Sec. V-C: DRAMPower for LPDDR5 at 51.2 GB/s, SRAM macros).
 | DRAM read, pJ/bit | 4.5 | **4.00** (3.49 core + 0.51 I/O) | DRAMPower 6.3.1 + Micron LPDDR5-6400 currents |
 | DRAM write, pJ/bit | 4.5 | **2.84** | same |
 | DRAM standby + refresh, mW | 0 | **287** | same, 8 GB: one active rank, one in power-down |
+| each further 8 GB, mW | 0 | **138** | same, two more ranks in power-down |
 | SRAM read / write, pJ/bit | 0.02 / 0.025 | **0.038 / 0.032** | CACTI 7.0, 32 KB, 64-bit port, 22 nm |
 | SRAM, high case, pJ/bit | | 0.133 / 0.133 | 7 nm, 32 KB: Jouppi et al., ISCA 2021, Table 2 (8.5 pJ per 64 bits) |
 
 ```
 python hardware/scripts/mem_energy.py --drampower <DRAMPower build>/bin/cli   # rerun DRAMPower, write the tables
-python hardware/scripts/sim_combinations.py --memory sourced                  # E1-E4 (or sourced-sram7)
+python hardware/scripts/sim_combinations.py   # E1-E4; --memory assumed or sourced-sram7 for the other values
 python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml
 ```
 
-`energy_synth_asap7_mem.yaml` holds the sourced values and `energy_synth_asap7_mem_sram7.yaml`
-the high SRAM case; the `_e4_eb24_ab32` files are the same for E3. The older tables are unchanged.
+`energy_synth_asap7_mem.yaml` holds the sourced values and is the main table;
+`energy_synth_asap7_mem_sram7.yaml` is the high SRAM case. The `_e4_eb24_ab32` files are the same
+for E3. The tables without `_mem` keep the assumed memory energies, unchanged.
+
+**Memory size.** The simulator adds up the weights and the KV cache of all requests and charges
+standby for that many 8 GB steps. Embeddings are left out. For OPT-6.7B, KV4 with one request fits
+in 8 GB up to 32768 tokens; 16 requests of 8192 tokens need 24 GB. The FP16 KV cache of FPE and
+FIGLUT needs 16 GB at 16384 tokens and 24 GB at 32768.
 
 ## DRAM
 
@@ -54,11 +61,12 @@ bar's scale, so SRAM is uncertain by about 1 J at 8192 tokens and 3 J at 32768).
 | 2048 | 79 / 66 / 71 | 2.1 / 1.6 / 2.6 | 100 / 109 |
 | 4096 | 85 / 72 / 80 | 3.7 / 2.7 / 4.3 | 124 / 132 |
 | 8192 | **97 / 84 / 97** | **6.9 / 5.0 / 8.2** | 172 / 180 |
-| 16384 | 121 / 108 / 134 | 14 / 11 / 18 | 269 / 283 |
-| 32768 | 169 / 161 / 221 | 26 / 25 / 42 | 462 / 508 |
+| 16384 | 121 / 108 / 134 | 14 / 11 / 18 | 269 / 319 |
+| 32768 | 169 / 161 / 221 | 26 / 25 / 42 | 462 / 634 |
 
 At 32768 tokens the sourced DRAM energy is 31 % above the paper's: the run is long and mostly
-compute-bound, and standby power (79 J) is charged throughout. The high SRAM case gives 31 J at
+compute-bound, and standby power (79 J) is charged throughout. For FPE it is 37 % above, also
+because of the 24 GB. The high SRAM case gives 31 J at
 8192 tokens, 4.4 times the paper's.
 
 ## Effect on the results (synthesis logic energies)
@@ -74,15 +82,23 @@ Total energy, OPT-6.7B, 8192 input and 512 output tokens:
 | E2 | -4 % | -4 % | -4 % |
 | E1 + E2 | -7 % | -7 % | -7 % |
 | E3 | -32 % | -29 % | -26 % |
-| E4, 16 requests | -34 % | -32 % | -29 % |
+| E4, 16 requests | -34 % | -25 % | -23 % |
 | E1 + E2 + E3 | -38 % | -35 % | -32 % |
-| all four, 16 requests | -72 % | -67 % | -61 % |
+| all four, 16 requests | -72 % | -61 % | -55 % |
 
-All contexts: `results/extensions/combinations_mem.json` and `combinations_mem_sram7.json`.
+Sourced values at the other input lengths:
 
-**E4 needs more memory than this table charges for.** Sixteen requests at 8192 tokens need about
-18 to 23 GB, so a 24 GB memory. Its four extra ranks in power-down add 12 to 14 J per request:
-E4 becomes -25 % instead of -32 %, and all four -61 % instead of -67 %.
+| | 1024 | 8192 | 32768 |
+|---|---|---|---|
+| E4, 16 requests | -73 % | -25 % | **+36 %** |
+| all four, 16 requests | -84 % | -61 % | -35 % |
+
+At 32768 tokens, E4 alone **costs** energy: weights and 16 KV caches take 72 GiB (80 GB of memory),
+and its standby power is charged for the whole run (with the assumed table E4 saved 9 % there).
+
+All combinations: `results/extensions/combinations.json` (sourced), `combinations_mem_sram7.json`
+(high SRAM). The results with the assumed memory energies are in
+`results/extensions/before_sourced_memory/`.
 
 ## Still open
 

@@ -10,7 +10,8 @@ bandwidth, and no accesses; all with refresh. Then
 
     read  pJ/bit = (E_read_trace  - P_idle x time) / bits + I/O energy
     write pJ/bit = (E_write_trace - P_idle x time) / bits
-    background   = P_idle of the active rank + the second rank in power-down
+    background   = P_idle of the active rank + the second rank in power-down;
+                   more memory (steps of 8 GB) adds two ranks in power-down
 
 The traces open whole 2 KB pages, so the activate energy is that of streaming accesses.
 DRAMPower's core energy has no I/O part; the read I/O is the datasheet's VDDQ current
@@ -138,7 +139,8 @@ def derive(runs, spec):
     bg = DIES_PER_RANK * (p_idle + q) + (RANKS - 1) * DIES_PER_RANK * (p_down + q)
     return dict(read_core_pj_bit=core["read"], read_io_pj_bit=io, write_core_pj_bit=core["write"],
                 dram_read_bit=core["read"] + io, dram_write_bit=core["write"],
-                dram_background_mw=bg * 1e3, active_die_mw=(p_idle + q) * 1e3, power_down_die_mw=(p_down + q) * 1e3)
+                dram_background_mw=bg * 1e3,
+                dram_extra_8gb_mw=RANKS * DIES_PER_RANK * (p_down + q) * 1e3, active_die_mw=(p_idle + q) * 1e3, power_down_die_mw=(p_down + q) * 1e3)
 
 
 def sram_values():
@@ -160,7 +162,9 @@ def write_table(base, suffix, sram, sram_note, dram):
             f"sram_read_bit: {sram[0]:.4g}", f"sram_write_bit: {sram[1]:.4g}", f"# ^ {sram_note}",
             f"dram_read_bit: {dram['dram_read_bit']:.4g}", f"dram_write_bit: {dram['dram_write_bit']:.4g}",
             f"dram_background_mw: {dram['dram_background_mw']:.4g}",
-            "# ^ DRAMPower with Micron LPDDR5-6400 currents; background = standby and refresh of 8 GB, charged for the whole run.",
+            f"dram_extra_8gb_mw: {dram['dram_extra_8gb_mw']:.4g}",
+            "# ^ DRAMPower with Micron LPDDR5-6400 currents; background = standby and refresh of 8 GB, charged for the whole run,",
+            "#   and of every further 8 GB in power-down when the weights and KV cache need it.",
             f"dram_bit: {dram['dram_read_bit']:.4g}",
             "# ^ only for code that does not split reads and writes (hardware/sim/pim.py)."]
     path = os.path.join(CFG, base + suffix + ".yaml")

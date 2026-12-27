@@ -93,11 +93,16 @@ def main():
             yaml.safe_dump(v, f, sort_keys=False)
         tables[base] = out
         print(f"wrote {out}")
+    # total energies: synthesis logic values with the DRAM and SRAM energies of hardware/memory/README.md
+    # (tables written by mem_energy.py; run it again after a change of the logic values)
+    synth = BASES[0]
+    bases = [synth.replace(".yaml", "_mem.yaml")] + BASES[1:]
+    tables[bases[0]] = tables[synth].replace(".yaml", "_mem.yaml")
 
     res = []
     print(f"\n{'setting':<44}{'table':<14}{'base J':>10}{'E4 J':>10}{'Δ':>8}{'compute% base':>15}{'compute% E4':>13}")
     for kv in (4, 3):
-        for base in BASES:
+        for base in bases:
             d = {"model": "opt-6.7b", "energy": base,
                  "workload": {"input_tokens": 8192, "output_tokens": 512},
                  "quant": {"w_bits": 4, "k_bits": kv, "k_bits_high": kv + 1, "as_bit_frac": 0.25, "v_bits": kv},
@@ -117,7 +122,7 @@ def main():
     hw = {"prefill_dataflow": "ws", "decode_dataflow": "osv", "fold_pipelining": True, "psum_drain_per_cycle": 4}
     for t in args.inputs:
         for bsz in args.batches:
-            for base in BASES:
+            for base in bases:
                 x0 = one("opt-6.7b", t, 512, 4, bsz, "M5", hw, base, 256.0)
                 x1 = one("opt-6.7b", t, 512, 4, bsz, "M5", hw, tables[base], 256.0)
                 comp = lambda x: sum(x["decode_energy_split"][k] for k in COMPUTE) / sum(x["decode_energy_split"].values())

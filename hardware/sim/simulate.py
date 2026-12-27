@@ -15,9 +15,9 @@ import copy
 
 from . import array, bqu, e12, fp_array, vpu
 from .config import load_config
-from .energy import COMPONENTS, COMPUTE, dram_background_pj, load_energy_table, op_energy_pj, static_energy_pj
+from .energy import COMPONENTS, COMPUTE, dram_background_pj, load_energy_table, op_energy_pj, static_energy_pj, with_dram_capacity
 from .models import get_model
-from .workload import decode_layer_ops, prefill_layer_ops
+from .workload import decode_layer_ops, memory_footprint_bytes, prefill_layer_ops
 
 
 @dataclass
@@ -226,6 +226,7 @@ def run(cfg, etable=None):
         raise ValueError("batch must be >= 1")
     L = model.n_layers
     T_in, T_out = wl.input_tokens, wl.output_tokens
+    etable = with_dram_capacity(etable, memory_footprint_bytes(model, cfg.quant, T_in + T_out, B, hw.weights_scale_bits))
 
     by_kind = {"AW": PhaseTotal(), "AA": PhaseTotal()}
 

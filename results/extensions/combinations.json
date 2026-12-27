@@ -12,7 +12,7 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 69.07,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 76.11,
+  "total_j_synthesis": 80.65,
   "energy_change_synthesis": 0.0
  },
  {
@@ -30,8 +30,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 68.44,
   "energy_change_assumed": -0.009,
-  "total_j_synthesis": 75.28,
-  "energy_change_synthesis": -0.011
+  "total_j_synthesis": 79.83,
+  "energy_change_synthesis": -0.0102
  },
  {
   "context": 1024,
@@ -48,8 +48,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 68.35,
   "energy_change_assumed": -0.0105,
-  "total_j_synthesis": 75.17,
-  "energy_change_synthesis": -0.0124
+  "total_j_synthesis": 79.6,
+  "energy_change_synthesis": -0.0131
  },
  {
   "context": 1024,
@@ -66,8 +66,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 68.53,
   "energy_change_assumed": -0.0079,
-  "total_j_synthesis": 68.09,
-  "energy_change_synthesis": -0.1055
+  "total_j_synthesis": 72.63,
+  "energy_change_synthesis": -0.0995
  },
  {
   "context": 1024,
@@ -84,8 +84,8 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 9.86,
   "energy_change_assumed": -0.8573,
-  "total_j_synthesis": 19.91,
-  "energy_change_synthesis": -0.7384
+  "total_j_synthesis": 22.1,
+  "energy_change_synthesis": -0.726
  },
  {
   "context": 1024,
@@ -103,8 +103,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 68.24,
   "energy_change_assumed": -0.0119,
-  "total_j_synthesis": 74.83,
-  "energy_change_synthesis": -0.0168
+  "total_j_synthesis": 79.37,
+  "energy_change_synthesis": -0.016
  },
  {
   "context": 1024,
@@ -122,8 +122,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 68.04,
   "energy_change_assumed": -0.0149,
-  "total_j_synthesis": 67.31,
-  "energy_change_synthesis": -0.1157
+  "total_j_synthesis": 71.86,
+  "energy_change_synthesis": -0.109
  },
  {
   "context": 1024,
@@ -141,8 +141,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 9.11,
   "energy_change_assumed": -0.8681,
-  "total_j_synthesis": 19.07,
-  "energy_change_synthesis": -0.7494
+  "total_j_synthesis": 21.27,
+  "energy_change_synthesis": -0.7363
  },
  {
   "context": 1024,
@@ -160,8 +160,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 68.02,
   "energy_change_assumed": -0.0152,
-  "total_j_synthesis": 67.18,
-  "energy_change_synthesis": -0.1174
+  "total_j_synthesis": 71.61,
+  "energy_change_synthesis": -0.1122
  },
  {
   "context": 1024,
@@ -179,8 +179,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 8.95,
   "energy_change_assumed": -0.8705,
-  "total_j_synthesis": 18.97,
-  "energy_change_synthesis": -0.7508
+  "total_j_synthesis": 21.04,
+  "energy_change_synthesis": -0.7391
  },
  {
   "context": 1024,
@@ -198,8 +198,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 9.29,
   "energy_change_assumed": -0.8655,
-  "total_j_synthesis": 11.72,
-  "energy_change_synthesis": -0.846
+  "total_j_synthesis": 13.91,
+  "energy_change_synthesis": -0.8275
  },
  {
   "context": 1024,
@@ -218,8 +218,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 68.05,
   "energy_change_assumed": -0.0147,
-  "total_j_synthesis": 66.88,
-  "energy_change_synthesis": -0.1213
+  "total_j_synthesis": 71.42,
+  "energy_change_synthesis": -0.1146
  },
  {
   "context": 1024,
@@ -238,8 +238,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 8.72,
   "energy_change_assumed": -0.8737,
-  "total_j_synthesis": 18.63,
-  "energy_change_synthesis": -0.7553
+  "total_j_synthesis": 20.81,
+  "energy_change_synthesis": -0.742
  },
  {
   "context": 1024,
@@ -258,8 +258,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 8.58,
   "energy_change_assumed": -0.8757,
-  "total_j_synthesis": 10.94,
-  "energy_change_synthesis": -0.8562
+  "total_j_synthesis": 13.14,
+  "energy_change_synthesis": -0.8371
  },
  {
   "context": 1024,
@@ -278,8 +278,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 8.43,
   "energy_change_assumed": -0.878,
-  "total_j_synthesis": 10.82,
-  "energy_change_synthesis": -0.8579
+  "total_j_synthesis": 12.89,
+  "energy_change_synthesis": -0.8402
  },
  {
   "context": 1024,
@@ -299,8 +299,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 8.24,
   "energy_change_assumed": -0.8807,
-  "total_j_synthesis": 10.52,
-  "energy_change_synthesis": -0.8618
+  "total_j_synthesis": 12.7,
+  "energy_change_synthesis": -0.8426
  },
  {
   "context": 8192,
@@ -315,7 +315,7 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 102.22,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 165.4,
+  "total_j_synthesis": 181.65,
   "energy_change_synthesis": 0.0
  },
  {
@@ -333,7 +333,7 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 96.44,
   "energy_change_assumed": -0.0565,
-  "total_j_synthesis": 157.14,
+  "total_j_synthesis": 172.58,
   "energy_change_synthesis": -0.0499
  },
  {
@@ -351,8 +351,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 96.33,
   "energy_change_assumed": -0.0576,
-  "total_j_synthesis": 159.18,
-  "energy_change_synthesis": -0.0376
+  "total_j_synthesis": 174.67,
+  "energy_change_synthesis": -0.0384
  },
  {
   "context": 8192,
@@ -369,8 +369,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 98.57,
   "energy_change_assumed": -0.0357,
-  "total_j_synthesis": 112.35,
-  "energy_change_synthesis": -0.3207
+  "total_j_synthesis": 128.6,
+  "energy_change_synthesis": -0.292
  },
  {
   "context": 8192,
@@ -387,8 +387,8 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 43.01,
   "energy_change_assumed": -0.5793,
-  "total_j_synthesis": 109.19,
-  "energy_change_synthesis": -0.3398
+  "total_j_synthesis": 136.63,
+  "energy_change_synthesis": -0.2478
  },
  {
   "context": 8192,
@@ -406,8 +406,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 93.93,
   "energy_change_assumed": -0.0811,
-  "total_j_synthesis": 154.23,
-  "energy_change_synthesis": -0.0675
+  "total_j_synthesis": 169.36,
+  "energy_change_synthesis": -0.0676
  },
  {
   "context": 8192,
@@ -425,8 +425,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 93.19,
   "energy_change_assumed": -0.0883,
-  "total_j_synthesis": 106.04,
-  "energy_change_synthesis": -0.3589
+  "total_j_synthesis": 121.48,
+  "energy_change_synthesis": -0.3312
  },
  {
   "context": 8192,
@@ -444,8 +444,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 37.11,
   "energy_change_assumed": -0.637,
-  "total_j_synthesis": 100.93,
-  "energy_change_synthesis": -0.3898
+  "total_j_synthesis": 126.35,
+  "energy_change_synthesis": -0.3044
  },
  {
   "context": 8192,
@@ -463,8 +463,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 93.11,
   "energy_change_assumed": -0.0891,
-  "total_j_synthesis": 106.36,
-  "energy_change_synthesis": -0.3569
+  "total_j_synthesis": 121.85,
+  "energy_change_synthesis": -0.3292
  },
  {
   "context": 8192,
@@ -482,8 +482,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 36.93,
   "energy_change_assumed": -0.6388,
-  "total_j_synthesis": 102.98,
-  "energy_change_synthesis": -0.3774
+  "total_j_synthesis": 128.33,
+  "energy_change_synthesis": -0.2935
  },
  {
   "context": 8192,
@@ -501,8 +501,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 39.34,
   "energy_change_assumed": -0.6151,
-  "total_j_synthesis": 55.98,
-  "energy_change_synthesis": -0.6615
+  "total_j_synthesis": 83.42,
+  "energy_change_synthesis": -0.5407
  },
  {
   "context": 8192,
@@ -521,8 +521,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 91.09,
   "energy_change_assumed": -0.1089,
-  "total_j_synthesis": 103.24,
-  "energy_change_synthesis": -0.3758
+  "total_j_synthesis": 118.37,
+  "energy_change_synthesis": -0.3483
  },
  {
   "context": 8192,
@@ -541,8 +541,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 34.41,
   "energy_change_assumed": -0.6634,
-  "total_j_synthesis": 98.02,
-  "energy_change_synthesis": -0.4073
+  "total_j_synthesis": 122.56,
+  "energy_change_synthesis": -0.3253
  },
  {
   "context": 8192,
@@ -561,8 +561,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 33.74,
   "energy_change_assumed": -0.67,
-  "total_j_synthesis": 49.67,
-  "energy_change_synthesis": -0.6997
+  "total_j_synthesis": 75.09,
+  "energy_change_synthesis": -0.5866
  },
  {
   "context": 8192,
@@ -581,8 +581,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 33.52,
   "energy_change_assumed": -0.672,
-  "total_j_synthesis": 50.0,
-  "energy_change_synthesis": -0.6977
+  "total_j_synthesis": 75.35,
+  "energy_change_synthesis": -0.5852
  },
  {
   "context": 8192,
@@ -602,8 +602,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 31.27,
   "energy_change_assumed": -0.694,
-  "total_j_synthesis": 46.87,
-  "energy_change_synthesis": -0.7166
+  "total_j_synthesis": 71.41,
+  "energy_change_synthesis": -0.6069
  },
  {
   "context": 32768,
@@ -618,7 +618,7 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 245.44,
   "energy_change_assumed": 0.0,
-  "total_j_synthesis": 607.23,
+  "total_j_synthesis": 683.99,
   "energy_change_synthesis": 0.0
  },
  {
@@ -636,8 +636,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 215.32,
   "energy_change_assumed": -0.1227,
-  "total_j_synthesis": 541.82,
-  "energy_change_synthesis": -0.1077
+  "total_j_synthesis": 610.5,
+  "energy_change_synthesis": -0.1074
  },
  {
   "context": 32768,
@@ -654,8 +654,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 222.2,
   "energy_change_assumed": -0.0947,
-  "total_j_synthesis": 582.94,
-  "energy_change_synthesis": -0.04
+  "total_j_synthesis": 656.71,
+  "energy_change_synthesis": -0.0399
  },
  {
   "context": 32768,
@@ -672,8 +672,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 225.37,
   "energy_change_assumed": -0.0818,
-  "total_j_synthesis": 316.04,
-  "energy_change_synthesis": -0.4795
+  "total_j_synthesis": 392.79,
+  "energy_change_synthesis": -0.4257
  },
  {
   "context": 32768,
@@ -690,8 +690,8 @@
   "core_mm2": 0.8045,
   "total_j_assumed": 186.23,
   "energy_change_assumed": -0.2412,
-  "total_j_synthesis": 551.03,
-  "energy_change_synthesis": -0.0926
+  "total_j_synthesis": 929.52,
+  "energy_change_synthesis": 0.359
  },
  {
   "context": 32768,
@@ -709,8 +709,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 205.19,
   "energy_change_assumed": -0.164,
-  "total_j_synthesis": 530.48,
-  "energy_change_synthesis": -0.1264
+  "total_j_synthesis": 597.83,
+  "energy_change_synthesis": -0.126
  },
  {
   "context": 32768,
@@ -728,8 +728,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 198.07,
   "energy_change_assumed": -0.193,
-  "total_j_synthesis": 278.59,
-  "energy_change_synthesis": -0.5412
+  "total_j_synthesis": 347.27,
+  "energy_change_synthesis": -0.4923
  },
  {
   "context": 32768,
@@ -747,8 +747,8 @@
   "core_mm2": 0.8377,
   "total_j_assumed": 155.99,
   "energy_change_assumed": -0.3645,
-  "total_j_synthesis": 485.62,
-  "energy_change_synthesis": -0.2003
+  "total_j_synthesis": 728.88,
+  "energy_change_synthesis": 0.0656
  },
  {
   "context": 32768,
@@ -766,8 +766,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 203.63,
   "energy_change_assumed": -0.1704,
-  "total_j_synthesis": 292.65,
-  "energy_change_synthesis": -0.5181
+  "total_j_synthesis": 366.42,
+  "energy_change_synthesis": -0.4643
  },
  {
   "context": 32768,
@@ -785,8 +785,8 @@
   "core_mm2": 0.857,
   "total_j_assumed": 162.8,
   "energy_change_assumed": -0.3367,
-  "total_j_synthesis": 526.74,
-  "energy_change_synthesis": -0.1326
+  "total_j_synthesis": 878.96,
+  "energy_change_synthesis": 0.285
  },
  {
   "context": 32768,
@@ -804,8 +804,8 @@
   "core_mm2": 0.4315,
   "total_j_assumed": 166.14,
   "energy_change_assumed": -0.3231,
-  "total_j_synthesis": 259.67,
-  "energy_change_synthesis": -0.5724
+  "total_j_synthesis": 638.17,
+  "energy_change_synthesis": -0.067
  },
  {
   "context": 32768,
@@ -824,8 +824,8 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 189.25,
   "energy_change_assumed": -0.2289,
-  "total_j_synthesis": 267.66,
-  "energy_change_synthesis": -0.5592
+  "total_j_synthesis": 335.02,
+  "energy_change_synthesis": -0.5102
  },
  {
   "context": 32768,
@@ -844,8 +844,8 @@
   "core_mm2": 0.8901,
   "total_j_assumed": 145.67,
   "energy_change_assumed": -0.4065,
-  "total_j_synthesis": 474.27,
-  "energy_change_synthesis": -0.219
+  "total_j_synthesis": 709.14,
+  "energy_change_synthesis": 0.0368
  },
  {
   "context": 32768,
@@ -864,8 +864,8 @@
   "core_mm2": 0.4647,
   "total_j_assumed": 138.61,
   "energy_change_assumed": -0.4353,
-  "total_j_synthesis": 222.23,
-  "energy_change_synthesis": -0.634
+  "total_j_synthesis": 465.49,
+  "energy_change_synthesis": -0.3194
  },
  {
   "context": 32768,
@@ -884,8 +884,8 @@
   "core_mm2": 0.484,
   "total_j_assumed": 144.04,
   "energy_change_assumed": -0.4132,
-  "total_j_synthesis": 236.28,
-  "energy_change_synthesis": -0.6109
+  "total_j_synthesis": 588.5,
+  "energy_change_synthesis": -0.1396
  },
  {
   "context": 32768,
@@ -905,7 +905,7 @@
   "core_mm2": 0.5171,
   "total_j_assumed": 129.44,
   "energy_change_assumed": -0.4726,
-  "total_j_synthesis": 211.3,
-  "energy_change_synthesis": -0.652
+  "total_j_synthesis": 446.17,
+  "energy_change_synthesis": -0.3477
  }
 ]

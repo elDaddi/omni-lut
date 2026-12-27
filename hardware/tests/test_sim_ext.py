@@ -6,7 +6,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sim.config import QuantConfig, load_config  # noqa: E402
 from sim.simulate import run  # noqa: E402
-from sim.workload import decode_layer_ops, e1_mean_plane_offset  # noqa: E402
+from sim.energy import EnergyTable, with_dram_capacity  # noqa: E402
+from sim.workload import decode_layer_ops, e1_mean_plane_offset, memory_footprint_bytes  # noqa: E402
 from sim.models import get_model  # noqa: E402
 from sim.config import HardwareConfig  # noqa: E402
 
@@ -34,3 +35,18 @@ def test_defaults_unchanged():
     a = run(load_config(d)).total.energy_j
     d["quant"] = dict(e3_v_skip=0.0, e3_k_read_frac=1.0)
     assert run(load_config(d)).total.energy_j == a
+
+
+def test_dram_capacity():
+    """Standby power grows with the memory the weights and KV cache need, in 8 GB steps."""
+    m, gib = get_model("opt-6.7b"), 2**30
+    kv4 = QuantConfig(k_bits=4, v_bits=4)
+    one, many = memory_footprint_bytes(m, kv4, 8704), memory_footprint_bytes(m, kv4, 8704, batch=16)
+    assert one < 8 * gib and 16 * gib < many < 24 * gib
+    e = EnergyTable({"dram_background_mw": 287.0, "dram_extra_8gb_mw": 138.0}, "test")
+    assert with_dram_capacity(e, one) is e
+    assert with_dram_capacity(e, 8 * gib) is e
+    assert abs(with_dram_capacity(e, many)["dram_background_mw"] - (287 + 2 * 138)) < 1e-9
+    assert e["dram_background_mw"] == 287.0
+    plain = EnergyTable({"dram_bit": 4.5}, "test")
+    assert with_dram_capacity(plain, many) is plain

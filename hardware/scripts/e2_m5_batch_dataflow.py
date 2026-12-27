@@ -15,7 +15,7 @@ row uses --weight-buffer-kb. Prints per-token decode latency and energy,
 end-to-end energy per request, and the decode dataflow M5 chose.
 
     python hardware/scripts/e2_m5_batch_dataflow.py
-    python hardware/scripts/e2_m5_batch_dataflow.py --energy hardware/configs/energy_synth_asap7.yaml
+    python hardware/scripts/e2_m5_batch_dataflow.py --energy hardware/configs/energy_synth_asap7_mem.yaml
 """
 import argparse
 import json

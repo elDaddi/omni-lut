@@ -11,7 +11,7 @@
   "kv_bytes_rel": 0.7324,
   "added_mm2": 0.0525,
   "energy_change_assumed": -0.0105,
-  "energy_change_synthesis": -0.0124
+  "energy_change_synthesis": -0.0131
  },
  {
   "context": 1024,
@@ -25,7 +25,7 @@
   "kv_bytes_rel": 0.6768,
   "added_mm2": 0.0017,
   "energy_change_assumed": -0.0169,
-  "energy_change_synthesis": -0.0151
+  "energy_change_synthesis": -0.016
  },
  {
   "context": 1024,
@@ -40,7 +40,7 @@
   "kv_bytes_rel": 0.6497,
   "added_mm2": 0.0856,
   "energy_change_assumed": -0.0119,
-  "energy_change_synthesis": -0.0168
+  "energy_change_synthesis": -0.016
  },
  {
   "context": 1024,
@@ -69,7 +69,7 @@
   "kv_bytes_rel": 0.7304,
   "added_mm2": 0.0525,
   "energy_change_assumed": -0.0576,
-  "energy_change_synthesis": -0.0376
+  "energy_change_synthesis": -0.0384
  },
  {
   "context": 8192,
@@ -83,7 +83,7 @@
   "kv_bytes_rel": 0.6744,
   "added_mm2": 0.0017,
   "energy_change_assumed": -0.0757,
-  "energy_change_synthesis": -0.0457
+  "energy_change_synthesis": -0.0467
  },
  {
   "context": 8192,
@@ -98,7 +98,7 @@
   "kv_bytes_rel": 0.6394,
   "added_mm2": 0.0856,
   "energy_change_assumed": -0.0811,
-  "energy_change_synthesis": -0.0675
+  "energy_change_synthesis": -0.0676
  },
  {
   "context": 8192,
@@ -113,7 +113,7 @@
   "kv_bytes_rel": 0.5181,
   "added_mm2": 0.0348,
   "energy_change_assumed": -0.1144,
-  "energy_change_synthesis": -0.0849
+  "energy_change_synthesis": -0.0854
  },
  {
   "context": 32768,
@@ -127,7 +127,7 @@
   "kv_bytes_rel": 0.7301,
   "added_mm2": 0.0525,
   "energy_change_assumed": -0.0947,
-  "energy_change_synthesis": -0.04
+  "energy_change_synthesis": -0.0399
  },
  {
   "context": 32768,
@@ -141,7 +141,7 @@
   "kv_bytes_rel": 0.6741,
   "added_mm2": 0.0017,
   "energy_change_assumed": -0.1233,
-  "energy_change_synthesis": -0.0487
+  "energy_change_synthesis": -0.0485
  },
  {
   "context": 32768,
@@ -156,7 +156,7 @@
   "kv_bytes_rel": 0.638,
   "added_mm2": 0.0856,
   "energy_change_assumed": -0.164,
-  "energy_change_synthesis": -0.1264
+  "energy_change_synthesis": -0.126
  },
  {
   "context": 32768,
@@ -171,6 +171,6 @@
   "kv_bytes_rel": 0.5168,
   "added_mm2": 0.0348,
   "energy_change_assumed": -0.2168,
-  "energy_change_synthesis": -0.1448
+  "energy_change_synthesis": -0.1443
  }
 ]

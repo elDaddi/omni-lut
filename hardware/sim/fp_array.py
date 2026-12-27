@@ -34,6 +34,7 @@ def fp_ws(op, hw, quant):
     cost = ArrayCost(cycles=cycles)
     cost.fp_macs = op.M * op.K * op.N
     cost.weight_reg_bits = op.K * op.N * hw.act_bits          # each FP16 weight loaded once
+    cost.weight_hop_bits = cost.weight_reg_bits * R           # ... after shifting down the rows for R cycles
     cost.sram_weight_bits = op.K * op.N * _weight_bits(op, quant)
     cost.dequant_ops = op.K * op.N if op.kind == "AW" else 0
     cost.sram_act_bits = op.M * op.K * hw.act_bits * col_tiles  # activations re-streamed per column tile
@@ -54,6 +55,7 @@ def fp_os(op, hw, quant):
     cost.fp_macs = op.M * op.K * op.N
     cost.sram_weight_bits = op.K * op.N * _weight_bits(op, quant) * row_tiles
     cost.weight_reg_bits = op.K * op.N * hw.act_bits * row_tiles * min(R, op.M)  # systolic hops down the rows
+    cost.weight_hop_bits = cost.weight_reg_bits
     cost.dequant_ops = op.K * op.N * row_tiles if op.kind == "AW" else 0
     cost.sram_act_bits = op.M * op.K * hw.act_bits * col_tiles
     cost.sram_out_bits = op.M * op.N * hw.psum_bits

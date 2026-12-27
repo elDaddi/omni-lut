@@ -88,7 +88,7 @@ python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml       # pe
 python hardware/scripts/run_sim.py hardware/configs/omni_kv3_opt6.7b.yaml   # KV3
 python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (paper Fig. 10)
 python hardware/scripts/sim_compare.py --all                           # vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
-python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml   # the main energy table
+python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem_clk.yaml   # Omni-LUT against FPE and FIGLUT
 python hardware/scripts/synth_to_energy.py                             # hardware/syn/results_dc.json -> energy_synth_asap7.yaml
 python hardware/scripts/mem_energy.py                                  # + hardware/memory/ -> energy_synth_asap7*_mem*.yaml
 python -m pytest -q hardware/tests/test_sim.py
@@ -127,6 +127,8 @@ python hardware/scripts/run_synth_e10.py                     # mantissa-limited 
 
 The **main energy table** is `hardware/configs/energy_synth_asap7_mem.yaml`: logic energies from our ASAP7 synthesis with Design
 Compiler and PrimeTime, DRAM and SRAM energies from DRAMPower, a Micron datasheet and CACTI ([memory/](memory/README.md)).
+For the comparison with FPE and FIGLUT, `energy_synth_asap7_mem_clk.yaml` adds the clock and weight-shift energy of PEs without work
+([syn/clock_energy.md](syn/clock_energy.md)); for Omni-LUT KV4 alone it changes the total by less than 1 %.
 For comparison: `energy_synth_asap7.yaml` has the same logic with assumed memory energies, `energy_synth_asap7_mem_sram7.yaml` a higher
 published SRAM value, and `energy_pratyush.yaml` only assumed values from the literature (100 mW static power).
 `*_e4_eb24_ab32*` are the same tables with the blocks of E3 replaced. The tables of the ideas that were not used (`*_e4_eb16_*`,
@@ -180,22 +182,22 @@ The differences are explained in [results/latency/latency_check.md](../results/l
 
 Energy:
 
-| Quantity | Ours, assumed energies | Ours, main energy table | Paper | Where in the paper |
+| Quantity | Ours, assumed energies | Ours, synthesis with clock | Paper | Where in the paper |
 |---|---:|---:|---:|---|
-| Compute energy FPE / Omni-KV4 | 2.43 | 1.42 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
-| Compute energy FIGLUT / Omni-KV4 | 1.19 | 1.01 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
-| Total energy, Omni-KV4 vs FPE | −45 % | −38 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| Total energy, Omni-KV4 vs FIGLUT | −44 % | −28 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.10–1.55× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
+| Compute energy FPE / Omni-KV4 | 2.43 | 1.82 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
+| Compute energy FIGLUT / Omni-KV4 | 1.19 | 1.18 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
+| Total energy, Omni-KV4 vs FPE | −45 % | −44 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| Total energy, Omni-KV4 vs FIGLUT | −44 % | −31 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.20–1.58× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
-The two energy columns use tables described under Usage: `energy_pratyush.yaml` and the main table
-`energy_synth_asap7_mem.yaml`. The energy includes the SRAM traffic of the
+The two energy columns use tables described under Usage: `energy_pratyush.yaml` and
+`energy_synth_asap7_mem_clk.yaml`. The energy includes the SRAM traffic of the
 partial sums between WS folds and the DRAM traffic of the weight scales (one set per input channel,
 shared by all outputs; the baselines are charged the same). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis
-energies our compute energy for Omni-KV4 is 76.7 J (paper 64 J), but the saving against the baselines is
-smaller than the paper's, because our RAC's FP32 accumulate costs about half as much as a whole
-FP16 multiply-accumulate. Details in [hardware/sim/README.md](sim/README.md).
+energies our compute energy for Omni-KV4 is 78.2 J (paper 64 J). Most of the paper's compute saving comes from
+decode, where the baselines' arrays run almost empty; how their idle PEs are charged decides the result:
+[syn/clock_energy.md](syn/clock_energy.md). More in [hardware/sim/README.md](sim/README.md).
 
 **Latency validation.** The simulator computes the 78.1 s from cycle formulas, and those cycles are
 verified against the Verilog design (RTL) in three steps:

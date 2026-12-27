@@ -21,6 +21,9 @@ The simulator's **main energy table** has logic energies from our synthesis, and
 datasheet and CACTI ([hardware/memory](hardware/memory/README.md)). A second table, marked **assumed**, has only values from the literature. Speed does not
 depend on the table.
 
+The extension tables count finished operations only. The comparison with FPE and FIGLUT in the README also counts the clock of idle PEs
+([clock_energy.md](hardware/syn/clock_energy.md)). That changes no saving of an extension by more than 0.6 points.
+
 What is in the Verilog, all checked bit for bit: E1 and E2 (`hardware/rtl/e12/`), the skip unit of E2's
 simple version, E3 (integer LUT) and the overlapped folds that E4 needs. The simulator counts the
 cycles, area and energy of the E1 and E2 logic.

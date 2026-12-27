@@ -13,7 +13,8 @@ synthesis):
     python hardware/scripts/sim_compare.py --all
 
 The hardware block (calibration) and energy file come from --config;
---energy overrides the energy file, e.g. hardware/configs/energy_synth_asap7_mem.yaml.
+--energy overrides the energy file. For this comparison: hardware/configs/energy_synth_asap7_mem_clk.yaml,
+which also charges PEs without work (hardware/syn/clock_energy.md).
 """
 import argparse
 import os

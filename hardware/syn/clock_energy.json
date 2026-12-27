@@ -1,0 +1,10 @@
+{
+ "note": "Registers without work, ASAP7 RVT TT, 500 MHz. Printed by hardware/scripts/measure_clock_energy.py (Yosys, Icarus Verilog, OpenSTA; not Synopsys). flops: registers of the full-size blocks, counted from the Verilog.",
+ "clock_fj_per_flop_cycle": 1.224,
+ "clock_measured": {"fp16 pe (64 flops)": 1.224, "fp16 pe, second weight register (80)": 1.224,
+                    "lut pe, 4 RACs, second weight register (420)": 1.223, "lgu (534)": 1.225,
+                    "figlut lgu (272)": 1.224, "weight fifo (1035)": 1.224},
+ "weight_hop_fj_per_bit": {"fp16 pe": 0.96, "lut pe": 0.85},
+ "flops": {"pe": 1410, "pe_overlap": 1540, "pe_e3": 1538, "pe_e3_overlap": 1668, "lgu": 534, "lgu_e3": 742,
+           "figlut_lgu": 272, "fpe_pe": 64, "fpe_pe_overlap": 80, "fifo": 1035, "bqu": 36763}
+}

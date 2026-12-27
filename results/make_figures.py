@@ -29,7 +29,7 @@ Where our numbers come from (re-run this script after any of them changes):
   fig3  hardware/syn/results_dc.json (Design Compiler)
   fig4  the simulator, run live through hardware/scripts/sim_compare.py, once with the energy
         table in hardware/configs/omni_opt6.7b.yaml and once with
-        hardware/configs/energy_synth_asap7_mem.yaml (PrimeTime power; DRAM and SRAM from hardware/memory)
+        hardware/configs/energy_synth_asap7_mem_clk.yaml (PrimeTime power, clock of idle PEs; DRAM and SRAM from hardware/memory)
   fig5  results/hpc2_llama2-7b_prajna.log (FP16 row), results/hpc5_llama2-7b_prajna.log
         (KV-only rows: keys after RoPE, value groups of 128) and
         results/w4_tuned_llama2-7b_prajna.log (W4 rows, same key and value settings)
@@ -798,7 +798,7 @@ def main():
                                                  "asbit", "area_eff", "e2e", "tradeoff"])
     ap.add_argument("--zeroshot-log", nargs="*", default=[], help="logs with zeroshot.py RESULT / JSON lines")
     ap.add_argument("--sim-config", default="hardware/configs/omni_opt6.7b.yaml")
-    ap.add_argument("--synth-energy", default="hardware/configs/energy_synth_asap7_mem.yaml")
+    ap.add_argument("--synth-energy", default="hardware/configs/energy_synth_asap7_mem_clk.yaml")
     args = ap.parse_args()
     os.chdir(ROOT)  # the simulator configs use repo-relative paths
     os.makedirs(args.out, exist_ok=True)

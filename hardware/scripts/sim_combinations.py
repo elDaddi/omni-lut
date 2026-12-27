@@ -53,7 +53,8 @@ from sim_extensions import decode_kv_bytes  # noqa: E402
 
 ENERGY = {"assumed": "hardware/configs/energy_pratyush{}.yaml",
           "synthesis": "hardware/configs/energy_synth_asap7{}.yaml"}
-MEMORY = {"assumed": "", "sourced": "_mem", "sourced-sram7": "_mem_sram7"}   # synthesis table only, hardware/memory
+MEMORY = {"assumed": "", "sourced": "_mem", "sourced-sram7": "_mem_sram7",
+          "sourced-clock": "_mem_clk"}   # synthesis table only: hardware/memory, hardware/syn/clock_energy.md
 CONTEXTS = (1024, 8192, 32768)
 CORE, CORE_E3 = 0.8045, 0.4315     # mm2: hardware/syn/results_dc.json
 COMBOS = ["".join(c) for n in range(5) for c in itertools.combinations("1234", n)]

@@ -55,7 +55,7 @@ Area and energy: **Synopsys**. Cycles: **Verilog**.
 
 The whole core:
 
-| Part | Number of blocks | Area (mm²) | Share | Power with every block busy (mW) |
+| Part | Number of blocks | Area (mm²) | Share | Power, average over the test recordings (mW) |
 |---|---:|---:|---:|---:|
 | PE array | 128 PEs = 4,096 RACs | 0.6265 | 78 % | 1,530 |
 | LGUs | 32 | 0.0628 | 8 % | 117 |
@@ -63,6 +63,8 @@ The whole core:
 | BQU | 1 | 0.0428 | 5 % | 121 |
 | Accumulator adders | 4 banks of 32 | 0.0145 | 2 % | 45 |
 | **Total** | | **0.8045** (paper 0.532) | | **1,902** |
+
+The PEs work in 128 of the 180 recorded cycles. At full load the core needs 2.36 W in prefill and 2.28 W in decode.
 
 The memories (SRAM buffers, DRAM), the controller, the wires and the clock tree are not in this area.
 
@@ -421,7 +423,7 @@ We do not take a claim as true because it is printed. "Confirmed" means that our
 | Peak 4.1 TOPS (W4) and 5.46 TOPS (KV3) | Same by counting | confirmed |
 | OS-V is 1.49× faster than OS in decode, 1.68× than WS; WS 1.30× than OS in prefill | 1.52×, 1.54×, 1.43× | **not independent**: two simulator settings were tuned to this figure, and OS is not in our Verilog |
 | Latency about 84 s (64 J / 0.76 W) | 78.1 s | close, 7 % lower |
-| Core area 0.532 mm² | 0.8045 mm², in another 7 nm library | **1.5× larger** |
+| Core area 0.532 mm² | 0.8045 mm² | **1.5× larger** |
 | Compute energy FPE / Omni-LUT = 2.55 | 1.82 (operations only: 1.42) | **smaller saving** |
 | Compute energy FIGLUT / Omni-LUT = 1.46 | 1.18 (operations only: 1.01) | **smaller saving**, and only because idle PEs are clocked |
 | Total energy −50 % vs FPE, −38 % vs FIGLUT | −44 %, −31 % (operations only: −38 %, −28 %) | **smaller saving** |
@@ -432,7 +434,7 @@ We do not take a claim as true because it is printed. "Confirmed" means that our
 We first charged these empty cycles nothing. With their clock and weight shifting, the two ratios rise from 1.42 to 1.82 and from 1.01 to 1.18.
 
 **What still differs.** FIGLUT's compute energy now agrees (92 J, paper 93 J). Our Omni-LUT needs 78 J instead of 64 J: the FP32 adder in the RAC is most of
-it, in another 7 nm library. Our FPE needs 142 J instead of 163 J: the paper's idle array draws more than ours, and the paper does not describe why.
+it, and most of its energy is glitches. Our FPE needs 142 J instead of 163 J: the paper's idle array draws more than ours, and the paper does not describe why.
 With clock gating in all designs the savings would shrink again to about −38 % and −28 %. Details: [syn/clock_energy.md](syn/clock_energy.md).
 
 ## 12. Limits
@@ -441,7 +443,7 @@ With clock gating in all designs the savings would shrink again to about −38 %
 * SRAM and DRAM energies are calculated, not measured on our design. The SRAM value is for 22 nm and unscaled. SRAM leakage and the
   DRAM interface on the chip are not counted.
 * Very short glitches count as full swings, which probably overstates the energy of the adders. Without gate delays the core power
-  is 723 mW instead of 1,902 mW; the truth lies between.
+  is 723 mW instead of 1,902 mW; the cell power probably lies between. Wires and the clock tree come on top.
 * The recordings contain idle cycles (128 working cycles of 180), whose clock energy is included. This slightly overstates the energy per operation.
 * DRAM time assumes the full 51.2 GB/s. Refresh and page changes would take up to about 7 % of it.
 * The Verilog has no DRAM, no softmax and no layer normalization. Those are only in the simulator.
@@ -488,8 +490,9 @@ We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with th
 (paper 64 J) and our FPE 142 J (paper 163 J). See [section 11](#11-claims-of-the-paper-checked).
 
 **Why is the area 1.5× the paper's?**
-Another library (open ASAP7, not TSMC 7 nm), adders written for clarity, a BQU that handles all planes in parallel, and three extra
-hardware parts for the zero point. We have not separated the effects ([syn/README.md](syn/README.md)).
+About 35 % of the difference is hardware we chose: a BQU that handles all planes in parallel, 8-deep FIFOs, adders for the zero point,
+and accumulators. The rest is larger FP arithmetic, whose cause we have not separated. The library (open ASAP7, not TSMC 7 nm) alone
+does not explain it: our FPE PE is 1.76× the paper's, our LUT PE 1.36× ([syn/README.md](syn/README.md)).
 
 **Where does the energy go?**
 Over the whole run 53 % is DRAM and 39 % the PE array. In decode DRAM is 93 %.
@@ -563,6 +566,7 @@ OPT-6.7B, 8,192 input and 512 output tokens, per request, in J:
 
 * This table uses operation energies only (`energy_synth_asap7_mem.yaml`). With the clock energy of [section 9](#9-how-an-energy-saving-is-derived) KV4 needs 183.1 J, and no saving
   of an extension changes by more than 0.6 points at 1K, 8K or 32K (`sim_combinations.py --memory sourced-clock`).
+* **E3** depends on how much energy glitches really cost: its total saving lies between −7 % (no glitches) and −29 % (all glitches, as in the table).
 * **E1 and E2** save DRAM reads of the KV cache, and standby power because the run is shorter. Their own logic uses 0.05 J.
 * **E3** saves only logic: 70.0 + 5.1 + 1.3 J become 20.3 + 2.9 + 0.2 J.
 * **E4** reads the weights once for all 16 requests instead of once per request.

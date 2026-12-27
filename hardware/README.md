@@ -146,7 +146,7 @@ overlapped WS folds, and with one or several sets of weight scales.
 
 ### Synthesis (Design Compiler, ASAP7 RVT TT, 500 MHz, sum of blocks, excluding SRAM)
 
-| Block | Ours (mm²) | Paper Table VII (mm²) | Power, block busy (mW) |
+| Block | Ours (mm²) | Paper Table VII (mm²) | Power, average over the test recordings (mW) |
 |---|---:|---:|---:|
 | PE array (128 PEs × 32 RACs) | 0.627 | 0.459 | 1530 |
 | LGUs (32) | 0.063 | 0.017 | 117 |
@@ -156,9 +156,12 @@ overlapped WS folds, and with one or several sets of weight scales.
 | Total | 0.805 | 0.532 (incl. control) | 1902 |
 
 Every block meets 500 MHz and every netlist is bit-exact against the RTL. The core is 1.5× the paper's
-area; the library is the open ASAP7, not the paper's TSMC 7 nm. Power comes from PrimeTime with
-recorded inputs and gate delays, so it includes glitches. Method and limits:
-[results_dc.md](syn/results_dc.md). The open-source flow (Yosys) gives 0.963 mm² and is kept as a cross-check
+area. The library is the open ASAP7, not the paper's TSMC 7 nm, but this alone does not explain the
+difference: our FPE PE is 1.76× the paper's, our LUT PE 1.36×. 1.90 W is the average over the test
+recordings, in which the PEs work 128 of 180 cycles. At full load the core needs 2.36 W in prefill and 2.28
+W in decode. Power comes from PrimeTime with recorded inputs and gate delays, so it includes glitches.
+Method and limits: [results_dc.md](syn/results_dc.md). The open-source flow (Yosys) gives 0.963 mm² and is
+kept as a cross-check
 ([hardware/syn/README.md](syn/README.md)).
 
 ### Simulator (OPT-6.7B, 8192 input / 512 output tokens unless noted)

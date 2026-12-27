@@ -54,28 +54,30 @@ OPT-6.7B: 128 channels and 5 bit-planes. Its min/max tree is a pipelined reducti
 the paper (Sec. IV-B), with one register level per tree level. The calibrated Key constants stay in their buffer and each stage reads the ones it needs
 (`key_req`), as in the paper's Fig. 6, so the BQU has no registers for them.
 
-Sources of the remaining gap, largest first:
+Sources of the remaining gap. Points 2 to 4 and the accumulator adders are about 35 % of it, the rest is larger FP arithmetic:
 
-1. **The library.** The paper uses TSMC 7 nm, we use the open ASAP7. The effect is not separated here.
-2. **FP adders.** They are written for clarity (loop-based leading-zero count and alignment).
-   The FP32 accumulator adder is most of a RAC.
-3. **The BQU is fully parallel**: 128 channels × (1 + 5 planes) FP16 adders, one
+1. **FP32 running sums.** The FP32 adder is most of a RAC. A restructured adder with the same results saves
+   only 8 % of its area (Yosys). The paper does not state the precision of its sums.
+2. **The BQU is fully parallel**: 128 channels × (1 + 5 planes) FP16 adders, one
    token per cycle. A plane-serial design (5 cycles per token, reusing 128 adders)
    would be roughly 3–4× smaller, close to the paper's size.
-4. **Weight FIFOs** have 8 entries, built from flip-flops. Up to 8 entries are in use, because the
+3. **Weight FIFOs** have 8 entries, built from flip-flops. Up to 8 entries are in use, because the
    weights of a step wait until the LUT reaches the last PE of the row.
-5. **LGU zero-point hardware**: 4 multipliers and 3 adders for the dot product plus
+4. **LGU zero-point hardware**: 4 multipliers and 3 adders for the dot product plus
    16 fold adders (the paper does not specify this hardware). Sharing the 12 table
    adders over two cycles on plane 0, or computing z once per (token, group) outside
    the LGU, would reduce it.
+5. **The library.** The paper uses TSMC 7 nm, we use the open ASAP7. Its cell footprint is 0.76 to 1.07× TSMC's;
+   small gates may be up to 1.4× larger. The effect is not separated.
 
 ## Timing and power
 
 * **Timing.** With Design Compiler every block meets 2 ns, including the RAC's LUT read and FP32 add in
   one cycle. Wires and the clock tree are not included. The Yosys flow does no gate sizing or
   buffering, so its large negative slacks (RAC −2.7 ns) say nothing about the design.
-* **Power.** PrimeTime PX with recorded inputs and gate delays: 1.90 W for the core with every block
-  busy. Without gate delays it is 0.72 W, because glitches in the FP adders are missed. The Yosys
+* **Power.** PrimeTime PX with recorded inputs and gate delays: 1.90 W for the core, the average over
+  the test recordings, in which the PEs work 128 of 180 cycles. At full load it is 2.36 W in prefill and 2.28 W in decode.
+  Without gate delays the average is 0.72 W, because glitches in the FP adders are missed. The Yosys
   flow's estimate (10 % toggle rate on every input) is 0.96 W.
 
 ## Extensions (this branch)

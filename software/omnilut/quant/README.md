@@ -31,7 +31,7 @@ the scales the LGU folds into the table (paper Eq. 6–7).
 
 E1 and E2 do not add a quantizer: they choose how many bit-planes of a token are read
 (`../elastic.py`) and which value rows are read (`../early_exit.py`). The results are in the
-[top-level README](../../../README.md#extensions-this-branch).
+[EXTENSIONS.md](../../../EXTENSIONS.md).
 
 ## Integration
 

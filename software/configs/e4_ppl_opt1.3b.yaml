@@ -4,7 +4,8 @@
 #   fp16    the paper's FP16 entries, FP32 accumulators
 #   int     E3: 24-bit integer entries, 32-bit integer accumulators
 #   int16   16-bit entries, as a control: single products had ~150x the FP16 error
-# Results so far: the fp16 and int rows (results/extensions/e4_ppl_opt1.3b.jsonl).
+# Results: the fp16 and int rows (results/extensions/e4_ppl_opt1.3b.jsonl); larger
+# models and W4 weights: hpc18_*_e3.yaml, hpc18_*_w4.yaml.
 models: [facebook/opt-1.3b]
 seqlen: 2048
 out: results/extensions/e4_ppl_opt1.3b.jsonl

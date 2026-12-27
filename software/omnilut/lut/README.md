@@ -69,7 +69,8 @@ entries. The RTL (`INT_LUT = 1`) must match this model bit for bit
 ([results](../../../results/extensions/E3_lut_formats.md)).
 
 `batched.py` runs whole models on this arithmetic (option `e4_lut`: `int`, `fp16` or `exact`), one
-matrix product per bit-plane; its integer results equal `fixed.py` bit for bit.
+matrix product per bit-plane; its integer results equal `fixed.py` bit for bit. Larger products, such as
+weight layers, are cut into blocks of 8192 rows, so that the partial sums stay exact in FP32.
 
 Tests: `software/tests/test_e4_fixed.py`, `software/tests/test_lut_batched.py`, `software/tests/test_lut_formats.py`.
 

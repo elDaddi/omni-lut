@@ -3,6 +3,9 @@
 Verilog RTL of the Omni-LUT datapath, the synthesis flow, and the analytical cycle and
 energy simulator with its energy tables. Run every command from the repository root.
 
+**[REFERENCE.md](REFERENCE.md) has every hardware number in one place**: cycles, area and energy of each block down to one
+floating-point addition, how the simulator counts, a worked example, the paper's claims checked, and what E1 to E4 add.
+
 ```
 hardware/
   rtl/         Verilog: fp/ (FP16 / FP32 units), lut/ (LGU, PE, RAC), array/ (32x4 array, FIFOs,
@@ -10,9 +13,11 @@ hardware/
                extensions: fix/ (integer converters, E3), pim/ (area study only)
   syn/         results_dc.md / .json (Design Compiler + PrimeTime), open-source Yosys flow, wrappers, scripts
   sim/         Python simulator: workload, dataflows, BQU, VPU, energy, FPE / FIGLUT baselines
-  configs/     simulator configs and the two energy tables
+  memory/      DRAM and SRAM energies: DRAMPower, Micron datasheet, CACTI
+  examples/    data of the 8x8 example in REFERENCE.md
+  configs/     simulator configs and the energy tables
   scripts/     RTL tests and test-vector export, synthesis, simulator runs
-  tests/       simulator unit tests
+  tests/       simulator unit tests, and the numbers in REFERENCE.md against their sources
 ```
 
 [rtl/](rtl/README.md), [syn/](syn/README.md) and [sim/](sim/README.md) have their own
@@ -48,6 +53,15 @@ python hardware/scripts/run_rtl_tests.py --regen    # regenerate the test vector
 
 Every line should report PASS. See [hardware/rtl/README.md](rtl/README.md).
 
+### Worked example (one query, 8 keys, 3 bit-planes)
+
+```
+python hardware/scripts/worked_example.py          # every step, event count, cycle and pJ
+python hardware/scripts/worked_example.py --rtl    # also on the full Verilog core, cycle by cycle (about 45 s)
+```
+
+Explained in [REFERENCE.md, section 10](REFERENCE.md#10-the-88-example-start-to-finish).
+
 ### Latency validation (RTL cycles against the simulator)
 
 ```
@@ -74,14 +88,15 @@ python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml       # pe
 python hardware/scripts/run_sim.py hardware/configs/omni_kv3_opt6.7b.yaml   # KV3
 python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (paper Fig. 10)
 python hardware/scripts/sim_compare.py --all                           # vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
-python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7.yaml
+python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml   # the main energy table
 python hardware/scripts/synth_to_energy.py                             # hardware/syn/results_dc.json -> energy_synth_asap7.yaml
+python hardware/scripts/mem_energy.py                                  # + hardware/memory/ -> energy_synth_asap7*_mem*.yaml
 python -m pytest -q hardware/tests/test_sim.py
 ```
 
 ### Extensions (this branch)
 
-Results are in the [top-level README](../README.md#extensions-this-branch). The scripts keep the names
+Results are in [EXTENSIONS.md](../EXTENSIONS.md). The scripts keep the names
 used during the study: `e4` = E3 integer LUT, `e2_m5` = E4 batched decode, `e10` = mantissa-limited
 scales (tried, not used).
 
@@ -110,10 +125,11 @@ python hardware/scripts/run_synth_e10.py                     # mantissa-limited 
 
 ### Energy tables
 
-Two energy tables are provided: `hardware/configs/energy_pratyush.yaml` (assumed per-event
-energies from the literature, 100 mW static power) and `hardware/configs/energy_synth_asap7.yaml`
-(derived from our ASAP7 synthesis with Design Compiler and PrimeTime). `*_e4_eb24_ab32` are the same
-tables with the blocks of E3 replaced. The tables of the ideas that were not used (`*_e4_eb16_*`,
+The **main energy table** is `hardware/configs/energy_synth_asap7_mem.yaml`: logic energies from our ASAP7 synthesis with Design
+Compiler and PrimeTime, DRAM and SRAM energies from DRAMPower, a Micron datasheet and CACTI ([memory/](memory/README.md)).
+For comparison: `energy_synth_asap7.yaml` has the same logic with assumed memory energies, `energy_synth_asap7_mem_sram7.yaml` a higher
+published SRAM value, and `energy_pratyush.yaml` only assumed values from the literature (100 mW static power).
+`*_e4_eb24_ab32*` are the same tables with the blocks of E3 replaced. The tables of the ideas that were not used (`*_e4_eb16_*`,
 `*_e10m*`) come from the older open-source flow and belong to `energy_synth_asap7_yosys.yaml`. See
 [hardware/sim/README.md](sim/README.md).
 
@@ -164,16 +180,16 @@ The differences are explained in [results/latency/latency_check.md](../results/l
 
 Energy:
 
-| Quantity | Ours, assumed energies | Ours, synthesis energies | Paper | Where in the paper |
+| Quantity | Ours, assumed energies | Ours, main energy table | Paper | Where in the paper |
 |---|---:|---:|---:|---|
 | Compute energy FPE / Omni-KV4 | 2.43 | 1.42 | 2.55 | Table VI (p. 332): 163.3 J / 64 J |
 | Compute energy FIGLUT / Omni-KV4 | 1.19 | 1.01 | 1.46 | Table VI (p. 332): 93.4 J / 64 J |
-| Total energy, Omni-KV4 vs FPE | −45 % | −36 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
+| Total energy, Omni-KV4 vs FPE | −45 % | −38 % | −50 % | Sec. VI-B (p. 332), Fig. 11(b) |
 | Total energy, Omni-KV4 vs FIGLUT | −44 % | −28 % | −38 % | Sec. VI-B (p. 332), Fig. 11(b) |
-| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.01–1.62× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
+| TOPS/W, Omni-KV4 / FIGLUT | 1.12–2.09× | 1.10–1.55× | 1.25–1.91× | Sec. VI-B, Fig. 12 (p. 332) |
 
-The two energy columns use the two energy tables described under Usage: values assumed from the
-literature, and values derived from our own synthesis. The energy includes the SRAM traffic of the
+The two energy columns use tables described under Usage: `energy_pratyush.yaml` and the main table
+`energy_synth_asap7_mem.yaml`. The energy includes the SRAM traffic of the
 partial sums between WS folds and the DRAM traffic of the weight scales (one set per input channel,
 shared by all outputs; the baselines are charged the same). The cycle model is calibrated to Fig. 10 with two settings the paper does not state: fold
 pipelining in WS and an OS-V partial-sum drain of 4 outputs per cycle. With synthesis

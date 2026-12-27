@@ -6,7 +6,7 @@ Raw logs of the large-model runs, the result figures, and the script that draws 
 results/
   *.log                  raw output of the large-model runs (see Logs)
   fig4_asbit_opt.jsonl   data for fig7 (AS-Bit sweep)
-  figures/               PNG + CSV of every figure
+  figures/               PNG + CSV of every figure, and the architecture drawing of the top-level README
   latency/               latency validation: simulator cycles against the RTL
   extensions/            extension result rows, figures/ and make_ext_figures.py (extensions branch; see extensions/README.md)
   make_figures.py        draws the figures from the logs, the synthesis results and the simulator

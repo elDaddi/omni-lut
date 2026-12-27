@@ -14,7 +14,7 @@ python hardware/scripts/run_sim.py hardware/configs/omni_kv3_opt6.7b.yaml   # KV
 python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (Fig. 10), calibrated
 python hardware/scripts/sim_fig10.py --uncalibrated                    # same with code defaults
 python hardware/scripts/sim_compare.py --all                           # vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
-python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7.yaml
+python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem.yaml
 python -m pytest -q hardware/tests/test_sim.py
 ```
 
@@ -172,9 +172,10 @@ Not modelled: FIGLUT's FP32 accumulation, Tender.
   baselines `fp_mac`, `figlut_lut_build`). SRAM, DRAM and the weight register are copied
   from the assumed table. Static power is the core's summed cell leakage (0.63 mW; no
   clock tree, no SRAM).
-* `hardware/configs/energy_synth_asap7_mem.yaml`: the same logic energies with SRAM and DRAM values from
+* `hardware/configs/energy_synth_asap7_mem.yaml`, **the main table**: the same logic energies with SRAM and DRAM values from
   CACTI, DRAMPower and a Micron LPDDR5 datasheet; see [hardware/memory/](../memory/README.md). It adds the
-  keys `dram_read_bit`, `dram_write_bit` and `dram_background_mw`.
+  keys `dram_read_bit`, `dram_write_bit`, `dram_background_mw` (standby power of 8 GB) and `dram_extra_8gb_mw` (of every
+  further 8 GB that the weights and the KV cache need).
 
 The baselines are synthesized in the same flow (`hardware/rtl/baseline/`, synthesis only):
 `fpe_pe` is one PE of the 64×64 FP16 array (FP16 multiply + FP32 accumulate + registers,
@@ -189,15 +190,17 @@ limits are listed in [results_dc.md](../syn/results_dc.md).
 
 ## Results: OPT-6.7B, 8192 in / 512 out (Table VI setting)
 
+"Synthesis energies" is the main table, `energy_synth_asap7_mem.yaml`.
+
 | | Paper | Assumed energies | Synthesis energies |
 |---|---:|---:|---:|
 | Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.8 / 5.6 | 108.9 / 77.7 / 76.7 / 73.9 |
 | Compute ratio FPE / Omni-KV4 | 2.55 | 2.43 | 1.42 |
 | Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.19 | 1.01 |
 | Compute ratio Omni-KV3 / Omni-KV4 | 0.94 | 0.96 | 0.96 |
-| Total energy Omni-KV4 vs FPE | −50 % | −45 % | −36 % |
+| Total energy Omni-KV4 vs FPE | −50 % | −45 % | −38 % |
 | Total energy Omni-KV4 vs FIGLUT | −38 % | −44 % | −28 % |
-| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 1.12–2.09× | 1.01–1.62× |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 1.12–2.09× | 1.10–1.55× |
 | Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25–1.91× | 1.05–1.31× | 0.96–1.05× |
 
 Latency and throughput do not depend on the energy table: Omni-KV4 takes 78.1 s

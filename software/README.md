@@ -126,7 +126,7 @@ must match. The RTL test vectors are exported from it (see
 
 ### Extensions (this branch)
 
-Results are in the [top-level README](../README.md#extensions-this-branch) and
+Results are in [EXTENSIONS.md](../EXTENSIONS.md) and
 [results/extensions/](../results/extensions/README.md). Configs and scripts keep the names used during
 the study; the code name is in brackets.
 
@@ -142,13 +142,15 @@ python software/scripts/attention_by_position.py                                
 python software/scripts/ppl.py --config software/configs/e3_vskip_asbit50_opt1.3b.yaml
 python software/scripts/ppl.py --config software/configs/e1e3_opt1.3b.yaml               # E1 and E2 together
 python software/scripts/ppl.py --config software/configs/hpc14_e2_opt6.7b.yaml            # E2 alone, OPT-6.7B (E1 alone: hpc14_e1_opt6.7b.yaml)
-python software/scripts/ppl.py --config software/configs/e2_final_rule_opt1.3b.yaml --max-chunks 8  # E2 against its simple version (final scores)
+python software/scripts/ppl.py --config software/configs/hpc18_opt13_e2.yaml                # E2 against its simple version (hpc18_opt67_e2, hpc18_llama_e2: larger models)
 python software/scripts/zeroshot.py --config software/configs/hpc14zs_e1e2_opt6.7b.yaml   # E1 and E2, zero-shot, OPT-6.7B
 python software/scripts/e3_exit_stats.py                                                 # how many tokens the bound decides
 
 # E3 integer LUT (e4): error on real tensors
 python software/scripts/e4_accuracy.py
 python software/scripts/ppl.py --config software/configs/e4_ppl_opt1.3b.yaml  # E3: perplexity with FP16 and integer tables, about 1 h per row on a laptop GPU
+python software/scripts/ppl.py --config software/configs/hpc18_opt67_e3.yaml  # the same on OPT-6.7B, with and without E1 + E2 (hpc18_llama_e3: LLaMA2-7B)
+python software/scripts/ppl.py --config software/configs/hpc18_opt67_w4.yaml  # the same with W4 weights, weight layers on the tables too (hpc18_opt13_w4, hpc18_llama_w4)
 python software/scripts/e3_lut_formats.py                                                # other formats for the entries
 python software/scripts/e3_lut_stats.py                                                  # size of the entries
 

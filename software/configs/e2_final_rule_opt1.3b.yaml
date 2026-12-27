@@ -3,7 +3,7 @@
 # same calibration and defaults as e3_vskip_asbit50 / e1e3. Rows: KV4 without skipping,
 # current rule, simpler rule; then the same three with E1 (KV3, sink 8, newest 64 at 4).
 # Quick look: --max-chunks 8 (same 8 windows for every row; not comparable with the
-# 140-window perplexities in the READMEs).
+# 140-window perplexities in the READMEs). Full test set, three models: hpc18_*_e2.yaml.
 models: [facebook/opt-1.3b]
 seqlen: 2048
 out: results/extensions/e2_final_rule_opt1.3b.jsonl

@@ -89,7 +89,7 @@ Not tuned: clock, array size, peak rate, DRAM energy, logic energy and area, cyc
 | The weight FIFOs hold 8 entries, in registers | **silent** | Enough to bridge a change of operation | 0.058 mm² against the paper's 0.030 |
 | The quantizer (BQU) is fully parallel, in FP16, 15 cycles from input to output | Width 128 and "no extra cycles" are stated, the rest is **silent** | One vector per cycle, as the paper claims | 0.043 mm² against 0.014. The 15 cycles are not charged; they add about 3 ms per run |
 | Overlapped folds need a second weight register in each PE | **silent** | The next weights load while the current ones work | The 78.1 s need it, but the 0.80 mm² do not contain it: about +1 % area (estimated) |
-| Registers between the FIFO, the FP32 adders and the accumulator's memory | **silent** | The FP32 addition needs almost the whole 2 ns, so nothing else shares its cycle | 2 cycles per operation in prefill, no visible effect on the time. The accumulator's registers (3,072 bits per column) are not in the 0.80 mm², and the areas were synthesized before this change |
+| Registers between the FIFO, the FP32 adders and the accumulator's memory | **silent** | The FP32 addition needs almost the whole 2 ns, so nothing else shares its cycle | 2 cycles per operation in prefill, no visible effect on the time. The accumulator's registers (3,072 bits per column) are not in the 0.80 mm². FIFO and PE synthesized together meet 2 ns with the change, without wires and with no margin, and the area stays the same to about 1 % |
 | Buffers deliver every word on time; a new key is written into its 136 rows in one cycle | **silent**: no buffer widths | Buffers are not part of our Verilog | One row per cycle: +0.2 % time |
 | Units without work do not load tables | Stated for the table builders, **silent** for the PEs | Saves energy, no effect on results | – |
 
@@ -104,7 +104,7 @@ the simulator's default formulas agree with them within 0.5 % once folds overlap
 | ★ OS and OS-V read out 4 outputs per cycle | **silent** | Fig. 10 | 78.0 s with the 128 per cycle of our Verilog |
 | Every operation takes the longer of array time and DRAM time | Stated: roofline model | – | – |
 | DRAM always reaches 51.2 GB/s | **unclear**: the paper calls this the peak | The paper names no lower rate | 90 %: 82.3 s. A DRAM simulation of the KV reads reaches 96 % |
-| Clock 500 MHz | Stated (Table I) | Every block reaches it in synthesis, without wires | 400 MHz: 88.0 s |
+| Clock 500 MHz | Stated (Table I) | Every block reaches it in synthesis, without wires and with almost no margin | 400 MHz: 88.0 s |
 | Attention scores above the diagonal are not computed in prefill | **silent** | A language model never uses them | Full square: 82.9 s and 1.80 TOPS. The paper's 1.78 TOPS suggests that it counts them |
 | In decode P·V uses one head at a time, 128 of 4,096 outputs | Follows Sec. IV-D: one table is sent to all rows | – | One head per row: 75.1 s |
 | Softmax and LayerNorm run on a unit with 64 lanes, after the array | **silent**: a "vector processing unit" without a size (Sec. VI) | Round number, the same for every design | 6.6 s, reported separately and **not** in the 78.1 s. With 32 lanes 13.3 s |

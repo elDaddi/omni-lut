@@ -16,10 +16,10 @@ formats). Synthesis is described in [hardware/syn/README.md](../syn/README.md).
 | `fp/fp16_to_fp32.v` | Exact FP16 → FP32 conversion (in front of the FP32 accumulator). |
 | `lut/lgu.v` | LGU, three-stage pipeline, one (group, bit-plane) step per cycle. Stage 1: 4 FP16 multipliers `c_j = a_j·α_j` (+4 for `a_j·zp_j`). Stage 2: the 8 half-LUT entries with 6 adders and 6 subtractors, as in the paper, plus `z = (t0+t1)+(t2+t3)` on plane 0. Stage 3 (plane 0): z folded into the full 16-entry LUT (16 FP16 adders). Output: 16 entries; the full LUT with z on plane 0, otherwise the half-LUT in entries 0..7. |
 | `lut/rac.v` | One RAC: reads the LUT with its 4 sign bits (plane 0: full LUT entry directly; other planes: half-LUT with sign flip), converts to FP32 and accumulates. The base of the add is `psum_in` (WS) or its own register (OS-V): the unified datapath of Fig. 9(a). |
-| `lut/pe.v` | One PE: a 16-entry FP16 LUT register shared by `NRAC` RACs (default 32), a weight register for WS, the `w_stream` input for OS-V, and `lut_out` / `w_out` to the next PE. |
+| `lut/pe.v` | One PE: a 16-entry FP16 LUT register shared by `NRAC` RACs (default 32), a weight register (WS: loaded before the fold; OS-V: loaded from `w_stream` with every LUT), and `lut_out` / `w_out` to the next PE. |
 | `array/lut_array.v` | The ROWS×COLS PE array (default 32×4, 32 RACs per PE) with one LGU per row, one Weight FIFO per row (split into one part per PE), and the output accumulator. |
 | `array/lut_core.v` | The top module: buffers (activations, α, zp, step list, binary weights), the dataflow controller (FSM), `lut_array` and the OS-V output buffer. Start it, wait for `done`, read the results from the accumulator (WS) or the output buffer (OS-V). |
-| `array/accumulator.v` | Output accumulator for WS: one bank per array column, 32 FP32 adders per bank. Adds the folds. |
+| `array/accumulator.v` | Output accumulator for WS: one bank per array column, 32 FP32 adders per bank. Adds the folds in three stages: read the bank, add, write the bank. |
 | `array/kv_writer.v` | KV-cache write path. Places the BQU's bit-planes into `lut_core`'s buffers in the layout the array reads: a key token becomes a column of the key matrix (one column write per token, AS-Bit rows packed via a permutation table); value tokens become rows (4-token groups, one row write per bit-plane) plus their per-token zp and α. Any number of tokens can be written at a time: in decode one token is added, and a bit mask leaves the earlier tokens of its group unchanged. |
 | `array/fifo.v` | Small show-ahead FIFO (the OS-V Weight FIFOs: one per row, split into one part per PE). |
 | `bqu/bqu.v` | Binary-coding Quantization Unit. Quantizes one K or V head vector (D = 64 or 128 channels, FP16) per cycle: TSE (min/max tree with a register after every level, zp, step, α) for values, calibrated per-channel zp/α for keys (read from their buffer by each stage), then the greedy BEA, one bit-plane per pipeline stage. Latency log2(D) + 3 + BMAX (15 for D = 128, BMAX = 5, the size used for OPT-6.7B). |
@@ -60,7 +60,8 @@ list. One pass covers 32 × 4 × 32 = 4096 outputs, 128 per row.
 * *How it moves.* From the first PE the LUT moves one PE to the right per cycle, as in the
   paper's Fig. 5 and 9. PE c of a row therefore works c cycles behind PE 0.
 * *Weights.* Row r takes its weights from its own Weight FIFO. The FIFO is split per PE, and each
-  part gives its weights when the LUT arrives at that PE.
+  part gives its weights when the LUT arrives at that PE. The PE stores both in registers and
+  uses them in the next cycle, so the FIFO read and the FP32 addition are in different cycles.
 * *Read-out.* Each row has its own output line to the output buffer, as in the paper's Fig. 5
   and 9. Every PE puts one result per cycle on it, so the 32 results of each PE leave in 32
   cycles, for all rows at the same time.
@@ -71,7 +72,7 @@ list. One pass covers 32 × 4 × 32 = 4096 outputs, 128 per row.
 (32-row array) and `out_ws_r4.hex` (small test array).
 
 Cycle counts from `tb_core` (32×4 array): decode Q·Kᵀ with 64 keys and 64 steps takes
-108 cycles (OS-V); prefill with 8 tokens × 64 keys and 52 steps takes 171 cycles (WS).
+108 cycles (OS-V); prefill with 8 tokens × 64 keys and 52 steps takes 175 cycles (WS).
 
 **Overlapped WS folds** (`lut_core #(.WS_OVERLAP(1))`, off by default). By default each WS
 fold loads its weights, streams and empties before the next one starts. With the option,
@@ -89,8 +90,8 @@ passes if every output is bit-exact with the golden model and the count equals t
 | Mode | Cycles | Where |
 |---|---|---|
 | OS-V (decode) | tokens × passes × (steps + 41) + 3 | passes = outputs / 4096, rounded up |
-| WS (prefill), folds one by one | folds × (tokens + 76) + 3 | folds = (steps / 32) × (outputs / 128), each rounded up |
-| WS (prefill), overlapped folds | (folds − 1) × max(tokens, 32) + tokens + 73 | same |
+| WS (prefill), folds one by one | folds × (tokens + 78) + 3 | folds = (steps / 32) × (outputs / 128), each rounded up |
+| WS (prefill), overlapped folds | (folds − 1) × max(tokens, 32) + tokens + 75 | same |
 
 All runs pass. Explanation, all runs and results: [results/latency/latency_check.md](../../results/latency/latency_check.md).
 

@@ -4,7 +4,7 @@
 // cycle here; in the array it moves from PE to PE.
 //
 // Every activation row of the case runs twice:
-//   OS-V   patterns from w_stream; all partial sums are compared with acc.hex
+//   OS-V   patterns from w_stream, one cycle before use; all partial sums are compared with acc.hex
 //          after every step, and the final sums with out.hex
 //   WS     patterns from the weight registers, psum_in = golden partial sum of the
 //          previous step; psum_out is compared with acc.hex after every step
@@ -30,7 +30,7 @@ module tb_pe_row;
                .out_valid(l_valid), .out_first(l_first), .out_lut(l_lut));
 
     reg              mode_ws = 0, acc_clr = 0;
-    reg  [4*NC-1:0]  pat_now, pat_next;     // patterns of steps s4 and s3
+    reg  [4*NC-1:0]  pat_next;              // patterns of step s3, stored with its LUT
     reg  [32*NC-1:0] psum_in;
     wire [32*NC-1:0] psum_out;
     reg              d1 = 0, d2 = 0, d3 = 0, d4 = 0, d5 = 0;   // step valid, delayed
@@ -44,7 +44,7 @@ module tb_pe_row;
                 .lut_load(l_valid), .lut_in(l_lut), .first_in(l_first),
                 .lut_out(), .first_out(), .lut_valid_out(),
                 .w_load(d3), .w_in(pat_next[4*NRAC*p +: 4*NRAC]), .w_out(),
-                .w_stream(pat_now[4*NRAC*p +: 4*NRAC]),
+                .w_stream(pat_next[4*NRAC*p +: 4*NRAC]),
                 .rac_en(d4), .rac_pass(1'b0), .acc_clr(acc_clr),
                 .psum_in(psum_in[32*NRAC*p +: 32*NRAC]),
                 .psum_out(psum_out[32*NRAC*p +: 32*NRAC]),
@@ -78,9 +78,8 @@ module tb_pe_row;
     // patterns and incoming partial sums for the steps in flight
     integer q;
     always @(s3 or s4 or cur_m or d3 or d4) begin
-        pat_now = 0; pat_next = 0; psum_in = 0;
+        pat_next = 0; psum_in = 0;
         for (q = 0; q < N; q = q + 1) begin
-            pat_now[4*q +: 4]  = sg_m[s4*N + q];
             pat_next[4*q +: 4] = sg_m[s3*N + q];
             psum_in[32*q +: 32] = (s4 == 0) ? 32'd0 : acc_m[((s4-1)*M + cur_m)*N + q];
         end

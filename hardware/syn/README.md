@@ -22,8 +22,8 @@ Requires Linux or WSL with `yosys`, `7z` and OpenSTA's `sta` on the PATH (withou
 The 32×4 core is not synthesized flat (4096 RACs is about 10 M cells).
 Each block is synthesized once and the core is the sum: 128 × PE (32 RACs each) +
 32 × LGU + 1 × BQU + 128 × Weight FIFO (one part per PE) + 4 × accumulator adder bank. Not included:
-on-chip buffers and accumulator storage (SRAM macros in the paper), the controller
-and wiring. `hardware/syn/wrappers/acc_adders.v` is the accumulator's arithmetic without its
+on-chip buffers and accumulator storage (SRAM macros in the paper), the controller and KV writer,
+the second weight register of `WS_OVERLAP` (about 1 %) and wiring. `hardware/syn/wrappers/acc_adders.v` is the accumulator's arithmetic without its
 storage.
 
 The baseline blocks in `hardware/rtl/baseline/` (one FPE PE, FIGLUT's LUT generator) are
@@ -73,7 +73,15 @@ Sources of the remaining gap. Points 2 to 4 and the accumulator adders are about
 ## Timing and power
 
 * **Timing.** With Design Compiler every block meets 2 ns, including the RAC's LUT read and FP32 add in
-  one cycle. Wires and the clock tree are not included. The Yosys flow does no gate sizing or
+  one cycle. Wires and the clock tree are not included. Each block is synthesized alone, with inputs that arrive
+  at the start of the cycle. The RTL therefore keeps other blocks out of the FP32 adder's cycle: the PE stores
+  the Weight FIFO's output in its weight register before use, and the accumulator has registers between its
+  memory and its adders.
+* **Changed after these runs.** The two register stages above are newer than the Synopsys results. In the PE, the
+  selection between prefill and decode patterns moved from behind the weight register to in front of it, with the
+  same number of registers. The accumulator's memory registers (3,072 data bits per column) are not in the area.
+  Neither change has been synthesized yet.
+* **Yosys.** The flow does no gate sizing or
   buffering, so its large negative slacks (RAC −2.7 ns) say nothing about the design.
 * **Power.** PrimeTime PX with recorded inputs and gate delays: 1.90 W for the core, the average over
   the test recordings, in which the PEs work 128 of 180 cycles. At full load it is 2.36 W in prefill and 2.28 W in decode.

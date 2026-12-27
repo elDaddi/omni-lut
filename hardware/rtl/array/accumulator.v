@@ -5,6 +5,11 @@
 //
 //   valid[c] = 1:   bank_c[addr] <= (first fold ? +0 : bank_c[addr]) + din_c
 //
+// Three stages, one sum per cycle: read the bank | add | write the bank. The
+// registers old_q and sum_q keep the memory out of the adder's cycle. The new
+// word can be read 3 cycles after valid; a token's next fold comes at least
+// ROWS cycles later (lut_core.v), so ROWS must be 3 or more with WS_OVERLAP = 1.
+//
 // addr = base + number of writes since cnt_rst, which is the token index.
 //
 // WS_OVERLAP = 1: folds arrive without a gap and reach the banks at different
@@ -69,19 +74,32 @@ module accumulator #(
             wire [AW-1:0]     addr = sq ? sq_addr : base + cnt;
             wire [32*NRAC-1:0] old = (sq ? sq_first : first) ? {32*NRAC{1'b0}} : bank[addr];
             wire [32*NRAC-1:0] sum;
+            reg  [32*NRAC-1:0] old_q, din_q, sum_q;  // stage 1 -> 2, stage 2 -> 3
+            reg  [AW-1:0]      addr_1, addr_2;
+            reg                val_1 = 1'b0, val_2 = 1'b0;
             for (j = 0; j < NRAC; j = j + 1) begin : g_add
                 if (INT_LUT == 0) begin : g_fp
-                    fp_add #(.EW(8), .MW(23)) u_add (.a(old[32*j +: 32]), .b(din[32*(NRAC*c + j) +: 32]),
+                    fp_add #(.EW(8), .MW(23)) u_add (.a(old_q[32*j +: 32]), .b(din_q[32*j +: 32]),
                                                     .y(sum[32*j +: 32]));
                 end else begin : g_int
-                    wire [AB-1:0] s = old[32*j +: AB] + din[32*(NRAC*c + j) +: AB];
+                    wire [AB-1:0] s = old_q[32*j +: AB] + din_q[32*j +: AB];
                     assign sum[32*j +: 32] = {{(33-AB){s[AB-1]}}, s[AB-2:0]};
                 end
             end
             always @(posedge clk) begin
                 if (cnt_rst) cnt <= 0;
                 else if (valid[c]) cnt <= cnt + 1;
-                if (valid[c] && !cnt_rst) bank[addr] <= sum;
+                // stage 1: read
+                val_1  <= valid[c] && !cnt_rst;
+                addr_1 <= addr;
+                old_q  <= old;
+                din_q  <= din[32*NRAC*c +: 32*NRAC];
+                // stage 2: add
+                val_2  <= val_1;
+                addr_2 <= addr_1;
+                sum_q  <= sum;
+                // stage 3: write
+                if (val_2) bank[addr_2] <= sum_q;
             end
             assign rd_data[32*NRAC*c +: 32*NRAC] = bank[rd_addr];
         end

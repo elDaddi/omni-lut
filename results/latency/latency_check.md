@@ -70,12 +70,12 @@ same time). The final 3 are start and finish.
 **Prefill (WS).** The array holds the weights of 32 steps and 128 outputs at a time. One such block is a
 *fold*, so folds = (steps / 32, rounded up) × (outputs / 128, rounded up).
 
-    folds one by one:   cycles = folds × (tokens + 76) + 3
-    overlapped folds:   cycles = (folds − 1) × max(tokens, 32) + tokens + 73
+    folds one by one:   cycles = folds × (tokens + 78) + 3
+    overlapped folds:   cycles = (folds − 1) × max(tokens, 32) + tokens + 75
 
 *One by one*: each fold loads its weights (32 cycles), streams the tokens, and fills and empties the
-array (44 cycles) before the next fold starts. *Overlapped*: the next fold's weights load while the current fold is still running,
-so the 76 cycles are not paid on every fold. This is the RTL option `WS_OVERLAP`.
+array (46 cycles) before the next fold starts. *Overlapped*: the next fold's weights load while the current fold is still running,
+so the 78 cycles are not paid on every fold. This is the RTL option `WS_OVERLAP`.
 
 ### Set B: the simulator's original formulas
 
@@ -91,7 +91,7 @@ with two settings calibrated to its Fig. 10: overlapped folds, and a read-out of
 |---|---|---:|---:|
 | Decode Q·Kᵀ, 8192 keys: 136 steps, 2 passes | 1 × 2 × (136 + 41) + 3 = **357** | **357** | 2 × max(136, 1024) + 1024 + 7 = 3,079 |
 | Decode P·V, 8192 values: 8192 steps, 1 pass | 1 × 1 × (8192 + 41) + 3 = **8,236** | **8,236** | 1 × max(8192, 32) + 32 + 7 = 8,231 |
-| Prefill P·V, 256 tokens: 256 steps, 8 folds, overlapped | 7 × 256 + 256 + 73 = **2,121** | **2,121** | 8 × 256 + 66 = 2,114 |
+| Prefill P·V, 256 tokens: 256 steps, 8 folds, overlapped | 7 × 256 + 256 + 75 = **2,123** | **2,123** | 8 × 256 + 66 = 2,114 |
 
 ## 4. The 18 runs
 
@@ -112,12 +112,12 @@ Prefill mode (WS), 6 jobs × 2 options = 12 runs:
 
 | Job | Operation | Tokens | Steps | Outputs | Folds | Verilog, one by one | Verilog, overlapped | Simulator (set B) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | Small test: 4 step groups, 2 output blocks | 8 | 128 | 256 | 8 | 675 | 305 | 322 |
-| 2 | Small test: last step group and output block only partly full | 40 | 49 | 200 | 4 | 467 | 233 | 226 |
-| 3 | Small test: a single token | 1 | 128 | 256 | 8 | 619 | 298 | 322 |
-| 4 | Prefill Q·Kᵀ, one 256×256 tile | 256 | 136 | 256 | 10 | 3,323 | 2,633 | 2,626 |
-| 5 | Prefill P·V, one 256-token tile | 256 | 256 | 128 | 8 | 2,659 | 2,121 | 2,114 |
-| 6 | Prefill linear layer (cut to 256 inputs, 256 outputs) | 512 | 256 | 256 | 16 | 9,411 | 8,265 | 8,258 |
+| 1 | Small test: 4 step groups, 2 output blocks | 8 | 128 | 256 | 8 | 691 | 307 | 322 |
+| 2 | Small test: last step group and output block only partly full | 40 | 49 | 200 | 4 | 475 | 235 | 226 |
+| 3 | Small test: a single token | 1 | 128 | 256 | 8 | 635 | 300 | 322 |
+| 4 | Prefill Q·Kᵀ, one 256×256 tile | 256 | 136 | 256 | 10 | 3,343 | 2,635 | 2,626 |
+| 5 | Prefill P·V, one 256-token tile | 256 | 256 | 128 | 8 | 2,675 | 2,123 | 2,114 |
+| 6 | Prefill linear layer (cut to 256 inputs, 256 outputs) | 512 | 256 | 256 | 16 | 9,443 | 8,267 | 8,258 |
 
 Decode mode (OS-V), 6 jobs = 6 runs:
 
@@ -132,8 +132,8 @@ Decode mode (OS-V), 6 jobs = 6 runs:
 
 **How the simulator compares with the Verilog design:**
 
-* **Prefill:** the simulator assumes overlapped folds. From 32 tokens up it is always 7 cycles below the
-  overlapped Verilog count, which is at most 0.3 % on the OPT-6.7B operations.
+* **Prefill:** the simulator assumes overlapped folds. From 32 tokens up it is always 9 cycles below the
+  overlapped Verilog count, which is at most 0.5 % on the OPT-6.7B operations.
 * **Decode P·V:** 5 cycles apart, less than 0.1 %.
 * **Decode Q·Kᵀ and linear layers:** the simulator counts more cycles than the Verilog design, because
   it reads out 4 outputs per cycle and the Verilog design reads 128. The latency does not change, because
@@ -169,7 +169,7 @@ the number of cached tokens; the 512 steps add up to 47.2 s.
 
 With both sets, every operation except P·V waits for DRAM, so only P·V can change the decode time.
 Its two formulas differ by 0.06 %. In prefill it is the reverse: the array limits every operation, and the
-two sets agree within 0.3 % when folds overlap.
+two sets agree within 0.5 % when folds overlap.
 
 The whole model, OPT-6.7B, W4 KV4, 512 output tokens, 500 MHz:
 
@@ -182,7 +182,7 @@ The whole model, OPT-6.7B, W4 KV4, 512 output tokens, 500 MHz:
 | Decode speed, 1024-token input | 14.8 tok/s | 14.8 tok/s | 14.8 tok/s |
 | Fig. 10 prefill, WS / OS (paper: 1.30) | 1.43 | 1.43 | 1.37 |
 | Fig. 10 decode, OS-V / OS (paper: 1.49) | 1.52 | 1.53 | 1.53 |
-| Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.54 | 1.55 | 3.72 |
+| Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.54 | 1.55 | 3.82 |
 
 OS is a comparison mode of the paper and is not in our RTL, so its cycles come from the simulator in every
 column.

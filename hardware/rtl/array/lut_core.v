@@ -39,8 +39,8 @@
 //
 // Cycles from start to done, with F = ceil(NS / ROWS) and CTW = ceil(N / CN)
 // (hardware/sim/rtl_timing.py, checked by hardware/scripts/run_latency_check.py)
-//   WS                CTW*F*(2*ROWS + M + COLS + 8) + 3
-//   WS, WS_OVERLAP    (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 9      (ROWS > COLS + 2)
+//   WS                CTW*F*(2*ROWS + M + COLS + 10) + 3
+//   WS, WS_OVERLAP    (CTW*F - 1)*max(M, ROWS) + M + 2*ROWS + 11     (ROWS > COLS + 2)
 //   OS-V              M*CTV*(NS + NRAC + COLS + 5) + 3
 //
 // E12 = 1 (extensions E1 elastic bit-planes + E2 value-row skipping, decode
@@ -207,7 +207,7 @@ module lut_core #(
             // ---- WS: load weights, stream tokens, wait ----
             S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
             S_WSTREAM: if (k == M + ROWS - 2) begin k <= 0; state <= S_WWAIT; end else k <= k + 1;
-            S_WWAIT:   if (k == COLS + 8) begin
+            S_WWAIT:   if (k == COLS + 10) begin
                 k <= 0;
                 if (f + 1 < F) begin f <= f + 1; state <= S_WLOAD; end
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
@@ -221,7 +221,7 @@ module lut_core #(
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; end
                 else state <= S_VWAIT;
             end else k <= k + 1;
-            S_VWAIT:   if (k == ROWS + COLS + 7) begin
+            S_VWAIT:   if (k == ROWS + COLS + 9) begin
                 k <= 0; fsm_done <= 1; state <= S_IDLE;
             end else k <= k + 1;
             // ---- OS-V: clear, stream steps, wait, send results ----

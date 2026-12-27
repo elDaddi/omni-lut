@@ -17,8 +17,8 @@ def ws_cycles(M, NS, N, rows=32, cols=4, rac=32, overlap=False):
     overlap True:  lut_core #(.WS_OVERLAP(1)), a new fold every max(M, rows) cycles."""
     folds = ceil(NS / rows) * ceil(N / (cols * rac))
     if overlap:
-        return (folds - 1) * max(M, rows) + M + rows + cols + 11 + max(rows - cols - 2, 0)
-    return folds * (2 * rows + M + cols + 8) + 3
+        return (folds - 1) * max(M, rows) + M + rows + cols + 13 + max(rows - cols - 2, 0)
+    return folds * (2 * rows + M + cols + 10) + 3
 
 
 def osv_cycles(M, NS, N, rows=32, cols=4, rac=32):

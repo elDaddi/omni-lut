@@ -6,7 +6,7 @@ That report also defines the terms used here (RTL, step, fold, WS, OS-V) and exp
 
 **Result.** The batched-decode speedups (E4) stay the same when the simulator uses the cycle counts of the
 Verilog design, with overlapped folds (RTL option `WS_OVERLAP`). E4 requires this option: with folds one
-by one, the speedup at batch 16 and 1K context is 3.0× instead of 6.3×.
+by one, the speedup at batch 16 and 1K context is 2.9× instead of 6.3×.
 
 The method is the same as for the base design: run single operations on the Verilog array and count the
 clock cycles, confirm that the count equals the RTL formula, then use the formula for the whole model.
@@ -16,8 +16,8 @@ clock cycles, confirm that the count equals the RTL formula, then use the formul
 E4 decodes several requests together. The linear layers then process one token per request, so batch 16
 means 16 tokens per operation, and they run in WS mode. The cycle formulas are:
 
-    RTL, folds one by one:   cycles = folds × (tokens + 76) + 3
-    RTL, overlapped folds:   cycles = (folds − 1) × max(tokens, 32) + tokens + 73
+    RTL, folds one by one:   cycles = folds × (tokens + 78) + 3
+    RTL, overlapped folds:   cycles = (folds − 1) × max(tokens, 32) + tokens + 75
     simulator (reported):    cycles = folds × max(tokens, 32) + 66
 
 with folds = (steps / 32, rounded up) × (outputs / 128, rounded up).
@@ -28,11 +28,11 @@ equal the RTL formula exactly.
 
 | Job | Operation | Tokens | Steps | Outputs | Folds | Verilog, one by one | Verilog, overlapped | Simulator |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | Linear layer, batch 16 (cut to 256 inputs, 1024 outputs) | 16 | 256 | 1024 | 64 | 5,891 | 2,105 | 2,114 |
-| 2 | Linear layer, batch 64 (cut to 256 inputs, 512 outputs) | 64 | 256 | 512 | 32 | 4,483 | 2,121 | 2,114 |
+| 1 | Linear layer, batch 16 (cut to 256 inputs, 1024 outputs) | 16 | 256 | 1024 | 64 | 6,019 | 2,107 | 2,114 |
+| 2 | Linear layer, batch 64 (cut to 256 inputs, 512 outputs) | 64 | 256 | 512 | 32 | 4,547 | 2,123 | 2,114 |
 
-Worked example, job 1: 64 × (16 + 76) + 3 = 5,891 cycles one by one, and 63 × 32 + 16 + 73 = 2,105 cycles
-overlapped. With 16 tokens a fold does only 16 cycles of useful streaming, so the 76 extra cycles per fold
+Worked example, job 1: 64 × (16 + 78) + 3 = 6,019 cycles one by one, and 63 × 32 + 16 + 75 = 2,107 cycles
+overlapped. With 16 tokens a fold does only 16 cycles of useful streaming, so the 78 extra cycles per fold
 dominate. The overlap removes them.
 
 ## 2. E4 speedups with the RTL formulas
@@ -42,9 +42,9 @@ Decode tokens/s relative to the paper's dataflow at batch 1. OPT-6.7B, W4 KV4, 5
 | Batch and context | Reported (simulator formulas) | RTL formulas, overlapped folds | RTL formulas, folds one by one |
 |---|---:|---:|---:|
 | Batch 4, 1K | 2.3× | 2.3× | 1.0× |
-| **Batch 16, 1K** | **6.3×** | **6.3×** | **3.0×** |
-| Batch 64, 1K | 8.9× | 8.9× | 6.0× |
-| Batch 16, 8K | 2.6× | 2.6× | 2.0× |
+| **Batch 16, 1K** | **6.3×** | **6.3×** | **2.9×** |
+| Batch 64, 1K | 8.9× | 8.9× | 5.9× |
+| Batch 16, 8K | 2.6× | 2.6× | 1.9× |
 | Batch 16, 1K, with head-parallel P·V | 6.9× | 6.9× | 3.1× |
 | Batch 16, 8K, with head-parallel P·V | 3.1× | 3.1× | 2.2× |
 

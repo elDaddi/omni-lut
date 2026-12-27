@@ -158,15 +158,18 @@ module lut_array #(
                 wire         w_en     = (WS_OVERLAP != 0) ? w_row_we[r] : w_load;
                 wire [4*NRAC-1:0]  w_src  = (WS_OVERLAP != 0 || r == 0) ? w_top[4*NRAC*c +: 4*NRAC] : p_w[PU];
                 wire [32*NRAC-1:0] ps_src = (r == 0) ? {32*NRAC{1'b0}} : p_psum[PU];
-                // this PE's part of the row's Weight FIFO
+                // this PE's part of the row's Weight FIFO; the PE stores an entry in its
+                // weight register in the cycle in which it loads the entry's LUT
                 fifo #(.W(FW), .DEPTH(FD)) u_fifo (.clk(clk), .rst(rst),
                     .push(fifo_push & pe_en[P]), .din(fifo_din[FW*P +: FW]),
-                    .pop(p_valid[P] & ~mode_ws), .dout(fifo_dout[P]), .empty(), .full());
+                    .pop(src_valid & pe_en[P] & ~mode_ws), .dout(fifo_dout[P]), .empty(), .full());
                 wire [NRAC-1:0] l_en;
                 if (E12 != 0) begin : g_len
                     genvar ln;
+                    reg [CW-1:0] cnt_q;              // lane count of the step in the PE
+                    always @(posedge clk) if (src_valid & pe_en[P] & ~mode_ws) cnt_q <= fifo_dout[P][PW +: CW];
                     for (ln = 0; ln < NRAC; ln = ln + 1) begin : g_ln
-                        assign l_en[ln] = (ln < fifo_dout[P][PW +: CW]);
+                        assign l_en[ln] = (ln < cnt_q);
                     end
                 end else begin : g_nolen
                     assign l_en = {NRAC{1'b1}};

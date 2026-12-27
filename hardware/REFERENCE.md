@@ -48,7 +48,7 @@ Area and energy: **Synopsys**. Cycles: **Verilog**.
 | PE (32 RACs + registers) | hold one table, 32 lookups | 1 to load, 1 to read and add | cycle | 4,894 | 33.6 pJ |
 | LGU | build one table | 3 | cycle | 1,964 | 10.3 pJ |
 | Weight FIFO of one PE | store and read 128 sign bits | 1 in, 1 out | cycle | 452 | 1.94 pJ |
-| Accumulator bank (32 FP32 adders) | add 32 partial sums | 1 | cycle | 3,632 | 22.5 pJ |
+| Accumulator bank (32 FP32 adders) | add 32 partial sums | 1 to read, 1 to add, 1 to write | cycle | 3,632 | 22.5 pJ |
 | BQU | quantize one key or value vector (128 numbers) | 15 | cycle | 42,785 | 310 pJ |
 | *Baseline:* FP16 PE (FPE) | one multiply-accumulate | 1 | cycle | 274.8 | 1.60 pJ |
 | *Baseline:* FIGLUT table generator | build one table | 3 | cycle | 564.9 | 4.43 pJ |
@@ -157,13 +157,17 @@ the next PE of its row, one PE per cycle.
 ### Weight FIFO: decode only
 
 A short queue of 8 places × 128 bits per PE. In decode the sign bits wait there until the table arrives at the PE.
+The PE stores them in its weight register in the same cycle as the table, and uses both in the next cycle. So the
+queue is not read in the cycle of the FP32 addition, which needs almost all of the 2 ns itself.
 452.4 µm² and 1.94 pJ per 128-bit entry, written and read (0.0152 pJ per bit).
 
 ### Accumulator: prefill only
 
 In prefill the array holds 32 steps at a time. Longer sums need several passes ("folds"), and the accumulator adds
 their partial sums: 32 FP32 adders per array column. 3,631.8 µm² per column and 0.703 pJ per addition. Its storage is SRAM
-and is counted there.
+and is counted there. Reading the storage, adding and writing back take one cycle each, with registers in between,
+and a new sum starts every cycle. These registers (2,048 bits for the old and new sums and 1,024 for the arriving ones, per column)
+are not in the 0.8045 mm².
 
 ### BQU (quantizes new keys and values): 15 cycles, one vector per cycle
 
@@ -209,12 +213,12 @@ that the Verilog needs, from start to done, in all 18 of 18 test runs (**Verilog
 | Mode | Used in | What stays in the array | Cycles |
 |---|---|---|---|
 | **OS-V** (output-stationary) | decode | the running sums; steps stream through | tokens × passes × (steps + 41) + 3 |
-| **WS** (weight-stationary) | prefill | the sign bits of 32 steps; tokens stream through | folds × (tokens + 76) + 3 |
-| **WS, overlapped folds** (option) | prefill | same | (folds − 1) × max(tokens, 32) + tokens + 73 |
+| **WS** (weight-stationary) | prefill | the sign bits of 32 steps; tokens stream through | folds × (tokens + 78) + 3 |
+| **WS, overlapped folds** (option) | prefill | same | (folds − 1) × max(tokens, 32) + tokens + 75 |
 
 * passes = outputs / 4,096, rounded up. folds = (steps / 32, rounded up) × (outputs / 128, rounded up).
 * **41** = 5 pipeline cycles + 4 for the table to pass the 4 PEs + 32 to read out the 32 sums of each PE.
-* **76** = 32 to load the sign bits + 44 to fill and empty the array. **3** = start and finish.
+* **78** = 32 to load the sign bits + 46 to fill and empty the array, of which 2 are the registers around the accumulator's memory. **3** = start and finish.
 
 | Example | Calculation | Cycles | Time |
 |---|---|---:|---:|

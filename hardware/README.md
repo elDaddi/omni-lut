@@ -156,8 +156,8 @@ overlapped WS folds, and with one or several sets of weight scales.
 | Total | 0.805 | 0.532 (incl. control) | 1902 |
 
 Every block meets 500 MHz and every netlist is bit-exact against the RTL. The core is 1.5× the paper's
-area. The library is the open ASAP7, not the paper's TSMC 7 nm, but this alone does not explain the
-difference: our FPE PE is 1.76× the paper's, our LUT PE 1.36×. 1.90 W is the average over the test
+area. About a third of the difference is hardware we chose, the rest is larger FP arithmetic; how much of that comes from
+the library (open ASAP7, not the paper's TSMC 7 nm) is not separated. 1.90 W is the average over the test
 recordings, in which the PEs work 128 of 180 cycles. At full load the core needs 2.36 W in prefill and 2.28
 W in decode. Power comes from PrimeTime with recorded inputs and gate delays, so it includes glitches.
 Method and limits: [results_dc.md](syn/results_dc.md). The open-source flow (Yosys) gives 0.963 mm² and is

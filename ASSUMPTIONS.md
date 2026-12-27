@@ -130,8 +130,8 @@ the simulator's default formulas agree with them within 0.5 % once folds overlap
 | The core is the sum of its blocks | **silent** | 4,096 lookup units are too large to synthesize at once | Small |
 | Glitches (short extra flips before an adder settles) count in full | Gate-level simulation is stated, its delay model is not | They are real, and gate-level simulation shows them | Without them the core draws 0.72 instead of 1.90 W; savings −48 % and −38 % |
 | One energy per operation, from recordings of up to 180 cycles with real activations | Stated in the same form (Sec. V-C) | – | Not measured with other recordings |
-| Multiplier or table read and FP32 addition share one cycle | **silent** | Fewest registers | One register between them, in all designs: compute 61 instead of 78 J (paper 64 J), savings −42 % and −33 % (open-source tools) |
-| ★ Idle units receive the clock while the array works, but not while it waits for DRAM. 1.224 fJ per register bit and cycle | **silent**, but its results need it: at full load FPE and Omni-LUT draw about the same power (Table VI) | Same rule for all designs. Measured on our netlists with open-source tools | No idle cost: −38 % and −28 %. Clock also during DRAM waits: −42 % and −29 % |
+| Multiplier or table read and FP32 addition share one cycle | **silent** | Fewest registers | One register between them, in all designs: compute 61 instead of 78 J (paper 64 J), savings −41 % and −33 % (Synopsys, [syn/README.md](hardware/syn/README.md#check-a-register-before-the-fp32-adder)) |
+| ★ Idle units receive the clock while the array works, but not while it waits for DRAM. 1.224 fJ per register bit and cycle | **silent**, but its results need it: at full load FPE and Omni-LUT draw about the same power (Table VI) | Same rule for all designs. Measured on our netlists with open-source tools, confirmed with Synopsys (1.21 fJ) | No idle cost: −38 % and −28 %. Clock also during DRAM waits: −42 % and −29 % |
 | Logic leakage 0.63 mW; for the baselines scaled by area | **silent** | From the library | No visible effect |
 
 ## Baselines

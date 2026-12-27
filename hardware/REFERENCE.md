@@ -250,7 +250,7 @@ Fig. 10: overlapping folds, and a read-out of 4 outputs per cycle.
 | File | Logic | SRAM and DRAM |
 |---|---|---|
 | **`energy_synth_asap7_mem.yaml`** (the main table) | Synopsys | DRAMPower, a Micron datasheet and CACTI (section 8) |
-| `energy_synth_asap7_mem_clk.yaml` (comparison with FPE and FIGLUT) | Synopsys, plus the clock of idle registers from the open-source flow | same |
+| `energy_synth_asap7_mem_clk.yaml` (comparison with FPE and FIGLUT) | Synopsys, plus the clock of idle registers from the open-source flow (confirmed with Synopsys) | same |
 | `energy_synth_asap7.yaml` | Synopsys | assumed |
 | `energy_pratyush.yaml` ("assumed") | literature, 45 nm | assumed |
 
@@ -497,8 +497,8 @@ We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with th
 
 **Why is the area 1.5× the paper's?**
 About 35 % of the difference is hardware we chose: a BQU that handles all planes in parallel, 8-deep FIFOs, adders for the zero point,
-and accumulators. The rest is larger FP arithmetic, whose cause we have not separated. The library (open ASAP7, not TSMC 7 nm) alone
-does not explain it: our FPE PE is 1.76× the paper's, our LUT PE 1.36× ([syn/README.md](syn/README.md)).
+and accumulators. The rest is larger FP arithmetic. The library (open ASAP7, not TSMC 7 nm) could explain much of that part, but we have not
+separated it. Our adder is not the cause: the one from Synopsys DesignWare is only 4 % smaller ([syn/README.md](syn/README.md)).
 
 **Where does the energy go?**
 Over the whole run 53 % is DRAM and 39 % the PE array. In decode DRAM is 93 %.
@@ -572,7 +572,8 @@ OPT-6.7B, 8,192 input and 512 output tokens, per request, in J:
 
 * This table uses operation energies only (`energy_synth_asap7_mem.yaml`). With the clock energy of [section 9](#9-how-an-energy-saving-is-derived) KV4 needs 183.1 J, and no saving
   of an extension changes by more than 0.6 points at 1K, 8K or 32K (`sim_combinations.py --memory sourced-clock`).
-* **E3** depends on how much energy glitches really cost: its total saving lies between −7 % (no glitches) and −29 % (all glitches, as in the table).
+* **E3** depends on how much energy glitches really cost: its total saving lies between −7 % (no glitches) and −29 % (all glitches, as in the table). A register before the FP32 adder of
+  the base design would remove part of them, and E3 would then save 22 % ([syn/README.md](syn/README.md#check-a-register-before-the-fp32-adder)).
 * **E1 and E2** save DRAM reads of the KV cache, and standby power because the run is shorter. Their own logic uses 0.05 J.
 * **E3** saves only logic: 70.0 + 5.1 + 1.3 J become 20.3 + 2.9 + 0.2 J.
 * **E4** reads the weights once for all 16 requests instead of once per request.

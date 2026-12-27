@@ -24,7 +24,9 @@ The paper does not say how idle PEs are charged, but its numbers do (OPT-6.7B).
 | Weight FIFO without work (1,035 bits) | 1.27 pJ per cycle | 128 FIFOs: 0.08 W |
 | One weight bit moving down one row | 0.96 fJ | the larger of 0.96 (FP16 PE) and 0.85 (LUT PE) |
 
-Measured with `hardware/scripts/measure_clock_energy.py` on netlists of the **open-source flow** (Yosys, Icarus Verilog, OpenSTA), not with Synopsys.
+Measured with `hardware/scripts/measure_clock_energy.py` on netlists of the **open-source flow** (Yosys, Icarus Verilog, OpenSTA).
+Synopsys confirms them on its own netlists: 1.21 to 1.27 fJ per register bit in seven blocks (1.21 in six of them), and 0.75 fJ for a weight bit moving down one row
+of the FP16 array. With the Synopsys values the savings below stay at −44 % and −31 %.
 `hardware/scripts/clock_energy.py` subtracts the clock from the Synopsys energy of each block, so nothing is counted twice.
 
 ## Rules, the same for all designs

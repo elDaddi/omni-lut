@@ -57,7 +57,9 @@ the paper (Sec. IV-B), with one register level per tree level. The calibrated Ke
 Sources of the remaining gap. Points 2 to 4 and the accumulator adders are about 35 % of it, the rest is larger FP arithmetic:
 
 1. **FP32 running sums.** The FP32 adder is most of a RAC. A restructured adder with the same results saves
-   only 8 % of its area (Yosys). The paper does not state the precision of its sums.
+   only 8 % of its area (Yosys), and the FP32 adder of Synopsys DesignWare only 4 %. The paper does not state the
+   precision of its sums, nor whether its PEs have a register before the adder
+   ([below](#check-a-register-before-the-fp32-adder)).
 2. **The BQU is fully parallel**: 128 channels × (1 + 5 planes) FP16 adders, one
    token per cycle. A plane-serial design (5 cycles per token, reusing 128 adders)
    would be roughly 3–4× smaller, close to the paper's size.
@@ -68,7 +70,8 @@ Sources of the remaining gap. Points 2 to 4 and the accumulator adders are about
    adders over two cycles on plane 0, or computing z once per (token, group) outside
    the LGU, would reduce it.
 5. **The library.** The paper uses TSMC 7 nm, we use the open ASAP7. Its cell footprint is 0.76 to 1.07× TSMC's;
-   small gates may be up to 1.4× larger. The effect is not separated.
+   small gates may be up to 1.4× larger. The effect is not separated. Our FPE PE is 1.76× the paper's and our LUT PE 1.36×;
+   with a register before the FP32 adder they would be about 1.29× and 1.41×, so the library could explain much of the PE part.
 
 ## Timing and power
 
@@ -117,6 +120,24 @@ which have not been run with Design Compiler. Compare them only with the open-so
 The scripts are in `hardware/scripts/`; the wrappers in `wrappers/` other than `acc_adders.v` belong to
 them. Each script says at the top how long it takes. What the formats mean and how accurate they are:
 [E3_lut_formats.md](../../results/extensions/E3_lut_formats.md).
+
+## Check: a register before the FP32 adder
+
+In both PEs the multiplier or the table read and the FP32 adder work in the same cycle, so the adder sees many glitches.
+We tested a register between them (Synopsys, with gate delays, same results one cycle later). **The design and all other
+numbers of this repository do not use it**, because the paper does not say whether its PEs have one.
+
+| | Without (this repository) | With the register |
+|---|---:|---:|
+| FPE, one multiply-accumulate | 1.60 pJ | 0.83 pJ (−48 %) |
+| RAC, one lookup and add | 0.81 pJ | 0.56 pJ (−31 %) |
+| Area of one FPE PE | 274.8 µm² | 201.4 µm² |
+| Area of one RAC | 137.5 µm² | 143.4 µm² |
+| Total energy FPE / FIGLUT / Omni-LUT KV4 | 326 / 266 / 183 J | 282 / 248 / 166 J |
+| Omni-LUT against FPE / FIGLUT | −44 % / −31 % | −41 % / −33 % |
+
+Totals: simulated, OPT-6.7B, 8,192 input and 512 output tokens, idle energies from Synopsys ([clock_energy.md](clock_energy.md)).
+With the register only in the PEs of the FP16 array, the savings would be −35 % and −30 %.
 
 ## Synopsys flow
 

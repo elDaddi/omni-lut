@@ -169,6 +169,9 @@ Not modelled: FIGLUT's FP32 accumulation, Tender.
   baselines `fp_mac`, `figlut_lut_build`). SRAM, DRAM and the weight register are copied
   from the assumed table. Static power is the core's summed cell leakage (0.63 mW; no
   clock tree, no SRAM).
+* `hardware/configs/energy_synth_asap7_mem.yaml`: the same logic energies with SRAM and DRAM values from
+  CACTI, DRAMPower and a Micron LPDDR5 datasheet; see [hardware/memory/](../memory/README.md). It adds the
+  keys `dram_read_bit`, `dram_write_bit` and `dram_background_mw`.
 
 The baselines are synthesized in the same flow (`hardware/rtl/baseline/`, synthesis only):
 `fpe_pe` is one PE of the 64×64 FP16 array (FP16 multiply + FP32 accumulate + registers,

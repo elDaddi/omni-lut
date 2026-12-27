@@ -26,8 +26,12 @@ REQUIRED = [
 #   fp_mac          one MAC of the baselines' FP16 PE (incl. its registers), replaces fp16_mul + fp16_add
 #   figlut_lut_build  one FIGLUT LUT (adders only), replaces figlut_lut_adds x fp16_add
 #   vpu_op          one FP16 element-op on the non-GEMM VPU, replaces fp16_mul + fp16_add
+#   dram_read_bit, dram_write_bit   DRAM energy per bit by direction, both replace dram_bit
+#   dram_background_mw   DRAM standby and refresh power, charged for the whole run (absent = 0:
+#                   dram_bit is then meant to include it)
 OPTIONAL = ["rac_lookup", "lgu_lut_build", "lgu_zp_extra", "accum_add", "bqu_vector",
-            "fp_mac", "figlut_lut_build", "vpu_op"]
+            "fp_mac", "figlut_lut_build", "vpu_op",
+            "dram_read_bit", "dram_write_bit", "dram_background_mw"]
 
 COMPONENTS = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array", "vpu", "sram", "dram", "static"]
 COMPUTE = ["pe_array", "lgu", "bqu", "fifo", "accumulator", "fp_array"]
@@ -92,8 +96,14 @@ def op_energy_pj(cost, bqu, dram_read_bytes, dram_write_bytes, e, hw):
     sram_reads = cost.sram_act_bits + cost.sram_weight_bits + cost.sram_psum_bits + dram_write_bytes * 8
     sram_writes = cost.sram_out_bits + cost.sram_psum_bits + dram_read_bytes * 8
     out["sram"] = sram_reads * e["sram_read_bit"] + sram_writes * e["sram_write_bit"]
-    out["dram"] = (dram_read_bytes + dram_write_bytes) * 8 * e["dram_bit"]
+    out["dram"] = 8 * (dram_read_bytes * e.get("dram_read_bit", e["dram_bit"])
+                       + dram_write_bytes * e.get("dram_write_bit", e["dram_bit"]))
     return out
+
+
+def dram_background_pj(cycles, e, hw):
+    """Same memory for every design, so it is not scaled with the core's area as leakage is."""
+    return e.get("dram_background_mw", 0.0) * 1e-3 * cycles / (hw.freq_mhz * 1e6) * 1e12
 
 
 def static_energy_pj(cycles, e, hw):

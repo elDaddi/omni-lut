@@ -15,7 +15,7 @@ import copy
 
 from . import array, bqu, fp_array, vpu
 from .config import load_config
-from .energy import COMPONENTS, COMPUTE, load_energy_table, op_energy_pj, static_energy_pj
+from .energy import COMPONENTS, COMPUTE, dram_background_pj, load_energy_table, op_energy_pj, static_energy_pj
 from .models import get_model
 from .workload import decode_layer_ops, prefill_layer_ops
 
@@ -99,6 +99,7 @@ def simulate_op(op, model, cfg, etable, dataflow=None):
     mem_cycles = dram / hw.dram_bytes_per_cycle
     latency = max(cost.cycles, mem_cycles)
     e = op_energy_pj(cost, bq, op.dram_read, op.dram_write, etable, hw)
+    e["dram"] += dram_background_pj(latency, etable, hw)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
     e["static"] = static_energy_pj(latency, etable, hw) * area / hw.area_mm2_omni
     return OpResult(op.name, op.kind, op.phase, op.M, op.K, op.N, op.count, op.macs,
@@ -221,6 +222,7 @@ def vpu_total(model, cfg, etable, T_in, T_out):
     t = PhaseTotal()
     t.latency_cycles = t.compute_cycles = vpu.cycles(work, hw)
     t.energy_pj["vpu"], t.energy_pj["sram"] = vpu.energy_pj(work, etable)
+    t.energy_pj["dram"] = dram_background_pj(t.latency_cycles, etable, hw)
     area = {"omni": hw.area_mm2_omni, "fpe": hw.area_mm2_fpe, "figlut": hw.area_mm2_figlut}[cfg.design]
     t.energy_pj["static"] = static_energy_pj(t.latency_cycles, etable, hw) * area / hw.area_mm2_omni
     return t

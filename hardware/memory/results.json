@@ -1,0 +1,54 @@
+{
+ "drampower_runs_one_die": {
+  "read": {
+   "core_energy_j": 0.00038733783840000005,
+   "bits": 95485952,
+   "seconds": 0.001,
+   "bandwidth_share": 0.9325
+  },
+  "write": {
+   "core_energy_j": 0.00032260884,
+   "bits": 94437376,
+   "seconds": 0.001,
+   "bandwidth_share": 0.9222
+  },
+  "idle": {
+   "core_energy_j": 5.41517616e-05,
+   "bits": 0,
+   "seconds": 0.001,
+   "bandwidth_share": 0.0
+  },
+  "power_down": {
+   "core_energy_j": 1.6929705600000005e-05,
+   "bits": 0,
+   "seconds": 0.001,
+   "bandwidth_share": 0.0
+  }
+ },
+ "closed_form_check": {
+  "read_core_pj_bit": 3.50771484375,
+  "write_core_pj_bit": 2.85439453125,
+  "standby_mw_per_die": 44.595000000000006,
+  "power_down_mw_per_die": 5.19
+ },
+ "dram": {
+  "read_core_pj_bit": 3.489372727833305,
+  "read_io_pj_bit": 0.513916015625,
+  "write_core_pj_bit": 2.842699466787387,
+  "dram_read_bit": 4.003288743458305,
+  "dram_write_bit": 2.842699466787387,
+  "dram_background_mw": 287.32586879999997,
+  "active_die_mw": 54.5267616,
+  "power_down_die_mw": 17.304705600000005
+ },
+ "sram_pj_bit": {
+  "cacti": {
+   "read": 0.0380828125,
+   "write": 0.0315703125
+  },
+  "tpu": {
+   "read": 0.1328125,
+   "write": 0.1328125
+  }
+ }
+}

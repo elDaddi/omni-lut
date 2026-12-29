@@ -33,6 +33,7 @@ CASES = [
     ("K/V tiles stay on chip in prefill", {"kv_tile_reuse_on_chip": True}, {}, ENERGY),
     ("baselines use OS in decode", {"baseline_decode_dataflow": "os"}, {}, ENERGY),
     ("idle PEs cost nothing", {}, {}, "hardware/configs/energy_synth_asap7_mem.yaml"),
+    ("no glitches", {}, {}, "hardware/configs/energy_synth_asap7_mem_clk_noglitch.yaml"),
     ("SRAM at the published 7 nm value", {}, {}, "hardware/configs/energy_synth_asap7_mem_sram7_clk.yaml"),
 ]
 

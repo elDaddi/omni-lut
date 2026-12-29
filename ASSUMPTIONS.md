@@ -28,12 +28,13 @@ Simulator effects come from `python hardware/scripts/sim_assumptions.py`, which 
    saving would read −60 % instead of −44 % against FPE. We use the setting that is less favourable to Omni-LUT.
 2. **Idle units still receive the clock.** Without this the savings are −38 % and −28 % instead of −44 % and −31 %.
 3. **The lookup table sits in registers.** In a memory with one port, writing and reading would take turns and the run would take 117.7 s (+51 %).
-4. **Another 7 nm library, and no wires.** All logic energy and area comes from the open library ASAP7. The logic energy is uncertain by almost 3× (28 to 78 J),
-   the savings much less (−36 to −48 % against FPE, −29 to −38 % against FIGLUT).
-5. **SRAM energy from a 22 nm model ★.** The paper gives neither buffer sizes nor energies. With a published 7 nm value the savings are −40 % and −29 %.
-6. **Two details of the key calibration ★.** Without them the perplexity of OPT-1.3B with 4-bit keys is 16.53 instead of 14.73 (paper 14.74).
-7. **The fit of the 4-bit weights ★.** The paper names no method. A plain fit costs about 1.2 perplexity on OPT-1.3B.
-8. **DRAM always runs at its peak rate.** At 90 % of it the run takes 82.3 s (+5 %).
+4. **Glitches are counted.** Our logic energies come from a gate simulation with gate delays. Without glitches the logic of Omni-LUT needs 28 instead of 78 J
+   (paper 64 J), and the savings are −48 % and −38 %. Real chips have glitches, so the main numbers keep them ([both sides](hardware/syn/README.md#check-energy-without-glitches)).
+5. **Another 7 nm library, and no wires.** All logic energy and area comes from the open library ASAP7. How much this changes the energy is not known.
+6. **SRAM energy from a 22 nm model ★.** The paper gives neither buffer sizes nor energies. With a published 7 nm value the savings are −40 % and −29 %.
+7. **Two details of the key calibration ★.** Without them the perplexity of OPT-1.3B with 4-bit keys is 16.53 instead of 14.73 (paper 14.74).
+8. **The fit of the 4-bit weights ★.** The paper names no method. A plain fit costs about 1.2 perplexity on OPT-1.3B.
+9. **DRAM always runs at its peak rate.** At 90 % of it the run takes 82.3 s (+5 %).
 
 ## Tuned to the paper
 
@@ -128,7 +129,7 @@ the simulator's default formulas agree with them within 0.5 % once folds overlap
 | Library ASAP7 | **differs**: TSMC 7 nm | TSMC's library is not public | Area 0.80 against 0.53 mm². About a third of the difference is hardware we chose; the rest is larger floating-point arithmetic, and how much of that is the library is not known |
 | No wires, no clock tree, no controller | The paper also stops at synthesis, but lists control logic (0.013 mm²) | Needs place and route | Our area and power are too low by an unknown amount |
 | The core is the sum of its blocks | **silent** | 4,096 lookup units are too large to synthesize at once | Small |
-| Glitches (short extra flips before an adder settles) count in full | Gate-level simulation is stated, its delay model is not | They are real, and gate-level simulation shows them | Without them the core draws 0.72 instead of 1.90 W; savings −48 % and −38 % |
+| **Glitches (short extra flips before an adder settles) count in full.** The gate simulation uses the delay of every gate | **silent**: Sec. V-C names gate-level simulation with VCS and PrimeTime PX, but not whether gate delays were used | Real chips have glitches. Very short ones count as full flips, so the true energy probably lies between the two cases | Without gate delays: core 0.72 instead of 1.90 W, compute 28 instead of 78 J, savings −48 % and −38 % (paper −50 % and −38 %). The compute ratios come close to the paper's, but the joules fall to about 0.43 of the paper's, so this does not show that the paper left glitches out ([table](hardware/syn/README.md#check-energy-without-glitches)) |
 | One energy per operation, from recordings of up to 180 cycles with real activations | Stated in the same form (Sec. V-C) | – | Not measured with other recordings |
 | Multiplier or table read and FP32 addition share one cycle | **silent** | Fewest registers | One register between them, in all designs: compute 61 instead of 78 J (paper 64 J), savings −41 % and −33 % (Synopsys, [syn/README.md](hardware/syn/README.md#check-a-register-before-the-fp32-adder)) |
 | ★ Idle units receive the clock while the array works, but not while it waits for DRAM. 1.224 fJ per register bit and cycle | **silent**, but its results need it: at full load FPE and Omni-LUT draw about the same power (Table VI) | Same rule for all designs. Measured on our netlists with open-source tools, confirmed with Synopsys (1.21 fJ) | No idle cost: −38 % and −28 %. Clock also during DRAM waits: −42 % and −29 % |
@@ -164,7 +165,7 @@ and gains: [EXTENSIONS.md](EXTENSIONS.md).
 | **E2** | The skip unit works next to the core | It is tested there with the core's real outputs | It is not wired into the core. Its place in the pipeline is not proven |
 | **E3** | 24 bits per table entry and 32 bits per sum are enough | Perplexity changes by at most 0.06 % | The largest sum needed 31 bits at 2K tokens. Longer contexts are not proven |
 | **E3** | The common exponent of each row is known before the table is built | It needs the largest value of the row | The unit that finds it is in the software only, not in the Verilog and not in the −46 % area |
-| **E3** | Glitches count in full | As for all other blocks | Total energy −29 %; without glitches −7 % |
+| **E3** | Glitches count in full | As for all other blocks ([row above](#energy-and-area-of-the-logic)) | Total energy −29 %; without glitches −7 % |
 | **E4** | 16 (or 8) requests of the same length are ready at the same time | Best case for sharing the weight reads | With 4 requests at 1K decode is 2.3× faster instead of 6.3× |
 | **E4** | Folds overlap | Built in the Verilog as an option, about +1 % area (estimated) | 16 requests at 1K: 2.9× instead of 6.3×. 4 requests gain nothing |
 | **E4** | A weight buffer of 256 KB on the chip | Holds the weights while all requests use them | It is not in the core area |
@@ -211,4 +212,5 @@ Output of `python hardware/scripts/sim_assumptions.py`. TOPS is the effective th
 | K/V tiles stay on chip in prefill | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
 | baselines use OS in decode | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −43 % | −31 % |
 | idle PEs cost nothing | 78.1 s | 182 J | 1.70 | 0.74 | 1.05 | −38 % | −28 % |
+| no glitches | 78.1 s | 133 J | 1.70 | 0.74 | 1.05 | −48 % | −38 % |
 | SRAM at the published 7 nm value | 78.1 s | 205 J | 1.70 | 0.74 | 1.05 | −40 % | −29 % |

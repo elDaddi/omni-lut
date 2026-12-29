@@ -67,6 +67,7 @@ No value was fitted to the paper.
 ## What is still open
 
 * DRAM energy at 8,192 tokens agrees with the paper. The rest of the gap is compute: our Omni-LUT needs 78 J instead of 64 J, and our FPE 142 J instead of 163 J.
+* These energies include glitches. Without them the ratios are 2.46× and 1.45×, but all joules are far below the paper's ([check](README.md#check-energy-without-glitches)).
 * Our idle FP16 array draws about 0.3 W in decode, the paper's 0.6 to 0.9 W. With a single weight register the multiplier input
   would change in every shift cycle, which costs about 60 % of full load and would overshoot the paper. The paper describes neither.
 * **The saving depends on clock gating.** If idle PEs were gated in every design, the result would go back to about −38 % and −28 %.

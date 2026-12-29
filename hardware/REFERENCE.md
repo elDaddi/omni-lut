@@ -33,7 +33,7 @@ Terms:
 * **Table (LUT).** All sums ±c₀ ± c₁ ± c₂ ± c₃ of four scaled inputs. Four sign bits select one entry.
 * **RAC** (read-accumulate unit). Reads one entry and adds it to a running sum.
 * **Glitch.** While a long adder settles, its internal wires flip several times before the final value. Each flip
-  costs energy. All energies here include glitches.
+  costs energy. All energies here include glitches; this is our choice, the paper does not say ([check](syn/README.md#check-energy-without-glitches)).
 
 ## 2. All blocks in one table
 
@@ -439,6 +439,8 @@ We first charged these empty cycles nothing. With their clock and weight shiftin
 
 **What still differs.** FIGLUT's compute energy now agrees (92 J, paper 93 J). Our Omni-LUT needs 78 J instead of 64 J: the FP32 adder in the RAC is most of
 it, and most of its energy is glitches. Our FPE needs 142 J instead of 163 J: the paper's idle array draws more than ours, and the paper does not describe why.
+Without glitches in all designs the compute ratios would be 2.46 and 1.45, close to the paper's 2.55 and 1.46, but the joules only about 0.43 of the paper's.
+The paper does not say whether it counts glitches ([syn/README.md](syn/README.md#check-energy-without-glitches)).
 With clock gating in all designs the savings would shrink again to about −38 % and −28 %. Details: [syn/clock_energy.md](syn/clock_energy.md).
 
 ## 12. Limits
@@ -493,7 +495,8 @@ with the currents of a Micron LPDDR5 datasheet. SRAM: CACTI.
 
 **Why are the paper's savings not reached?**
 We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with the paper; the rest is compute energy, where our Omni-LUT needs 78 J
-(paper 64 J) and our FPE 142 J (paper 163 J). See [section 11](#11-claims-of-the-paper-checked).
+(paper 64 J) and our FPE 142 J (paper 163 J). Glitches, which we count, could explain most of the smaller saving at this length, but not the joules.
+See [section 11](#11-claims-of-the-paper-checked).
 
 **Why is the area 1.5× the paper's?**
 About 35 % of the difference is hardware we chose: a BQU that handles all planes in parallel, 8-deep FIFOs, adders for the zero point,

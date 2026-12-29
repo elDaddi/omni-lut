@@ -179,6 +179,8 @@ Not modelled: FIGLUT's FP32 accumulation, Tender.
 * `hardware/configs/energy_synth_asap7_mem_clk.yaml`: the main table plus the clock and weight-shift energy of PEs without
   work, for the comparison with FPE and FIGLUT. Keys `pe_clock`, `fp_pe_clock`, `lgu_clock`, `figlut_lgu_clock`,
   `fifo_clock`, `bqu_clock` (pJ per cycle) and `weight_hop_bit`; see [hardware/syn/clock_energy.md](../syn/clock_energy.md).
+* `hardware/configs/energy_synth_asap7_mem_clk_noglitch.yaml`, only a check: the table above with logic energies without glitches; see
+  [hardware/syn/README.md](../syn/README.md#check-energy-without-glitches).
 
 The baselines are synthesized in the same flow (`hardware/rtl/baseline/`, synthesis only):
 `fpe_pe` is one PE of the 64×64 FP16 array (FP16 multiply + FP32 accumulate + registers,

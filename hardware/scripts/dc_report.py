@@ -48,17 +48,17 @@ def main():
         out += ["", "## Logic added by E1 and E2", "",
                 "| Part | Block | Count | Area (mm²) | Power while working (mW) |", "|---|---|---:|---:|---:|"]
         for q in t["parts"]:
-            out.append(f"| {q['part']} | {q['block']} | {q['count']} | {q['area_mm2']:.5f} | {q['power_mw']:.2f}{' ¹' if q.get('estimate') else ''}{' ²' if q.get('area_estimate') else ''} |")
+            out.append(f"| {q['part']} | {q['block']} | {q['count']} | {q['area_mm2']:.5f} | {q['power_mw']:.2f}{' ¹' if q.get('estimate') else ''}{' ²' if q['block'] == 'kv_writer_e1' else ''} |")
         out += [f"| Total | | | {t['area_mm2']:.4f} | {t['power_mw']:.1f} |", "",
                 f"Area +{100 * t['area_mm2'] / base['area_mm2']:.1f} % of the base core. With the E2 simple version (`e2_final`, "
                 f"{b['e2_final']['area_um2'] / 1e6:.4f} mm²) in place of the bound unit, the side FIFO and the skip units: "
                 f"+{t['area_mm2_simple']:.4f} mm² (+{100 * t['area_mm2_simple'] / base['area_mm2']:.1f} %).", "",
                 "¹ No recorded inputs for this small block: power estimate of the open-source flow (results_e12.json).", "",
-                "² Not run with Synopsys yet: area difference of `kv_writer_e1.v` with and without second parts (HI = 3 or 0) from the",
-                "open-source flow, power = clock energy of the added registers. The writer itself is not in the core area.", "",
-                "E1 uses `bqu_loop` with JOIN = 0, which has fewer registers than the version measured here (JOIN = 1). `bqu_loop_2r` is the",
-                "same block. `bqu_e12` is the earlier E1 quantizer with 9 stages and is not in the sum.",
-                "PrimeTime gives `bqu_loop` a slack of -0.003 ns on the way back from the last stage to the first one.", "",
+                "² Area: `kvw_e1` - `kvw_base` + `bqu_feed`. Both writers were built with one Key group instead of 33, because the Key",
+                "permutation is the same in both. Power: clock energy of the added registers. The writer itself is not in the core area.", "",
+                "The area of the E1 quantizer is that of `bqu_loop_e1`. Its power was recorded with `bqu_loop` (JOIN = 1), which has more",
+                "registers. `bqu_loop_2r` is the same block as `bqu_loop`. `bqu_e12` is the earlier E1 quantizer with 9 stages and is not in the sum.",
+                "PrimeTime gives `bqu_loop` and `bqu_loop_e1` a slack of -0.003 ns on the way back from the last stage to the first one.", "",
                 "The FIFO and BQU rows are differences to the base blocks. A negative FIFO power means the recordings differ: the E1",
                 "FIFO was recorded with more idle cycles (184 entries in 360 cycles, base 128 in 180). The simulator uses energy per entry."]
     out += ["", "## Verilog change for VCS", "",

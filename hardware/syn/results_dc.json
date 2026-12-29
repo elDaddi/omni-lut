@@ -222,7 +222,7 @@
    "pj_per_op": 557.3271
   },
   "bqu_loop": {
-   "desc": "E1 BQU, D = 128, 5 encoder stages used twice (JOIN = 1); few tokens need round 2",
+   "desc": "E1 BQU, D = 128, 5 encoder stages used twice, version with joined outputs (JOIN = 1, for the power recordings); few tokens need round 2",
    "area_um2": 51053.5,
    "slack_ns": 0.0,
    "power_mw": 122.023,
@@ -240,6 +240,26 @@
    "ops": 39,
    "op": "head vectors",
    "pj_per_op": 673.2
+  },
+  "bqu_loop_e1": {
+   "desc": "E1 BQU as used, in front of the cache writer (JOIN = 0)",
+   "area_um2": 49551.4,
+   "slack_ns": 0.0
+  },
+  "kvw_base": {
+   "desc": "cache writer without second parts (HI = 0), one Key group (KG = 1)",
+   "area_um2": 2295.0,
+   "slack_ns": 0.747
+  },
+  "kvw_e1": {
+   "desc": "E1 cache writer (HI = 3), one Key group (KG = 1)",
+   "area_um2": 3185.0,
+   "slack_ns": 0.649
+  },
+  "bqu_feed": {
+   "desc": "E1 issue rule in front of the BQU",
+   "area_um2": 6.3,
+   "slack_ns": 1.638
   },
   "sideband_fifo": {
    "desc": "E2 side FIFO (12 bit x 8)",
@@ -436,19 +456,18 @@
    },
    {
     "part": "BQU: 5 encoder stages used twice",
-    "block": "bqu_loop",
+    "block": "bqu_loop_e1",
     "count": 1,
-    "area_mm2": 0.008269,
+    "area_mm2": 0.006767,
     "power_mw": 1.0524
    },
    {
     "part": "cache writer: second parts",
     "block": "kv_writer_e1",
     "count": 1,
-    "area_mm2": 0.000851,
+    "area_mm2": 0.000896,
     "power_mw": 0.9347,
-    "estimate": true,
-    "area_estimate": true
+    "estimate": true
    },
    {
     "part": "E2 side FIFO",
@@ -487,8 +506,8 @@
     "estimate": true
    }
   ],
-  "area_mm2": 0.0653,
+  "area_mm2": 0.0639,
   "power_mw": 70.0,
-  "area_mm2_simple": 0.0145
+  "area_mm2_simple": 0.013
  }
 }

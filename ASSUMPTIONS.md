@@ -172,8 +172,8 @@ and gains: [EXTENSIONS.md](EXTENSIONS.md).
 | **E4** | The DRAM can grow in steps of 8 GB, each with its standby power | 16 requests need 24 GB at 8K and 80 GB at 32K | Already charged: E4 alone costs 36 % more energy at 32K |
 | **E4** | All prompts are read before the first answer starts | Simplest schedule | With 8 requests at 8K one user waits 247 s for the first token |
 | All | The gains can be combined | The simulator adds up the effects of each one | No single Verilog build contains all four. The bound unit of E2 still expects the FP16 tables that E3 replaces |
-| **E1** | The quantizer works with 5 encoder stages, and tokens with more than 5 planes go through twice. Every extra cycle counts as waiting time of the whole array | It saves 69 % of the area that 9 stages add, with the cache writer counted. In the Verilog most of these cycles are hidden behind other work | Upper bound, one request: 0.002 % of the run with the hand-set plan on OPT-6.7B, at most 0.08 % with the auto-tuned plans |
-| **E1** | The change in the cache writer takes 851 µm² | Open-source tools; not run with Synopsys yet | 0.1 % of the core. The writer itself is not in the core area, with or without E1 |
+| **E1** | The quantizer works with 5 encoder stages, and tokens with more than 5 planes go through twice. Every extra cycle counts as waiting time of the whole array | It saves 74 % of the area that 9 stages add, with the cache writer counted. In the Verilog most of these cycles are hidden behind other work | Upper bound, one request: 0.002 % of the run with the hand-set plan on OPT-6.7B, at most 0.08 % with the auto-tuned plans |
+| **E1** | The change in the cache writer takes 896 µm² (Synopsys). Its power is an estimate | Measured with one Key group instead of 33; the Key permutation is the same with and without E1 | 0.1 % of the core. The writer itself is not in the core area, with or without E1 |
 | All | Four very small E1/E2 blocks use power from the open-source tools | Not recorded with Synopsys | Below 0.1 % of the energy |
 
 ## Where the paper is unclear or contradicts itself

@@ -30,8 +30,12 @@ Clock 500 MHz, ASAP7 RVT TT NLDM (202 cells). Area = sum of cell areas, no wires
 | e1_lane_count | E1 lane counts of one step | 421.4 | +0.852 | – | – | – |
 | fp16_exp_shift | E1 exponent shifter | 11.3 | +1.232 | – | – | – |
 | bqu_e12 | E1 BQU with 9 encoder stages (earlier version, not used) | 72162.6 | +0.000 | 201.2570 | 71.5496 | 557 pJ (39 head vectors in 54 cycles) |
-| bqu_loop | E1 BQU, D = 128, 5 encoder stages used twice (JOIN = 1); few tokens need round 2 | 51053.5 | +0.000 | 122.0230 | – | 394 pJ (39 head vectors in 63 cycles) |
+| bqu_loop | E1 BQU, D = 128, 5 encoder stages used twice, version with joined outputs (JOIN = 1, for the power recordings); few tokens need round 2 | 51053.5 | +0.000 | 122.0230 | – | 394 pJ (39 head vectors in 63 cycles) |
 | bqu_loop_2r | the same block, every token needs round 2 | 51053.5 | +0.000 | 135.3330 | – | 673 pJ (39 head vectors in 97 cycles) |
+| bqu_loop_e1 | E1 BQU as used, in front of the cache writer (JOIN = 0) | 49551.4 | +0.000 | – | – | – |
+| kvw_base | cache writer without second parts (HI = 0), one Key group (KG = 1) | 2295.0 | +0.747 | – | – | – |
+| kvw_e1 | E1 cache writer (HI = 3), one Key group (KG = 1) | 3185.0 | +0.649 | – | – | – |
+| bqu_feed | E1 issue rule in front of the BQU | 6.3 | +1.638 | – | – | – |
 | sideband_fifo | E2 side FIFO (12 bit x 8) | 47.8 | +1.661 | 0.0689 | 0.0674 | 0.264 pJ (184 entries stored and read in 353 cycles) |
 | e2_bound | E2 bound unit | 1721.9 | +0.000 | 1.8867 | 1.7833 | 8.51 pJ (184 steps in 415 cycles) |
 | e2_skip | E2 skip unit, one lane with the table | 2011.7 | +0.000 | 2.7314 | 2.1029 | 5.94 pJ (560 tokens in 609 cycles) |
@@ -76,25 +80,25 @@ Against the base core: area −46 %, power −61 %.
 | read enables, one per PE | e1_lane_gate | 128 | 0.00056 | 0.12 ¹ |
 | lane counts of one step | e1_lane_count | 1 | 0.00042 | 0.27 ¹ |
 | exponent shifters | fp16_exp_shift | 4 | 0.00005 | 0.03 ¹ |
-| BQU: 5 encoder stages used twice | bqu_loop | 1 | 0.00827 | 1.05 |
-| cache writer: second parts | kv_writer_e1 | 1 | 0.00085 | 0.93 ¹ ² |
+| BQU: 5 encoder stages used twice | bqu_loop_e1 | 1 | 0.00677 | 1.05 |
+| cache writer: second parts | kv_writer_e1 | 1 | 0.00090 | 0.93 ¹ ² |
 | E2 side FIFO | sideband_fifo | 1 | 0.00005 | 0.07 |
 | E2 bound unit | e2_bound | 1 | 0.00172 | 1.89 |
 | E2 skip unit: shared table | e2_skip | 1 | 0.00044 | 0.69 |
 | E2 skip unit, one per lane | e2_skip_1slot | 32 | 0.05020 | 65.32 |
 | address generator | e12_walk | 1 | 0.00011 | 0.13 ¹ |
-| Total | | | 0.0653 | 70.0 |
+| Total | | | 0.0639 | 70.0 |
 
-Area +8.1 % of the base core. With the E2 simple version (`e2_final`, 0.0016 mm²) in place of the bound unit, the side FIFO and the skip units: +0.0145 mm² (+1.8 %).
+Area +7.9 % of the base core. With the E2 simple version (`e2_final`, 0.0016 mm²) in place of the bound unit, the side FIFO and the skip units: +0.0130 mm² (+1.6 %).
 
 ¹ No recorded inputs for this small block: power estimate of the open-source flow (results_e12.json).
 
-² Not run with Synopsys yet: area difference of `kv_writer_e1.v` with and without second parts (HI = 3 or 0) from the
-open-source flow, power = clock energy of the added registers. The writer itself is not in the core area.
+² Area: `kvw_e1` - `kvw_base` + `bqu_feed`. Both writers were built with one Key group instead of 33, because the Key
+permutation is the same in both. Power: clock energy of the added registers. The writer itself is not in the core area.
 
-E1 uses `bqu_loop` with JOIN = 0, which has fewer registers than the version measured here (JOIN = 1). `bqu_loop_2r` is the
-same block. `bqu_e12` is the earlier E1 quantizer with 9 stages and is not in the sum.
-PrimeTime gives `bqu_loop` a slack of -0.003 ns on the way back from the last stage to the first one.
+The area of the E1 quantizer is that of `bqu_loop_e1`. Its power was recorded with `bqu_loop` (JOIN = 1), which has more
+registers. `bqu_loop_2r` is the same block as `bqu_loop`. `bqu_e12` is the earlier E1 quantizer with 9 stages and is not in the sum.
+PrimeTime gives `bqu_loop` and `bqu_loop_e1` a slack of -0.003 ns on the way back from the last stage to the first one.
 
 The FIFO and BQU rows are differences to the base blocks. A negative FIFO power means the recordings differ: the E1
 FIFO was recorded with more idle cycles (184 entries in 360 cycles, base 128 in 180). The simulator uses energy per entry.

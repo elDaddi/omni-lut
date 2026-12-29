@@ -111,13 +111,13 @@ E1, E2 and E3 were run with Design Compiler and PrimeTime, like the base core:
 |---|---:|---:|
 | Base core | 0.805 | 1.90 |
 | Core with E3 (24-bit integer entries) | 0.431 (−46 %) | 0.74 (−61 %) |
-| Added by E1 | +0.013 (+1.6 %) | below +0.01 |
-| Added by E1 and E2 | +0.065 (+8.1 %) | +0.07 |
-| Added by E1 and the E2 simple version | +0.015 (+1.8 %) | – |
+| Added by E1 | +0.011 (+1.4 %) | below +0.01 |
+| Added by E1 and E2 | +0.064 (+7.9 %) | +0.07 |
+| Added by E1 and the E2 simple version | +0.013 (+1.6 %) | – |
 
 Block by block: [results_dc.md](results_dc.md). The largest E1 + E2 parts are the 32 skip-unit lanes
-(+6.2 %) and the BQU that uses its 5 encoder stages twice (+1.0 %; 9 stages: +3.7 %). The change in the cache writer
-(+0.1 %) was only measured with the open-source flow.
+(+6.2 %) and the BQU that uses its 5 encoder stages twice (+0.8 %; 9 stages: +3.7 %). The change in the cache writer
+adds 0.1 %.
 
 The tables below come from the open-source flow. They also cover the variants that were not used,
 which have not been run with Design Compiler. Compare them only with the open-source base core

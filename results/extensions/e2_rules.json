@@ -38,8 +38,8 @@
   "decode_speedup": 1.0125,
   "total_speedup": 1.012,
   "kv_bytes_rel": 0.6497,
-  "added_mm2": 0.0653,
-  "energy_change_assumed": -0.0133,
+  "added_mm2": 0.0639,
+  "energy_change_assumed": -0.0134,
   "energy_change_synthesis": -0.016
  },
  {
@@ -53,8 +53,8 @@
   "decode_speedup": 1.0261,
   "total_speedup": 1.0244,
   "kv_bytes_rel": 0.5276,
-  "added_mm2": 0.0145,
-  "energy_change_assumed": -0.0235,
+  "added_mm2": 0.013,
+  "energy_change_assumed": -0.0236,
   "energy_change_synthesis": -0.0226
  },
  {
@@ -96,8 +96,8 @@
   "decode_speedup": 1.1281,
   "total_speedup": 1.0903,
   "kv_bytes_rel": 0.6394,
-  "added_mm2": 0.0653,
-  "energy_change_assumed": -0.0828,
+  "added_mm2": 0.0639,
+  "energy_change_assumed": -0.083,
   "energy_change_synthesis": -0.0676
  },
  {
@@ -111,8 +111,8 @@
   "decode_speedup": 1.192,
   "total_speedup": 1.1255,
   "kv_bytes_rel": 0.5181,
-  "added_mm2": 0.0145,
-  "energy_change_assumed": -0.1161,
+  "added_mm2": 0.013,
+  "energy_change_assumed": -0.1162,
   "energy_change_synthesis": -0.0854
  },
  {
@@ -154,8 +154,8 @@
   "decode_speedup": 1.3283,
   "total_speedup": 1.1693,
   "kv_bytes_rel": 0.638,
-  "added_mm2": 0.0653,
-  "energy_change_assumed": -0.1664,
+  "added_mm2": 0.0639,
+  "energy_change_assumed": -0.1666,
   "energy_change_synthesis": -0.126
  },
  {
@@ -169,8 +169,8 @@
   "decode_speedup": 1.5151,
   "total_speedup": 1.2127,
   "kv_bytes_rel": 0.5168,
-  "added_mm2": 0.0145,
-  "energy_change_assumed": -0.2191,
+  "added_mm2": 0.013,
+  "energy_change_assumed": -0.2193,
   "energy_change_synthesis": -0.1443
  }
 ]

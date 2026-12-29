@@ -94,4 +94,4 @@ def test_e1_write_cost():
     assert e12.write_cost(hw, tuned, "k", 1, True)[0] > e12.write_cost(hw, hand, "k", 1, True)[0]
     assert e12.write_cost(hw, QuantConfig(e3_v_skip=0.5, e12_hw=True), "k", 1, True) == (0.0, 0)
     # E1 adds less than 2 % of the core
-    assert e12.added_mm2(replace(hand, e3_v_skip=0.0)) == pytest.approx(0.0129, abs=1e-4)
+    assert e12.added_mm2(replace(hand, e3_v_skip=0.0)) == pytest.approx(0.0115, abs=1e-4)

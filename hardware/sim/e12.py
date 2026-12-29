@@ -23,7 +23,7 @@ offset, e3_v_skip, e3_k_read_frac). With it:
     (relative to hw.e12_core_mm2: 0.8045 mm2, 0.4315 with E3's integer LUT).
     Five small blocks have no recorded inputs. Their power is the open-source
     flow's estimate (results_e12.json; the cache writer: the clock energy of its added
-    registers, and its area is from the open-source flow too); it is below 0.1 % of the core's.
+    registers); it is below 0.1 % of the core's.
     Only the blocks the policy needs are counted: E1 alone has no bound / skip
     unit and no segments; E2 alone has no ring pass, lane counts, exponent
     shifters or wider BQU.
@@ -44,7 +44,7 @@ FIFO_WIDTH = (4 * 32 + 6) / (4 * 32)   # FIFO entry: 4 pattern bits per RAC + a 
 
 
 # blocks of results_dc.json "e12" that each extension needs (the walker serves both)
-E1_BLOCKS = {"fifo_e12", "e1_lane_gate", "e1_lane_count", "fp16_exp_shift", "bqu_loop", "kv_writer_e1", "e12_walk"}
+E1_BLOCKS = {"fifo_e12", "e1_lane_gate", "e1_lane_count", "fp16_exp_shift", "bqu_loop_e1", "kv_writer_e1", "e12_walk"}
 BQU_STAGES = 5                         # encoder stages of bqu_loop.v
 E2_BLOCKS = {"e2_bound", "sideband_fifo", "e2_skip", "e2_skip_1slot", "e12_walk"}
 E2_FINAL_BLOCKS = {"e2_final", "e12_walk"}     # quant.e2_rule "final"

@@ -23,8 +23,9 @@ Blocks (hardware/syn/build/<name>/), what they stand for and how many the core h
   e2_final             NOT in the totals: the tested alternative to the bound and skip units, all
                        LANES lanes (drops a token when its final score is tau below the best);
                        e2_final_extmax is the same with the maximum taken from the VPU
-  bqu_e12              BQU with 9 planes and VEXT (D = 128): E1 writes the sink's keys with
-                       8 planes + AS-Bit; it replaces the 5-plane BQU of results.json
+  bqu_e12              BQU with 9 encoder stages and VEXT (D = 128): E1 writes the sink's keys with
+                       8 planes + AS-Bit; it replaces the 5-plane BQU of results.json. This is the
+                       earlier version: E1 now uses bqu_loop.v (see results_dc.md)
 LANES: the skip unit reads every token twice (max pass, keep pass); with LANES lanes it
 takes 2T/LANES cycles per head, hidden behind the VPU softmax (5T/64 cycles) when
 LANES >= 26, so 32.

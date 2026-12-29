@@ -32,6 +32,9 @@ One folder per case (one query, one head, T cached tokens, synthetic data):
     walk_main.txt, walk_ring.txt, walk_pv.txt   "pos code" per emitted token
     keep.txt        T lines 0/1
     cls.txt         T lines: tier code of every position
+  Cache write path (tb_e1_kv.v):
+    kv_rows.txt     Kp lines: channel of every Key row, 255 = padding row
+    kv_kplanes.txt  T lines: planes each Key is written with (AS-Bit plane included)
 Plus results/test_vectors/e12/bqu_<case>_{value,key}/: BQU vectors (tb_bqu format plus
 planes.txt, the planes each token is written with) for the value path writing extension
 planes (tb_bqu VEXT = 1) and the key path with the full alpha ladder.
@@ -189,6 +192,12 @@ def export_case(out, name, spec):
                 pv=dict(rows=len(c.pv_order), Kp=Kp, steps=len(steps)), key_rows=rows.Kp, W=W, Wv=Wv)
     with open(os.path.join(d, "meta.json"), "w") as f:
         json.dump(meta, f, indent=1)
+
+    # Cache write path (tb_e1_kv.v): Key row order, and the planes a Key is written
+    # with when it is the newest token: the longest channel (AS-Bit included) + its offset
+    write(os.path.join(d, "kv_rows.txt"), [255 if v < 0 else v for v in rows.perm.tolist()])
+    write(os.path.join(d, "kv_kplanes.txt"),
+          [min(W, max(1, x["bmax_layer"] + int(pol.offsets(t + 1)[t]))) for t in range(T)])
 
     # BQU with extension planes (tb_bqu format, + planes.txt for VEXT = 1).
     # A value token is written with the planes it has when it is the newest

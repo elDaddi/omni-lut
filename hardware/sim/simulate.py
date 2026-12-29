@@ -141,7 +141,7 @@ def _simulate_op(op, model, cfg, etable, dataflow):
                                                     if cfg.design == "omni" else None)
     dram = dram_read + op.dram_write
     mem_cycles = dram / hw.dram_bytes_per_cycle
-    latency = max(cost.cycles, mem_cycles)
+    latency = max(cost.cycles, mem_cycles) + op.write_wait
     e = op_energy_pj(cost, bq, dram_read, op.dram_write, etable, hw)
     e["e12"] = op.logic_pj
     e["dram"] += dram_background_pj(latency, etable, hw)

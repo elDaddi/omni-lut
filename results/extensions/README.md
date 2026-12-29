@@ -62,21 +62,21 @@ table (`energy_synth_asap7_mem.yaml`: synthesis for the logic, sourced DRAM and 
 
 | Extensions | Decode speed | Whole-run speed | Total energy | Total energy, assumed energies |
 |---|---|---|---|---|
-| E1 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −1 % / −5 % / −11 % | −1 % / −6 % / −12 % |
+| E1 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −1 % / −5 % / −11 % | −1 % / −6 % / −13 % |
 | E2 | 1.02× / 1.11× / 1.26× | 1.02× / 1.07× / 1.07× | −1 % / −4 % / −4 % | −1 % / −6 % / −9 % |
 | E3 | 1.00× / 1.00× / 1.00× | 1.00× / 1.00× / 1.00× | −10 % / −29 % / −43 % | −1 % / −4 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −73 % / −25 % / +36 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −2 % / −7 % / −13 % | −1 % / −8 % / −16 % |
-| E1 + E3 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −11 % / −33 % / −49 % | −1 % / −9 % / −19 % |
-| E1 + E4 | 6.54× / 3.20× / 1.91× | 4.42× / 1.75× / 1.28× | −74 % / −30 % / +7 % | −87 % / −64 % / −36 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % |
+| E1 + E3 | 1.01× / 1.07× / 1.18× | 1.01× / 1.06× / 1.13× | −11 % / −33 % / −49 % | −2 % / −9 % / −20 % |
+| E1 + E4 | 6.54× / 3.20× / 1.91× | 4.42× / 1.75× / 1.28× | −74 % / −30 % / +7 % | −87 % / −64 % / −37 % |
 | E2 + E3 | 1.02× / 1.11× / 1.26× | 1.02× / 1.07× / 1.07× | −11 % / −33 % / −46 % | −2 % / −9 % / −17 % |
 | E2 + E4 | 7.24× / 3.56× / 2.13× | 4.68× / 1.77× / 1.21× | −74 % / −29 % / +28 % | −87 % / −64 % / −34 % |
 | E3 + E4 | 6.28× / 2.62× / 1.48× | 4.30× / 1.60× / 1.12× | −83 % / −54 % / −7 % | −87 % / −62 % / −32 % |
-| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −11 % / −35 % / −51 % | −1 % / −11 % / −23 % |
+| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | 1.01× / 1.09× / 1.17× | −11 % / −35 % / −51 % | −2 % / −11 % / −23 % |
 | E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | 4.53× / 1.84× / 1.34× | −74 % / −33 % / +4 % | −87 % / −66 % / −41 % |
 | E1 + E3 + E4 | 6.54× / 3.20× / 1.91× | 4.42× / 1.75× / 1.28× | −84 % / −59 % / −32 % | −88 % / −67 % / −44 % |
 | E2 + E3 + E4 | 7.24× / 3.56× / 2.13× | 4.68× / 1.77× / 1.21× | −84 % / −59 % / −14 % | −88 % / −67 % / −41 % |
-| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | 4.53× / 1.84× / 1.34× | −84 % / −61 % / −35 % | −88 % / −69 % / −47 % |
+| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | 4.53× / 1.84× / 1.34× | −84 % / −61 % / −35 % | −88 % / −70 % / −48 % |
 
 How to reproduce (a few seconds):
 
@@ -95,8 +95,9 @@ What the rows assume:
   of 16 requests at 8K context takes 19.4 GB with KV4, more than a 16 GB memory holds; 8 requests fit. The standby
   power of the memory a run needs is charged in steps of 8 GB (24 GB here, 80 GB at 32K).
 * **E1 and E2 as the RTL builds them** (`hardware/rtl/e12/`, `sim/e12.py`): main and ring Q·Kᵀ passes,
-  a tile read-out per E2 test plane, and the energy and leakage of the added logic. Core area: E1 adds
-  0.033 mm², E2 0.053 mm², both 0.086 mm² (on 0.805 mm², or 0.431 mm² with E3). `--average` gives the
+  a tile read-out per E2 test plane, the BQU's second rounds with their waiting cycles,
+  and the energy and leakage of the added logic. Core area: E1 adds
+  0.013 mm², E2 0.053 mm², both 0.065 mm² (on 0.805 mm², or 0.431 mm² with E3). `--average` gives the
   older model without these costs.
 
 ## Full details
@@ -109,7 +110,7 @@ quantized after RoPE: 5.63 and 5.87).
 | Extension | What it does | Where | Result | Verdict |
 |---|---|---|---|---|
 | E1 elastic bit-planes (`e1*`) | per-token plane count: attention-sink and recent tokens get extra planes, old tokens fewer | `software/omnilut/elastic.py`; `e1*` options; `software/configs/e1_e7_opt1.3b.yaml`, `hpc14_e1_opt6.7b.yaml`, `e1_llama2-7b.yaml` | sink + 64 recent at 3.16 bits: 14.98 (closes 55 % of the KV3→KV4 gap; 69 % on OPT-6.7B, 11.04; 78 % on LLaMA2-7B, 5.68). Beats every static policy at the same bits: AS-Bit 50 % 15.04, best 3 layers +1 bit 15.08, best 96 heads +1 bit 15.05 (OPT-6.7B: 0.19–0.27 better; LLaMA2-7B: 0.15–0.17) | go |
-| E1 + E2 in the simulator | decode KV traffic and energy with E1 and E2 | `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml` | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (`e12_hw`): total energy 0.97× of KV4 at 2K context, 0.92× at 8K, 0.84× at 32K (assumed energies); 0.97×, 0.93×, 0.87× (main energy table); RTL in `hardware/rtl/e12/`, bit-exact, logic +10.6 % core area (`hardware/syn/results_dc.md`). E2 shares measured on OPT-6.7B | supports E1 and E2 |
+| E1 + E2 in the simulator | decode KV traffic and energy with E1 and E2 | `hardware/scripts/sim_extensions.py`, `hardware/configs/ext_e1e3_opt6.7b.yaml` | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (`e12_hw`): total energy 0.97× of KV4 at 2K context, 0.92× at 8K, 0.83× at 32K (assumed energies); 0.97×, 0.93×, 0.87× (main energy table); RTL in `hardware/rtl/e12/`, bit-exact, logic +8.1 % core area (`hardware/syn/results_dc.md`). E2 shares measured on OPT-6.7B | supports E1 and E2 |
 | E2 value-row skipping (code: `e3_*`) | bound each score after each key plane; skip tokens that cannot matter | `software/omnilut/early_exit.py`, `software/scripts/e3_exit_stats.py`; `e3_tau`, `e3_mass_cap` | as key-plane saving: only 3–8 % of tokens exit by plane 2 (no-go for key-plane exit). As V-row skipping: 34–54 % of P·V rows skipped with no perplexity loss (KV4 14.71, KV3 15.27); no extra loss on top of E1. OPT-6.7B KV4: 54.0 % skipped, 10.91 vs 10.92; LLaMA2-7B KV4: 57.3 %, 5.63 vs 5.63. Zero-shot average of E1 + E2 on OPT-6.7B 69.24 % (KV4 69.31 %, KV3 68.19 %) | go as V-row skipping |
 | E2 simple version (code: `e3_rule: final`) | reads every key plane, then drops a token when its final score is more than τ below the best one; replaces E2's rule | `e3_rule`; `software/configs/hpc18_*_e2.yaml`; `hardware/rtl/e12/e2_final.v`; simulator `e2_rule: final`, `hardware/scripts/sim_e2_rules.py` | Full test set, τ = 8, rows skipped with E2 → simple: OPT-1.3B 54.1 → 64.6 % (KV4) and 37.8 → 64.4 % (KV3 + E1), OPT-6.7B 54.0 → 65.2 % and 33.3 → 65.0 %, LLaMA2-7B 57.3 → 77.3 % and 37.6 → 78.1 %; perplexity within 0.04 of no skipping; mean attention dropped per query 0.1–0.4 → 0.9–1.5 %. Simulator, OPT-6.7B, E1 + E2 vs KV4: decode 1.13 → 1.19× at 8K, 1.33 → 1.52× at 32K. E2 logic 0.053 → 0.002 mm² | design choice, useful for longer context; not novel, not the default |
 | E1 auto-tuned policy (code: `S4`) | picks E1's sink / recent-window / ageing settings instead of setting them by hand: a cheap proxy (the attention-weighted error carried to the attention output, from FP calibration windows) scores ~780 grid points, the simulator gives each one's decode KV bytes and energy, the best per bit budget get a held-out NLL on WikiText-2 validation (gate: dNLL vs FP16 ≤ that of KV3 / KV4), and only the picks run on the test split | `software/omnilut/s4.py`, `software/scripts/s4_search.py`, `software/configs/s4_e1_opt1.3b.yaml` | Picks chosen on validation, PPL on test: at the r64 budget (≤ 3.16 bits at 2048 / 3.28 chunk mean) native 4-bit code aged to 3 planes, 4 sink tokens at 5 planes, 16 newest at 6 planes: **14.91 vs hand-set 14.98** at 3.152 bits; at the r256 budget (≤ 3.25 / 3.53) 4-bit aged to 3, sink 8 planes, 16 newest at 6, next 48 at 5: **14.87 vs 14.92** at 3.198 bits. Both also use less simulator decode energy than the hand-set rows. KV3 15.27, KV4 14.73. Cheapest setting with held-out dNLL ≤ KV3: 15.20 at 2.75 bits at 2048 (sim decode KV −8 % vs KV3; its chunk mean is 3.72, so the saving only shows at long contexts). No setting reached KV4's held-out dNLL. Proxy vs held-out dNLL Spearman 0.87 (14 settings). Log `results/extensions/s4_e1_opt1.3b.log`. On LLaMA2-7B (`s4_e1_llama2-7b.yaml`): **5.62 vs hand-set 5.68** at 3.151 bits and **5.61 vs 5.67** at 3.205 bits; the first has a held-out dNLL within KV4's (0.0243 vs 0.0246; KV4 PPL 5.63). KV3 quality: 5.74 at 2.29 bits. Spearman 0.99 (16 settings). Log `hpc13_s4_llama2-7b_prajna.log` | go (−0.05 to −0.07 PPL vs hand-set E1 at equal or fewer bits; the best E1 is the aged 4-bit code, not 3-bit + extension planes) |

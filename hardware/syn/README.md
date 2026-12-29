@@ -111,11 +111,13 @@ E1, E2 and E3 were run with Design Compiler and PrimeTime, like the base core:
 |---|---:|---:|
 | Base core | 0.805 | 1.90 |
 | Core with E3 (24-bit integer entries) | 0.431 (−46 %) | 0.74 (−61 %) |
-| Added by E1 and E2 | +0.086 (+10.6 %) | +0.15 |
-| Added by E1 and the E2 simple version | +0.035 (+4.3 %) | – |
+| Added by E1 | +0.013 (+1.6 %) | below +0.01 |
+| Added by E1 and E2 | +0.065 (+8.1 %) | +0.07 |
+| Added by E1 and the E2 simple version | +0.015 (+1.8 %) | – |
 
 Block by block: [results_dc.md](results_dc.md). The largest E1 + E2 parts are the 32 skip-unit lanes
-(+6.2 %) and the BQU's 4 extra planes (+3.7 %).
+(+6.2 %) and the BQU that uses its 5 encoder stages twice (+1.0 %; 9 stages: +3.7 %). The change in the cache writer
+(+0.1 %) was only measured with the open-source flow.
 
 The tables below come from the open-source flow. They also cover the variants that were not used,
 which have not been run with Design Compiler. Compare them only with the open-source base core
@@ -127,7 +129,7 @@ which have not been run with Design Compiler. Compare them only with the open-so
 | `run_synth_formats.py` | other formats for the entries: narrower integers, block floating point, mini-floats | `results_formats.md` | none clearly better than 24-bit integers |
 | `run_synth_pclass.py` | several accumulators per RAC, split by magnitude; a unit that finds the grid from exponents | `results_pclass.md` | several accumulators make the core 9 to 46 % larger. Not used. |
 | `run_synth_e10.py` | LGU with mantissa-limited scale multipliers | `results_e10.md` | core −0.7 %. Not used. |
-| `run_synth_e12.py` | E1 + E2 logic: lane counts in the FIFOs, lane enables, bound unit, skip unit (32 lanes), address generator, exponent shifters, BQU with 9 planes | `results_e12.md` | core +0.094 mm² (+9.7 %), power estimate +11.8 %. Most of it: the 32 skip-unit lanes (+5.6 %) and the BQU's 4 extra planes (+3.3 %). The bound and skip units are pipelined to one FP32 add per stage (worst slack −3.6 ns, like the array's PE in this unsized flow). With the E2 simple version (`--only-final` runs just its unit) the total is +0.038 mm² (+4.0 %). |
+| `run_synth_e12.py` | E1 + E2 logic: lane counts in the FIFOs, lane enables, bound unit, skip unit (32 lanes), address generator, exponent shifters, BQU with 9 encoder stages (the earlier version) | `results_e12.md` | core +0.094 mm² (+9.7 %), power estimate +11.8 %. Most of it: the 32 skip-unit lanes (+5.6 %) and the BQU's 4 extra planes (+3.3 %). The bound and skip units are pipelined to one FP32 add per stage (worst slack −3.6 ns, like the array's PE in this unsized flow). With the E2 simple version (`--only-final` runs just its unit) the total is +0.038 mm² (+4.0 %). |
 
 The scripts are in `hardware/scripts/`; the wrappers in `wrappers/` other than `acc_adders.v` belong to
 them. Each script says at the top how long it takes. What the formats mean and how accurate they are:

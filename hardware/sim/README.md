@@ -255,7 +255,8 @@ All settings are off by default; the results above do not use them.
 The shares for E2 are measured in software on OPT-6.7B and entered as numbers. With
 `e12_hw: true` the simulator follows the RTL of E1 and E2 (`sim/e12.py`): Q·Kᵀ as a main and a ring
 pass, every key plane read (`e3_k_read_frac` is ignored), one more tile read-out per segment, FIFO
-entries with a lane count, the energy of the added logic and the leakage of its area (both from
+entries with a lane count, the second rounds of tokens with more than 5 planes in the BQU (energy and
+waiting cycles), the energy of the added logic and the leakage of its area (both from
 `hardware/syn/results_dc.json`). Without it E1 and E2 are averages and their logic is not counted.
 `sim_e2_rules.py` compares E2 with its simple version.
 `sim_combinations.py` uses `e12_hw` (`--average` for the averages).

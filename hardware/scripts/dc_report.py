@@ -24,10 +24,10 @@ def main():
            "| Block | What | Area (µm²) | Slack (ns) | Power (mW) | Power without gate delays (mW) | Energy per operation |",
            "|---|---|---:|---:|---:|---:|---|"]
     for n, x in b.items():
-        p = f"{x['power_mw']:.4f} | {x['power_mw_no_delays']:.4f}" if "power_mw" in x else "– | –"
+        p = " | ".join(f"{x[k]:.4f}" if k in x else "–" for k in ("power_mw", "power_mw_no_delays"))
         e = f"{x['pj_per_op']:.3g} pJ ({x['ops']} {x['op']} in {x['cycles']} cycles)" if "pj_per_op" in x else "–"
         out.append(f"| {n} | {x['desc']} | {x['area_um2']:.1f} | {x['slack_ns']:+.3f} | {p} | {e} |")
-    out += ["", "–: no recorded inputs for this block, so no power."]
+    out += ["", "–: no recorded inputs for this block, so no power, or not measured without gate delays."]
     base = r["core"]["base"]
     for k, c in r["core"].items():
         ref = k == "base"
@@ -48,12 +48,17 @@ def main():
         out += ["", "## Logic added by E1 and E2", "",
                 "| Part | Block | Count | Area (mm²) | Power while working (mW) |", "|---|---|---:|---:|---:|"]
         for q in t["parts"]:
-            out.append(f"| {q['part']} | {q['block']} | {q['count']} | {q['area_mm2']:.5f} | {q['power_mw']:.2f}{' ¹' if q.get('estimate') else ''} |")
+            out.append(f"| {q['part']} | {q['block']} | {q['count']} | {q['area_mm2']:.5f} | {q['power_mw']:.2f}{' ¹' if q.get('estimate') else ''}{' ²' if q.get('area_estimate') else ''} |")
         out += [f"| Total | | | {t['area_mm2']:.4f} | {t['power_mw']:.1f} |", "",
                 f"Area +{100 * t['area_mm2'] / base['area_mm2']:.1f} % of the base core. With the E2 simple version (`e2_final`, "
                 f"{b['e2_final']['area_um2'] / 1e6:.4f} mm²) in place of the bound unit, the side FIFO and the skip units: "
                 f"+{t['area_mm2_simple']:.4f} mm² (+{100 * t['area_mm2_simple'] / base['area_mm2']:.1f} %).", "",
                 "¹ No recorded inputs for this small block: power estimate of the open-source flow (results_e12.json).", "",
+                "² Not run with Synopsys yet: area difference of `kv_writer_e1.v` with and without second parts (HI = 3 or 0) from the",
+                "open-source flow, power = clock energy of the added registers. The writer itself is not in the core area.", "",
+                "E1 uses `bqu_loop` with JOIN = 0, which has fewer registers than the version measured here (JOIN = 1). `bqu_loop_2r` is the",
+                "same block. `bqu_e12` is the earlier E1 quantizer with 9 stages and is not in the sum.",
+                "PrimeTime gives `bqu_loop` a slack of -0.003 ns on the way back from the last stage to the first one.", "",
                 "The FIFO and BQU rows are differences to the base blocks. A negative FIFO power means the recordings differ: the E1",
                 "FIFO was recorded with more idle cycles (184 entries in 360 cycles, base 128 in 180). The simulator uses energy per entry."]
     out += ["", "## Verilog change for VCS", "",

@@ -77,3 +77,21 @@ def test_prefill_planes():
     planes = 4 * 5 + 16 * 3 + 48 * 2                                  # sink, newest 16, next 48
     assert extra == pytest.approx(2 * planes * m.n_kv_heads * m.head_dim / 8)
     assert decode_layer_ops(m, p3, hw, 4096) == decode_layer_ops(m, q, hw, 4096)
+
+
+def test_e1_write_cost():
+    """Second rounds in the BQU (5 stages): only tokens with more than 5 planes, AS-Bit included."""
+    hw = HardwareConfig()
+    hand = replace(E1E2, e12_hw=True)
+    # prompt: the sink key (9 planes) makes one more round; its value (8 planes) also holds the write port
+    assert e12.write_cost(hw, hand, "k", 8192, False)[1] == 1
+    assert e12.write_cost(hw, hand, "v", 8192, False)[1] == 1 + 7
+    # decode: a new token has 4 + 1 key planes, so no second round
+    assert e12.write_cost(hw, hand, "k", 1, True)[1] == 0
+    tuned = QuantConfig(k_bits=4, v_bits=4, e1_sink_tokens=1, e1_recent=[[16, 6]], e1_old_planes=3, e12_hw=True)
+    assert e12.write_cost(hw, tuned, "k", 1, True)[1] == 5
+    assert e12.write_cost(hw, tuned, "k", 8192, False)[1] == 17
+    assert e12.write_cost(hw, tuned, "k", 1, True)[0] > e12.write_cost(hw, hand, "k", 1, True)[0]
+    assert e12.write_cost(hw, QuantConfig(e3_v_skip=0.5, e12_hw=True), "k", 1, True) == (0.0, 0)
+    # E1 adds less than 2 % of the core
+    assert e12.added_mm2(replace(hand, e3_v_skip=0.0)) == pytest.approx(0.0129, abs=1e-4)

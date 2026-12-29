@@ -46,6 +46,7 @@ class GemmOp:
     seg_extra: int = 0         # E1/E2 RTL (quant.e12_hw): extra OS-V read-outs per tile (segments - 1)
     fifo_scale: float = 1.0    # E1/E2 RTL: FIFO entry width / 4 bits per RAC
     logic_pj: float = 0.0      # E1/E2 RTL: energy of the added logic, all instances
+    write_wait: float = 0.0    # E1 RTL: cycles the cache write takes longer (hardware/sim/e12.py write_cost)
 
     @property
     def macs(self):
@@ -149,12 +150,23 @@ def _linear_ops(model, quant, hw, phase, M, kv_bytes_written, batch=1):
     return ops
 
 
+def _e1_write(ops, model, quant, hw, T, batch, decode):
+    """E1 RTL: second BQU rounds and the longer cache writes, charged to k_proj and v_proj."""
+    if e12.enabled(quant):
+        for op in ops:
+            if op.name in ("k_proj", "v_proj"):
+                pj, cycles = e12.write_cost(hw, quant, op.name[0], T, decode)
+                op.logic_pj += batch * model.n_kv_heads * pj
+                op.write_wait += batch * model.n_kv_heads * cycles
+
+
 def prefill_layer_ops(model, quant, hw, T, batch=1):
     """GEMMs of one decoder layer while prefilling T prompt tokens for each of
     `batch` requests (M5). The linear layers see all batch*T tokens at once and
     read their weights once; attention runs per request (count x batch)."""
     g, hd = hw.group_size, model.head_dim
     B = batch
+    plan = quant                    # E1's plan as decode uses it
     extra = 0.0                     # planes written per token beyond the ones the prefill reads
     if quant.e1_prefill_planes is not None and not quant.kv_fp16:
         p = quant.e1_prefill_planes
@@ -167,6 +179,7 @@ def prefill_layer_ops(model, quant, hw, T, batch=1):
         "v_proj": B * T * model.n_kv_heads * (v_vec + hd * extra) / 8,
     }
     ops = _linear_ops(model, quant, hw, "prefill", B * T, kv_written)
+    _e1_write(ops, model, plan, hw, T, B, decode=False)
 
     # FlashAttention: query tiles i x key/value tiles j, tile = 256 (Sec. V-C).
     tile = hw.flash_tile
@@ -254,6 +267,7 @@ def decode_layer_ops(model, quant, hw, T_ctx, batch=1):
         "v_proj": B * model.n_kv_heads * v_vec / 8,
     }
     ops = _linear_ops(model, quant, hw, "decode", B, kv_written)
+    _e1_write(ops, model, quant, hw, 1, B, decode=True)
     q_bytes = model.n_heads * hd * hw.act_bits / 8
     qk = GemmOp("qk", "AA", "decode", 1, hd, T_ctx,
                 steps=key_steps(hd, quant, g), n_groups=ceil(hd / g),
@@ -310,6 +324,5 @@ def _e12_attention(model, quant, hw, T_ctx, qk, av):
     out[0].dram_read = qk.dram_read
     av.fifo_scale = e12.FIFO_WIDTH
     kept = round(T_ctx * (1.0 - quant.e3_v_skip))
-    out[0].logic_pj = model.n_heads * e12.logic_pj(hw, quant, T_ctx, kept, steps_tot, cyc, av.steps,
-                                                   bqu_vectors=2 * model.n_kv_heads / model.n_heads)
+    out[0].logic_pj = model.n_heads * e12.logic_pj(hw, quant, T_ctx, kept, steps_tot, cyc, av.steps)
     return out + [av]

@@ -1,6 +1,7 @@
 """E1 / E2 (extensions): RTL checks for the elastic bit-plane decode and
 value-row skipping hardware (lut_core E12 = 1, e2_bound, e2_skip, e12_walk,
-fp16_exp_shift, BQU VEXT = 1). Off by default; the normal regression is
+fp16_exp_shift, BQU VEXT = 1; E1's own BQU and cache writer: run_bqu_loop_tests.py
+and run_e1_kv_tests.py). Off by default; the normal regression is
 hardware/scripts/run_rtl_tests.py (E12 = 0, VEXT = 0 is the original circuit).
 
     python hardware/scripts/run_e12_rtl_tests.py           # small array, every case

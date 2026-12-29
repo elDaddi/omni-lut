@@ -206,9 +206,13 @@ and the newest tokens get more, old tokens may get fewer). E2 skips the value ro
 score cannot matter, so those rows are never fetched. Golden model:
 `software/omnilut/lut/golden_model/elastic_hw.py`. Prefill is unchanged.
 
-1. **Write.** The BQU writes each token once, with the most planes it will ever be read with: for
-   values `alpha_i = delta·2^(bits−2−i)` continues the halving (`bqu.v`, `VEXT = 1`, input
-   `in_planes`); for keys the extra planes are more calibrated alphas per channel. The tier of a
+1. **Write.** Each token is written once, with the most planes it will ever be read with (up to 9): for
+   values `alpha_i = delta·2^(bits−2−i)` continues the halving; for keys the extra planes are more
+   calibrated alphas per channel. `bqu/bqu_loop.v` has 5 encoder stages, like `bqu.v`. A token with more
+   planes goes through them a second time and takes one input cycle more. Later tokens can come out before
+   its second part, so every part carries a tag with the position. `array/kv_writer_e1.v` stores both parts, and
+   `bqu/bqu_feed.v` decides when the next token may enter: a signal from the writer back to the BQU is
+   not needed. (`bqu.v` with `VEXT = 1` does the same with 9 stages; it is kept as the reference.) The tier of a
    position comes from a few comparators on the cache length (`e12/e12_walk.v`). Ageing is just
    reading fewer planes: nothing is re-encoded.
 2. **Q·Kᵀ in two OS-V passes.** MAIN: the old tokens, all with the same planes. RING: the sink and
@@ -250,6 +254,11 @@ Not built: early exit on key planes (every key plane is read) and a cap on the s
 | `e12/e2_final.v` | Skip unit of the E2 simple version: maximum, threshold and keep bits for 32 scores per cycle. |
 | `e12/e12_walk.v` | Tier comparators (sink / recent windows / old from the cache length) and the walker that lists the main, ring and kept-row tokens. |
 | `fp/fp16_exp_shift.v` | `y = a·2^−k` in FP16, round to nearest even (value extension alphas). |
+| `bqu/bqu_loop.v` | BQU of E1: 5 encoder stages, used twice for tokens with more than 5 planes. |
+| `bqu/bqu_feed.v` | Lets the next token into the BQU: not while a token comes back, and value groups only as fast as they can be written. |
+| `array/kv_writer_e1.v` | Cache writer of E1: takes a token in one or two parts, in any order the BQU gives; the cache is addressed by group and plane. |
+| `tb/tb_bqu_loop.v` | `bqu_loop` against the golden model and `bqu.v`. |
+| `tb/tb_e1_kv.v` | End to end: tokens → `bqu_feed` → `bqu_loop` → `kv_writer_e1` → cache, then both Q·Kᵀ passes and P·V on `lut_core`; every stored bit and every output checked. |
 | `tb/tb_e12.v` | Both Q·Kᵀ passes on `lut_core` (every segment, U table), the skip unit fed from the core's output, the walker, and P·V with the value ladder. |
 | `tb/tb_e2_final.v` | `e2_final` on the scores of every case, with idle cycles and a partly filled last beat. |
 
@@ -279,6 +288,8 @@ Not built: early exit on key planes (every key plane is read) and a cap on the s
 | `python hardware/scripts/run_e4_rtl_tests.py` | E3: converters, LGU, one PE row, small core in WS and OS-V | 122 of 122 pass |
 | `python hardware/scripts/run_bfp_rtl_tests.py` | block floating point: one PE row in OS-V and WS | 7 of 7 pass |
 | `python hardware/scripts/run_e10_rtl_tests.py` | mantissa-limited scales with m = 3 and 2: multiplier, LGU, PE row, small core | 68 of 68 pass |
-| `python hardware/scripts/run_e12_rtl_tests.py --full` | E1 + E2: 5 policies (hand-set and auto-tuned) on the small and the full array, every segment sum, U table, skip decisions and scores, lane lists, P·V outputs; BQU with extension planes; the skip unit of the E2 simple version | 40 of 40 pass |
+| `python hardware/scripts/run_e12_rtl_tests.py --full` | E1 + E2: 5 policies (hand-set and auto-tuned) on the small and the full array, every segment sum, U table, skip decisions and scores, lane lists, P·V outputs; `bqu.v` with extension planes; the skip unit of the E2 simple version | 40 of 40 pass |
+| `python hardware/scripts/run_bqu_loop_tests.py` | E1: the BQU that uses its stages twice, on golden and random tokens | 76 of 76 pass |
+| `python hardware/scripts/run_e1_kv_tests.py` | E1: BQU, cache writer and array together, 5 policies, planes of the policy or random, a burst and then single tokens | 18 of 18 pass |
 
 The scripts also run negative controls: cases with wrong settings that must fail.

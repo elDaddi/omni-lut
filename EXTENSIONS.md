@@ -34,8 +34,8 @@ cycles, area and energy of the E1 and E2 logic.
 |---|---|---|
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
-| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.93× / 0.87×** of KV4 at 2K / 8K / 32K context (0.97× / 0.92× / 0.84× with assumed energies), at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 10.6 % to the core area. Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
-| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.52× at 32K, and the E1 + E2 logic shrinks from 10.6 % to 4.3 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
+| E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.93× / 0.87×** of KV4 at 2K / 8K / 32K context (0.97× / 0.92× / 0.83× with assumed energies), at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 8.1 % to the core area (0.065 mm²). Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
+| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.52× at 32K, and the E1 + E2 logic shrinks from 8.1 % to 1.8 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −29 % (8K context, one request), between −7 % (no glitches) and −29 % (all glitches); −4 % with the old assumed energies. Perplexity within 0.06 % of the paper's FP16 tables on three models. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **2.8× / 5.7× / 7.1× less energy per token** (OPT-6.7B, 1K context). At long contexts it needs a large memory: with 16 requests at 32K, E4 alone uses **36 % more** energy. Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -47,14 +47,14 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 
 | Extensions | Decode speed at 1K / 8K / 32K input | Total energy at 1K / 8K / 32K | Total energy, assumed energies |
 |---|---|---|---|
-| E1 | 1.01× / 1.07× / 1.18× | −1 % / −5 % / −11 % | −1 % / −6 % / −12 % |
+| E1 | 1.01× / 1.07× / 1.18× | −1 % / −5 % / −11 % | −1 % / −6 % / −13 % |
 | E2 | 1.02× / 1.11× / 1.26× | −1 % / −4 % / −4 % | −1 % / −6 % / −9 % |
 | E3 | 1.00× / 1.00× / 1.00× | −10 % / −29 % / −43 % | −1 % / −4 % / −8 % |
 | E4 | 6.28× / 2.62× / 1.48× | −73 % / −25 % / +36 % | −86 % / −58 % / −24 % |
-| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −16 % |
-| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −11 % / −35 % / −51 % | −1 % / −11 % / −23 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % |
+| E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −11 % / −35 % / −51 % | −2 % / −11 % / −23 % |
 | E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −74 % / −33 % / +4 % | −87 % / −66 % / −41 % |
-| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −61 % / −35 % | −88 % / −69 % / −47 % |
+| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −61 % / −35 % | −88 % / −70 % / −48 % |
 
 * **E1 and E2** read less of the KV cache, so they help more as the context grows. At short
   contexts decode time is mostly reading the weights, which they do not change.
@@ -71,7 +71,7 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 * These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
   and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
   with E2 but without E1. E1 and E2 include the costs of their RTL: every key plane is read, and the added
-  logic (10.6 % of the core area for both) uses energy and leaks.
+  logic (8.1 % of the core area for both, 1.6 % for E1 alone) uses energy and leaks.
 
 All 15 combinations, with whole-run speed: [results/extensions/README.md](results/extensions/README.md#all-combinations).
 Code: `hardware/scripts/sim_combinations.py`.
@@ -83,10 +83,10 @@ Code: `hardware/scripts/sim_combinations.py`.
 Omni-LUT gives every cached token the same number of bit-planes. E1 gives each
 token a plane count by its position: the attention-sink token gets 8 planes (on the
 LUT path, with no FP16 side copy), the newest 16–512 tokens get one or two extra
-planes, and old tokens can drop a plane. It costs nothing in the datapath because
+planes, and old tokens can drop a plane. It needs little extra hardware (+1.6 % core area: the BQU uses its five encoder stages
+a second time for tokens with more than 5 planes) and no re-encoding, because
 the BQU's greedy encoder makes every prefix of a token's planes a valid
-lower-precision code: lowering a token's precision means reading fewer planes, with
-no re-encoding. Which tokens get how many planes (the policy) is picked by a search
+lower-precision code: lowering a token's precision means reading fewer planes. Which tokens get how many planes (the policy) is picked by a search
 rather than by hand (see "Auto-tuned policy" below).
 
 ![E1 elastic bit-planes vs static allocations](results/extensions/figures/fig_e1_elastic_planes.png)
@@ -298,11 +298,11 @@ Total energy per request, main table / assumed energies:
 | LLaMA3-8B | 8K | −3 % / −2 % | −32 % / −4 % | −67 % / −72 % | −67 % / −71 % |
 | Llama-3.1-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
 | Llama-3.1-8B | 8K | −3 % / −2 % | −32 % / −4 % | −67 % / −72 % | −67 % / −71 % |
-| Llama-3.1-8B | 32K | −10 % / −8 % | −47 % / −12 % | −55 % / −50 % | −57 % / −51 % |
+| Llama-3.1-8B | 32K | −10 % / −9 % | −47 % / −12 % | −55 % / −50 % | −57 % / −51 % |
 | Qwen3-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −81 % |
-| Qwen3-8B | 8K | −4 % / −2 % | −32 % / −4 % | −67 % / −71 % | −67 % / −71 % |
+| Qwen3-8B | 8K | −4 % / −3 % | −32 % / −4 % | −67 % / −71 % | −67 % / −71 % |
 | Qwen3-8B | 32K | −11 % / −10 % | −47 % / −12 % | −54 % / −49 % | −58 % / −51 % |
-| Qwen3-4B | 2K | −2 % / −1 % | −16 % / −1 % | −75 % / −80 % | −75 % / −79 % |
+| Qwen3-4B | 2K | −2 % / −1 % | −16 % / −1 % | −75 % / −80 % | −75 % / −80 % |
 | Qwen3-4B | 8K | −7 % / −5 % | −32 % / −4 % | −65 % / −67 % | −65 % / −67 % |
 | Mistral-7B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
 
@@ -349,8 +349,8 @@ Simulator, OPT-6.7B, one request, relative to KV4, at 1K / 8K / 32K input tokens
 |---|---|---|---|---|
 | E2 | 1.02× / 1.11× / 1.26× | −1 % / −4 % / −4 % | −1 % / −6 % / −9 % | 6.5 % |
 | E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −5 % / −5 % | −2 % / −8 % / −12 % | 0.2 % |
-| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −16 % | 10.6 % |
-| E1 + E2 simple version | 1.03× / 1.19× / 1.52× | −2 % / −9 % / −14 % | −2 % / −11 % / −22 % | 4.3 % |
+| E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % | 8.1 % |
+| E1 + E2 simple version | 1.03× / 1.19× / 1.52× | −2 % / −9 % / −14 % | −2 % / −12 % / −22 % | 1.8 % |
 
 The gain is small at 8K and grows with context. E2 stays the default: its bound from the lookup table
 is the contribution, while comparing final scores is a plain threshold. The bound is also known before

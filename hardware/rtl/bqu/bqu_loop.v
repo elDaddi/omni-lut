@@ -1,6 +1,7 @@
-// BQU with a second round through the same encoder stages (extension E1, not used
-// by default). Same bits as bqu.v with VEXT = 1, but only S physical encoder
-// stages for up to BMAX <= 2*S bit-planes. bqu.v is the version of the main design.
+// BQU of extension E1 (elastic bit-planes): a second round through the same encoder
+// stages. Same bits as bqu.v with VEXT = 1, but only S physical encoder stages for
+// up to BMAX <= 2*S bit-planes. bqu.v is the version of the main design.
+// E1 uses it with JOIN = 0, between bqu_feed.v and array/kv_writer_e1.v.
 // Golden model: software/omnilut/lut/golden_model/bqu.py.
 //
 // Round 1 finds planes 0..S-1. A token with in_planes > S then goes back: the

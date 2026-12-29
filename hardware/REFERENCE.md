@@ -509,17 +509,18 @@ Over the whole run 53 % is DRAM and 39 % the PE array. In decode DRAM is 93 %.
 ## 14. What the extensions E1 to E4 add in hardware
 
 This section exists only on the `extensions` branch. What each extension does and its accuracy: [EXTENSIONS.md](../EXTENSIONS.md). Everything is off by default.
-Area and energy: **Synopsys**, except four tiny blocks (†) whose power is an estimate of the open-source flow. Cycles: **Verilog**.
+Area and energy: **Synopsys**, except four tiny blocks (†) whose power is an estimate of the open-source flow, and the cache writer (††)
+whose area and power are both such estimates. Cycles: **Verilog**.
 Energy savings: **simulated**.
 
 ### On one page
 
 | | Hardware change | Area | Cycles | Total energy (8K input) |
 |---|---|---|---|---:|
-| **E1** elastic bit-planes | wider quantizer, a lane count in the FIFOs, address generator | +0.033 mm² (+4 %) | a second Q·Kᵀ pass for the first and newest tokens, fewer steps for old tokens | −5 % |
+| **E1** elastic bit-planes | the quantizer uses its 5 stages twice, a cache writer for two parts, a lane count in the FIFOs, address generator | +0.013 mm² (+1.6 %) | a second Q·Kᵀ pass for the first and newest tokens, fewer steps for old tokens | −5 % |
 | **E2** value-row skipping | bound unit, 32 skip lanes, side FIFO, address generator | +0.053 mm² (+6.5 %) | +41 per tile and test plane, fewer P·V steps | −4 % |
 | E2 simple version | one comparison unit instead of the bound and skip units | +0.002 mm² (+0.2 %) | none in the array, fewer P·V steps | −5 % |
-| **E1 + E2** | both | +0.086 mm² (+10.6 %) | both | −7 % |
+| **E1 + E2** | both | +0.065 mm² (+8.1 %) | both | −7 % |
 | **E3** integer tables | FP32 adders become 32-bit integer adders | **−0.373 mm² (−46 %)** | none | −29 % |
 | **E4** batched decode | overlapped folds (option `WS_OVERLAP`), 128 more register bits per PE | about +1 % (estimated) | WS formula instead of OS-V for linear layers | −25 % per request (16 requests) |
 
@@ -527,7 +528,8 @@ Energy savings: **simulated**.
 
 | Block | What it does | Cycles | Area (µm²) | Energy per operation |
 |---|---|---|---:|---:|
-| Quantizer with 9 planes | writes every token once with the most planes it will ever need | 19 (base 15), one vector per cycle | 72,163 (base 42,785) | 557 pJ per vector (base 310) |
+| Quantizer, 5 stages used twice | writes every token once with the most planes it will ever need, up to 9 | 15 (as the base); a token with more than 5 planes takes 20 and one more input cycle | 51,053 (base 42,785) | 394 pJ per vector (base 310), 673 with a second round |
+| Cache writer, change only †† | takes planes 6 to 9 of a token later than the first 5 | a group of 4 value tokens with P > 5 planes: P + 1 | +851 | about 2 pJ per cycle |
 | FIFO with lane count | 6 more bits: how many of the 32 RACs read this step | as before | 473 (base 452) | 2.68 pJ per entry ‡ |
 | Read enables of one PE † | switches off RACs whose token has no more planes | within the step | 4.4 | – |
 | Lane counts of one step † | computes the 6-bit counts | within the step | 421 | – |
@@ -539,6 +541,12 @@ Energy savings: **simulated**.
 | E2 simple version, 32 lanes | maximum of the final scores, then one comparison per token | 32 scores per cycle | 1,578 | 9.1 pJ per cycle |
 
 ‡ Recorded with more idle cycles than the base FIFO, so the two energies are not directly comparable.
+
+**Why five quantizer stages are enough.** Each stage finds one bit-plane and passes on what is left of the value. For a token with more than 5 planes, what leaves stage 5
+goes into stage 1 again, with the scales of planes 6 to 9. It takes the place of the token that would have entered 5 cycles later. Other tokens can come out between the two
+parts, so each part carries the token's position and the writer puts it in the right place. With the hand-set plan only the first token of a prompt needs a second round. A
+quantizer with 9 stages also works (72,163 µm², 557 pJ per vector); this branch used it before.
+The way back from stage 5 to stage 1 is the slowest path: Design Compiler just meets 2 ns, PrimeTime misses it by 0.003 ns, without wires.
 
 **Why the bound needs no adder.** The most a plane can add is |c₀| + |c₁| + |c₂| + |c₃|. That sum is already in the table, at the entry whose
 signs match the signs of the c. The unit reads it and adds up the planes that are still unread.
@@ -565,7 +573,7 @@ OPT-6.7B, 8,192 input and 512 output tokens, per request, in J:
 | | PE array | LGU | FIFO + accumulator | E1/E2 logic | SRAM | DRAM | Total | Change | TB from DRAM | Time |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | KV4 | 70.0 | 5.1 | 1.7 | – | 8.2 | 96.6 | 181.7 | | 2.32 | 78.1 s |
-| E1 | 67.5 | 4.9 | 1.6 | 0.004 | 7.9 | 90.7 | 172.6 | −5 % | 2.18 | 73.7 s |
+| E1 | 67.5 | 4.9 | 1.6 | 0.006 | 7.9 | 90.7 | 172.6 | −5 % | 2.18 | 73.7 s |
 | E2 | 69.7 | 5.0 | 1.6 | 0.05 | 8.2 | 90.1 | 174.7 | −4 % | 2.16 | 73.3 s |
 | E1 + E2 | 67.3 | 4.9 | 1.5 | 0.05 | 7.9 | 87.7 | 169.4 | −7 % | 2.10 | 71.6 s |
 | E3 | 20.3 | 2.9 | 0.5 | – | 8.2 | 96.6 | 128.6 | −29 % | 2.32 | 78.1 s |
@@ -592,8 +600,9 @@ OPT-6.7B, 8,192 input and 512 output tokens, per request, in J:
 
 ### Questions on the extensions
 
-**What does E1 cost?** 4 % more core area, mostly the 9-plane quantizer. Each new vector costs 557 instead of 310 pJ, which is small: a head writes one key and one
-value vector per output token but reads thousands.
+**What does E1 cost?** 1.6 % more core area, mostly the way back in the quantizer. Each new vector costs 394 instead of 310 pJ, or 673 with a second round, which is small: a head
+writes one key and one value vector per output token but reads thousands. The second rounds make the run above 0.002 % longer. With an
+auto-tuned plan, where every new token needs a second round, it is at most 0.08 % (OPT-1.3B, 1K input) and 0.02 % on OPT-6.7B and LLaMA2-7B, one request.
 
 **What does E2 cost, and does it pay off?** 0.053 mm² and 0.05 J, for 6.6 J less DRAM energy in the run above.
 

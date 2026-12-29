@@ -114,6 +114,9 @@ python hardware/scripts/pim_study.py                         # attention inside 
 python hardware/scripts/run_e4_rtl_tests.py                  # E3 integer LUT, about 5 min
 python hardware/scripts/run_bfp_rtl_tests.py                 # block floating point entries (tried), about 1 min
 python hardware/scripts/run_e10_rtl_tests.py                 # mantissa-limited scales (tried), about 4 min
+python hardware/scripts/run_e12_rtl_tests.py                 # E1 + E2 decode, about 5 min
+python hardware/scripts/run_bqu_loop_tests.py                # E1 quantizer alone, about 8 min
+python hardware/scripts/run_e1_kv_tests.py                   # E1 quantizer, cache writer and array, about 4 min
 python hardware/scripts/run_latency_check.py                 # also runs the batched-decode cases of E4
 
 # Open-source synthesis (Linux or WSL); the values used for E1 to E3 are in hardware/syn/results_dc.md

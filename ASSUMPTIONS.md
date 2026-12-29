@@ -82,7 +82,7 @@ Not tuned: clock, array size, peak rate, DRAM energy, logic energy and area, cyc
 | Assumption | In the paper | Why this choice | If wrong |
 |---|---|---|---|
 | Table entries in FP16, running sums in FP32 | **silent** | FP16 inputs; FP16 sums lose accuracy over thousands of additions | The FP32 adder is 71 % of a lookup unit's area. With FP16 sums the unit is 47 % smaller |
-| The first bit-plane gets a full table of 16 entries that contain the zero point | **differs**: half a table, zero point in every entry (Sec. IV-C) | The other half is made by flipping the sign, and that would flip the zero point too | The paper's version gives wrong sums. Ours costs a third stage, 4 multipliers and 19 adders: about 0.036 mm² |
+| **The first bit-plane has a table of 16 entries, every other bit-plane a table of 8.** The 16 entries already contain the zero point z | **unclear**: Sec. IV-C adds z to every entry of the first bit-plane's table, and says that a table of 8 entries is stored and the rest comes from sign symmetry. It does not say how the two work together on the first plane | On the first plane a sign flip would also flip z. With all 16 entries stored, no flip is needed there. The other planes contain no z, so 8 entries and a sign flip are enough | With 8 entries on the first plane too, z would have to be added after the lookup, or every flipped entry would be wrong by 2z. Our choice costs a third stage, 4 multipliers and 19 adders in each table builder (about 0.036 mm² for all 32), and the table register of a PE has room for 16 entries |
 | The table is held in registers and written while the previous one is read | **silent**: neither storage nor writing is described | "No additional stall cycles" (Sec. IV-C) is only possible this way | One-port memory: 117.7 s (+51 %) |
 | One floating-point addition or multiplication per 2 ns cycle, without registers inside | **silent** | Simplest design that reaches 500 MHz in synthesis | If an FP32 addition took 2 cycles in decode: 86.9 s (+11 %) |
 | "32×4" means 32 rows of 4 PEs, one table builder per row | **unclear** | Fits the 32 table builders and the 1×4,096 decode output | – |
@@ -175,8 +175,9 @@ and gains: [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Where the paper is unclear or contradicts itself
 
-* **Half a table and a zero point.** Sec. IV-C adds the zero point to every entry and takes the other half of the table by sign flip. Both together give an
-  error of twice the zero point.
+* **Half a table and a zero point: a gap.** Sec. IV-C adds the zero point z to every entry of the first bit-plane's table. It also says that only 8 of the 16
+  entries are stored and the other 8 are read by flipping the sign. It does not say how this works on the first plane, where the flip would turn
+  (sum + z) into −(sum + z) instead of −sum + z, an error of 2z. We assume 16 entries on the first plane and 8 on all others.
 * **Operation count.** The throughput and energy in Table VI fit about 149.6 trillion operations, which is the full attention square including the unused half.
   At 16,384 tokens the same count gives 10 % more time than Fig. 14, so it does not explain every value.
 * **"No extra cycles" for the quantizer** (Sec. IV-B) holds for the rate, one vector per cycle. Each vector still arrives some cycles later.

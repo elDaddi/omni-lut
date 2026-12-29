@@ -420,7 +420,7 @@ We do not take a claim as true because it is printed. "Confirmed" means that our
 | Claim in the paper | Our result | Verdict |
 |---|---|---|
 | Half a table is enough, the other half by sign flip (Sec. IV-C) | True without a zero point | confirmed |
-| The zero point is added to the entries of this half table (Sec. IV-C) | The sign flip would also flip z, an error of 2z (1.24 in step 1 of the example). We store all 16 entries on the first plane. | **does not work as described** |
+| The zero point z is added to every entry of the first plane's table (Sec. IV-C) | The paper does not say how this fits with half a table: a sign flip would also flip z, an error of 2z (1.24 in step 1 of the example). We assume 16 entries on the first plane and 8 on all others. | **gap in the paper**, closed by our assumption |
 | The LGU has two stages | Enough for the 8 entries. Our third stage adds the zero point. | partly |
 | Table building adds no stall cycles | One table per cycle, 3 cycles delay | confirmed (Verilog) |
 | Online KV quantization adds no cycles | One vector per cycle. Each vector is ready 15 cycles later; the simulator does not charge this. | confirmed for the rate |

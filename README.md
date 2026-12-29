@@ -183,8 +183,8 @@ paper: [ASSUMPTIONS.md](ASSUMPTIONS.md). These affect reported numbers most:
   close to the FP16 model (`w_tune`, chosen on validation text).
 * **Value groups.** One scale per token and head vector, as in the BQU (`v_group_size` 64 on OPT-1.3B, 128 on the others).
 * **LLaMA keys** are quantized after the rotary embedding (`key_rope: post`), as the Q·Kᵀ tables read them. Before it, perplexity changes by at most 0.07.
-* **Zero point in the table.** The paper adds it to a half table that is completed by sign flips, which would flip the zero point too. We store the
-  full 16-entry table on the first bit-plane.
+* **Zero point in the table.** The paper adds it to every entry of the first bit-plane's table, and stores only half a table that sign flips complete.
+  It does not say how both work together, because a flip would also flip the zero point. We assume 16 entries on the first bit-plane and 8 on all others.
 * **Number formats.** FP16 table entries, FP32 running sums.
 
 ## Limitations

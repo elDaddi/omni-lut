@@ -40,6 +40,11 @@
 //                   lsb_t = clamp(E - 10 - EB + first, in_lsb, in_lsb + BFP_S)
 //                 out_shamt = lsb_t - in_lsb tells the RACs how far to shift each
 //                 entry left. Studied, not used: it costs more than it saves.
+//   ZP_END = 1    the zero point is not put into the table (needs INT_LUT = 0). Every plane
+//                 has the half-LUT only, NE = 8 entries, and stage 3 with its 16 adders is
+//                 gone, so the table comes out after 2 cycles. On plane 0 out_z holds
+//                 z = (t0 + t1) + (t2 + t3); zp_chain.v adds the z of all groups and
+//                 the array adds that sum once (lut_array.v).
 //   ALPHA_MB < 10 the scales have only ALPHA_MB fraction bits, so the 4 scale
 //                 multipliers are smaller (fp_mul BW). Studied, not used.
 `default_nettype none
@@ -49,6 +54,8 @@ module lgu #(
     parameter EB       = 16,
     parameter PREINV   = 0,
     parameter BFP_S    = 0,
+    parameter ZP_END   = 0,
+    parameter NE       = (ZP_END != 0) ? 8 : 16,
     parameter SHW      = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1
 ) (
     input  wire         clk,
@@ -61,7 +68,8 @@ module lgu #(
     input  wire [7:0]   in_lsb,
     output reg          out_valid,
     output reg          out_first,
-    output reg  [16*EB-1:0] out_lut,
+    output reg  [NE*EB-1:0] out_lut,
+    output wire [15:0]      out_z,       // ZP_END: z of this group on plane 0, else 0
     output wire [SHW-1:0]   out_shamt
 );
     // ---------------- stage 1: scaling ----------------
@@ -87,7 +95,8 @@ module lgu #(
         end
         if (in_valid) begin
             s1_c <= c_w;
-            s1_t <= in_first ? t_w : 64'd0;   // t is used on plane 0 only
+            if (ZP_END == 0)   s1_t <= in_first ? t_w : 64'd0;   // t is used on plane 0 only
+            else if (in_first) s1_t <= t_w;                      // held on the other planes
             s1_lsb <= in_lsb;
         end
     end
@@ -120,6 +129,22 @@ module lgu #(
     fp_add #(.EW(5), .MW(10)) u_z23 (.a(s1_t[47:32]), .b(s1_t[63:48]), .y(z23));
     fp_add #(.EW(5), .MW(10)) u_z   (.a(z01),         .b(z23),         .y(z_w));
 
+    if (ZP_END != 0) begin : g_zp_end
+        reg [15:0] z_q;
+        always @(posedge clk) begin
+            if (rst) begin
+                out_valid <= 1'b0;
+                out_first <= 1'b0;
+            end else begin
+                out_valid <= s1_valid;
+                out_first <= s1_first;
+            end
+            if (s1_valid) out_lut <= e_w;
+            if (s1_valid & s1_first) z_q <= z_w;
+        end
+        assign out_z = z_q;
+    end else begin : g_zp_fold
+    assign out_z = 16'd0;
     reg         s2_valid, s2_first;
     reg [127:0] s2_e;
     reg [15:0]  s2_z;
@@ -157,7 +182,9 @@ module lgu #(
         if (s2_valid)
             out_lut <= s2_first ? f_w : {128'd0, s2_e};
     end
+    end
     end else begin : g_int
+    assign out_z = 16'd0;
     // ---------------- INT_LUT, stage 2: integers, half-LUT and z ----------------
     wire [EB-1:0] ci [0:3];
     wire [EB-1:0] ti [0:3];

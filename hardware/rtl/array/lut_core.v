@@ -64,6 +64,16 @@
 //     table after done.
 // WS (prefill) is unchanged.
 //
+// ZP_END = 1 (option, off by default): the zero point is added once at the end, see lut_array.v.
+//   zp_on = 1   add it. zp_on = 0: leave it out and compute nothing for it (Q.K^T: the
+//               term is the same for all keys, and softmax ignores it).
+//   The step list must be plane-major (all groups of plane 0 first). WS adds Z in the last
+//   fold; if plane 0 ends too late for that, E more folds without steps are run.
+//   Cycles (E = 0 except for very short reductions, see F below):
+//     WS                CTW*(F+E)*(2*ROWS + M + COLS + 9) + 3
+//     WS, WS_OVERLAP    (CTW*(F+E) - 1)*max(M, ROWS) + M + 2*ROWS + 10
+//     OS-V              M*CTV*(NS + NRAC + COLS + 4) + 5
+//
 // INT_LUT = 1 (extension E3): integer LUT entries and integer RACs, see lgu.v.
 // lsb_mem[m] holds the grid exponent of activation row m (fixed.choose_lsb), and
 // the result words are integers in units of 2^lsb_mem[m]. With PREINV = 1, w_mem
@@ -90,6 +100,8 @@ module lut_core #(
     parameter PREINV = 0,         // 1 = pre-inverted index
     parameter LSB_D = 1024,       // depth of lsb_mem (activation rows)
     parameter WS_OVERLAP = 0,     // 1 = overlapped WS folds
+    parameter ZP_END = 0,         // 1 = zero point added at the end, see above
+    parameter NE = (ZP_END != 0) ? 8 : 16,       // LUT entries
     parameter E12 = 0,            // 1 = extensions E1/E2 in OS-V, see above
     parameter NT = 4,             // E2 bound unit: tiers per pass
     parameter PMAX = 10           // E2 bound unit: planes
@@ -101,6 +113,7 @@ module lut_core #(
     input  wire [15:0] M, Kp, N, B, NS,
     input  wire [15:0] NST,
     input  wire        sets,
+    input  wire        zp_on,       // ZP_END only
     output reg         busy,
     output reg         done,
     input  wire [AW-1:0]             rd_addr,
@@ -124,6 +137,7 @@ module lut_core #(
     input  wire [16*PW_B-1:0]        pw_alpha
 );
     localparam CN = COLS * NRAC;
+    localparam ZE = (ZP_END != 0) ? 1 : 0;           // the LGU is one stage shorter
     localparam PW = 4 * NRAC;                        // FIFO entry per PE: patterns
     localparam CW = $clog2(NRAC) + 1;
     localparam FW = PW + ((E12 != 0) ? CW : 0);      //   [+ lane count]
@@ -177,16 +191,22 @@ module lut_core #(
                S_VRUN = 8, S_VWAIT = 9, S_VPRE = 10;             // WS with overlapped folds
     reg [3:0]  state;
     reg        fsm_done, done_d;   // done comes 2 cycles after fsm_done (control register, last write)
+    reg        z_d1, z_d2;         // ZP_END: OS-V results come 2 cycles later
     reg [15:0] k;          // cycle within the current state
     reg [15:0] ct, f, m;   // column tile, fold, token
     reg        mode;       // latched mode_ws
+    wire       fin = (ZE != 0 && !mode) ? z_d2 : fsm_done;
     reg        own;        // latched sets
     reg [3:0]  seg;        // E12: segment of the current OS-V tile
     reg        seg_more;   // E12: a segment is being sent, streaming resumes at kres
     reg [15:0] kres;
 
     wire [15:0] CTW = (N + CN - 1) / CN;               // WS column tiles
-    wire [15:0] F   = (NS + ROWS - 1) / ROWS;          // WS folds
+    wire [15:0] F0  = (NS + ROWS - 1) / ROWS;          // WS folds
+    // ZP_END: Z of a token must be in z_mem when its last fold starts. FZ folds hold plane 0;
+    // with overlapped folds and few tokens, one more fold must pass in between.
+    wire [15:0] FZ  = (Kp/4 + ROWS - 1) / ROWS + 1 + (WS_OVERLAP != 0 && M < ROWS + 8);
+    wire [15:0] F   = (ZP_END != 0 && zp_on && FZ > F0) ? FZ : F0;
     wire [15:0] CTV = (N + ROWS*CN - 1) / (ROWS*CN);   // OS-V column tiles
     wire [15:0] VP  = (M > ROWS) ? M : ROWS;           // cycles per overlapped fold
     localparam integer VPRE = (ROWS > COLS + 2) ? ROWS - COLS - 2 : 0;  // cycles the first weight load starts early
@@ -207,7 +227,7 @@ module lut_core #(
             // ---- WS: load weights, stream tokens, wait ----
             S_WLOAD:   if (k == ROWS - 1) begin k <= 0; state <= S_WSTREAM; end else k <= k + 1;
             S_WSTREAM: if (k == M + ROWS - 2) begin k <= 0; state <= S_WWAIT; end else k <= k + 1;
-            S_WWAIT:   if (k == COLS + 10) begin
+            S_WWAIT:   if (k == COLS + 10 - ZE) begin
                 k <= 0;
                 if (f + 1 < F) begin f <= f + 1; state <= S_WLOAD; end
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; state <= S_WLOAD; end
@@ -221,7 +241,7 @@ module lut_core #(
                 else if (ct + 1 < CTW) begin f <= 0; ct <= ct + 1; end
                 else state <= S_VWAIT;
             end else k <= k + 1;
-            S_VWAIT:   if (k == ROWS + COLS + 9) begin
+            S_VWAIT:   if (k == ROWS + COLS + 9 - ZE) begin
                 k <= 0; fsm_done <= 1; state <= S_IDLE;
             end else k <= k + 1;
             // ---- OS-V: clear, stream steps, wait, send results ----
@@ -234,7 +254,7 @@ module lut_core #(
                        else if (E12 != 0 && step_seg[k]) begin
                            kres <= k + 1; seg_more <= 1; k <= 0; state <= S_OWAIT;
                        end else k <= k + 1;
-            S_OWAIT:   if (k == COLS + 3) begin k <= 0; state <= S_OSEND; end else k <= k + 1;
+            S_OWAIT:   if (k == COLS + 3 - ZE) begin k <= 0; state <= S_OSEND; end else k <= k + 1;
             S_OSEND:   if (k == NRAC - 1) begin
                 k <= 0;
                 if (E12 != 0 && seg_more) state <= S_OCLR;      // next segment of this tile
@@ -247,7 +267,9 @@ module lut_core #(
     end
 
     always @(posedge clk) begin
-        done_d <= rst ? 1'b0 : fsm_done;
+        z_d1   <= rst ? 1'b0 : fsm_done;
+        z_d2   <= rst ? 1'b0 : z_d1;
+        done_d <= rst ? 1'b0 : fin;
         done   <= rst ? 1'b0 : done_d;
         if (rst || done_d) busy <= 0;
         else if (state == S_IDLE && start) busy <= 1;
@@ -269,6 +291,8 @@ module lut_core #(
     reg                        sb_push;        // E12 bound side band, in step with LGU 0's input
     reg  [11:0]                sb_din;         // {count, plane[3:0], e[2:0], pc[3:0]}
     reg  [AW-1:0]              acc_base, out_addr;
+    reg                        seed_on;        // ZP_END, WS: row 0's token starts from Z
+    reg  [AW-1:0]              seed_addr;
 
     // WS_OVERLAP control.
     // Tokens: row r repeats row 0's (token, fold, tile) sequence r cycles later,
@@ -314,6 +338,7 @@ module lut_core #(
         w_top <= 0; fifo_din <= 0; acc_base <= 0;
         w_row_we <= 0; lgu_fold <= 0; lgu_pass <= 0;
         e1_sh <= 0; sb_push <= 0; sb_din <= 0;
+        seed_on <= 0;
         if (mode && WS_OVERLAP != 0) begin
             pe_en <= {ROWS*COLS{1'b1}};      // tiles overlap in time, so no PE is gated
         end else if (mode) begin
@@ -350,7 +375,7 @@ module lut_core #(
                     if (INT_LUT != 0) lgu_lsb[8*r +: 8] <= lsb_mem[tok];
                     if (s < NS) begin
                         g = step_g[s]; i = step_i[s];
-                        lgu_first[r] <= (i == 0);
+                        lgu_first[r] <= (i == 0) && (ZE == 0 || (zp_on && (own || ct == 0)));
                         sk = own ? ct*Kp : 0;
                         for (j = 0; j < 4; j = j + 1) begin
                             lgu_a[64*r + 16*j +: 16] <= act_mem[tok*Kp + 4*g + j];
@@ -370,7 +395,7 @@ module lut_core #(
                 if (r == 0 || (own && (ct*ROWS + r)*CN < N)) begin
                     sk = own ? (ct*ROWS + r)*Kp : 0;
                     lgu_valid[r] <= 1;
-                    lgu_first[r] <= (i == 0);
+                    lgu_first[r] <= (i == 0) && (ZE == 0 || zp_on);
                     if (INT_LUT != 0) lgu_lsb[8*r +: 8] <= lsb_mem[m];
                     for (j = 0; j < 4; j = j + 1) begin
                         lgu_a[64*r + 16*j +: 16] <= act_mem[m*Kp + 4*g + j];
@@ -415,6 +440,11 @@ module lut_core #(
         end
         default: ;
         endcase
+        if (ZE != 0 && mode && zp_on && f + 1 >= F && k < M &&
+            state == ((WS_OVERLAP != 0) ? S_VRUN : S_WSTREAM)) begin
+            seed_on   <= 1;
+            seed_addr <= (own ? ct*M : 0) + k;
+        end
         if (WS_OVERLAP != 0 && mode) begin
             acc_cnt_rst <= vfirst;
             if (vfirst || vl_on) begin
@@ -436,7 +466,7 @@ module lut_core #(
                     if (INT_LUT != 0) lgu_lsb[8*r +: 8] <= lsb_mem[tok];
                     if (s < NS) begin
                         g = step_g[s]; i = step_i[s];
-                        lgu_first[r] <= (i == 0);
+                        lgu_first[r] <= (i == 0) && (ZE == 0 || (zp_on && (own || ((r == 0) ? ct : vc[r]) == 0)));
                         sk = !own ? 0 : ((r == 0) ? ct : vc[r])*Kp;
                         for (j = 0; j < 4; j = j + 1) begin
                             lgu_a[64*r + 16*j +: 16] <= act_mem[tok*Kp + 4*g + j];
@@ -453,7 +483,7 @@ module lut_core #(
     wire                  bound_done;                // U table ready (pulse)
     wire [32*NT*PMAX-1:0] u_flat;                    // U[t][n] at [32*(t*PMAX + n) +: 32]
     wire                  lgu0_valid;
-    wire [16*EB-1:0]      lgu0_lut;
+    wire [NE*EB-1:0]      lgu0_lut;
     genvar gj;
     generate if (E12 != 0) begin : g_e12
         for (gj = 0; gj < 4; gj = gj + 1) begin : g_sh
@@ -481,7 +511,7 @@ module lut_core #(
     wire [32*ROWS*COLS-1:0] row_data;
     lut_array #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ACC_DEPTH(ACC_DEPTH), .AW(AW),
                 .ALPHA_MB(ALPHA_MB), .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
-                .WS_OVERLAP(WS_OVERLAP), .E12(E12)) u_array (
+                .WS_OVERLAP(WS_OVERLAP), .E12(E12), .ZP_END(ZP_END)) u_array (
         .clk(clk), .rst(rst), .mode_ws(mode), .own_lgu(own), .pe_en(pe_en),
         .lgu_valid(lgu_valid), .lgu_first(lgu_first),
         .lgu_a(lgu_a), .lgu_alpha(lgu_alpha_eff), .lgu_zp(lgu_zp), .lgu_lsb(lgu_lsb),
@@ -489,6 +519,7 @@ module lut_core #(
         .w_row_we(w_row_we), .lgu_fold(lgu_fold), .lgu_pass(lgu_pass),
         .seq_on(mode && WS_OVERLAP != 0), .seq_m(M), .seq_f(F),
         .fifo_push(fifo_push), .fifo_din(fifo_din),
+        .seed_on(seed_on), .seed_addr(seed_addr),
         .acc_clr(acc_clr), .out_en(out_en), .out_sel(out_sel), .row_data(row_data),
         .acc_cnt_rst(acc_cnt_rst), .acc_base(acc_base), .acc_first(acc_first),
         .rd_addr(rd_addr), .rd_data(rd_data),
@@ -496,7 +527,12 @@ module lut_core #(
 
     // ---------------- OS-V output buffer ----------------
     reg [32*ROWS*COLS-1:0] out_mem [0:ACC_DEPTH-1];
-    always @(posedge clk) if (out_en) out_mem[out_addr] <= row_data;
+    reg           oe1, oe2;                      // ZP_END: results leave the adders 2 cycles later
+    reg  [AW-1:0] oa1, oa2;
+    always @(posedge clk) begin oe1 <= out_en; oe2 <= oe1; oa1 <= out_addr; oa2 <= oa1; end
+    wire          o_we = (ZE != 0) ? oe2 : out_en;
+    wire [AW-1:0] o_ad = (ZE != 0) ? oa2 : out_addr;
+    always @(posedge clk) if (o_we) out_mem[o_ad] <= row_data;
     assign rd_row = out_mem[rd_addr];
 endmodule
 `default_nettype wire

@@ -29,6 +29,7 @@ module pe #(
     parameter BFP_S = 0,          // largest shift of a block floating point table, 0 = off
     parameter SHW = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1,
     parameter WS_OVERLAP = 0,     // 1 = second weight register for overlapped WS folds, see lut_core.v
+    parameter NE = 16,            // LUT entries, 8 with ZP_END (lgu.v)
     parameter LANE_EN = 0         // 1 = per-RAC enables (extension E1)
 ) (
     input  wire               clk,
@@ -36,11 +37,11 @@ module pe #(
     input  wire               mode_ws,
     // LUT register, passed on to the PE on the right
     input  wire               lut_load,
-    input  wire [16*EB-1:0]   lut_in,
+    input  wire [NE*EB-1:0]   lut_in,
     input  wire               first_in,
     input  wire [SHW-1:0]     shamt_in,       // shift of this table (BFP_S)
     output wire [SHW-1:0]     shamt_out,
-    output reg  [16*EB-1:0]   lut_out,
+    output reg  [NE*EB-1:0]   lut_out,
     output reg                first_out,
     output reg                lut_valid_out,  // 1 in the cycle after lut_load
     // weight register; WS: passed on to the PE below
@@ -71,7 +72,7 @@ module pe #(
     wire [4*NRAC-1:0] w_next;                // next fold's weights, see below
     always @(posedge clk) begin
         if (rst) begin
-            lut_out   <= {16*EB{1'b0}};
+            lut_out   <= {NE*EB{1'b0}};
             first_out <= 1'b0;
             lut_valid_out <= 1'b0;
             w_out     <= {4*NRAC{1'b0}};
@@ -79,7 +80,7 @@ module pe #(
             lut_valid_out <= lut_load;
             if (lut_load) begin
                 lut_out   <= lut_in;
-                first_out <= first_in;
+                first_out <= (NE == 8) ? 1'b0 : first_in;
             end
             if (!mode_ws) begin
                 if (lut_load) w_out <= w_stream;   // OS-V: patterns of this LUT's step
@@ -120,7 +121,7 @@ module pe #(
     generate
         for (n = 0; n < NRAC; n = n + 1) begin : g_rac
             wire en_n = (LANE_EN != 0) ? rac_en & (lane_en[n] | mode_ws | rac_pass) : rac_en;
-            rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV), .BFP_S(BFP_S)) u_rac (
+            rac #(.INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV), .BFP_S(BFP_S), .NE(NE)) u_rac (
                 .clk(clk), .clr(rst | acc_clr), .en(en_n), .pass(rac_pass | (mode_ws & pass_out)), .mode_ws(mode_ws),
                 .lut(lut_out), .first(first_out),
                 .pattern(w_out[4*n +: 4]), .shamt(shamt_out), .psum_in(psum_in[32*n +: 32]),

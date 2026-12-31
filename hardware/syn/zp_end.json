@@ -1,0 +1,10 @@
+{
+ "tools": "Yosys 0.33 + ABC (sized), OpenSTA, ASAP7 RVT TT; gate-level simulation with gate delays, same inputs for both designs",
+ "pe_energy_ratio": 0.918,
+ "pe_energy_ratio_weights": 0.948,
+ "pe_energy_ratio_pv": 0.855,
+ "lgu_energy_ratio": 0.750,
+ "z_term_ratio": 0.21,
+ "area_um2": {"pe_32_racs_old_extrapolated": 7195, "pe_32_racs_new_extrapolated": 6231, "lgu_old": 2504, "lgu_new_with_z_chain": 1917,
+              "accumulator_column_old": 5722, "accumulator_column_new": 6068}
+}

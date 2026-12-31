@@ -18,6 +18,9 @@
 //
 // OS-V does not use this module: its sums are complete inside the PEs.
 //
+// ext_on = 1 (ZP_END, OS-V, see lut_array.v): the adders form ext_a + ext_b instead,
+// ext_sum comes 2 cycles later and no bank is written.
+//
 // INT_LUT = 1 (extension E3): the words are AB-bit integers, sign-extended to
 // 32 bits, and the adders are integer adders that wrap. fix_to_fp32 converts the
 // final sums on the read side.
@@ -41,7 +44,11 @@ module accumulator #(
     input  wire [C-1:0]         valid,
     input  wire [32*NRAC*C-1:0] din,
     input  wire [AW-1:0]        rd_addr,
-    output wire [32*NRAC*C-1:0] rd_data
+    output wire [32*NRAC*C-1:0] rd_data,
+    input  wire                 ext_on,
+    input  wire [32*NRAC*C-1:0] ext_a,
+    input  wire [32*NRAC*C-1:0] ext_b,
+    output wire [32*NRAC*C-1:0] ext_sum
 );
     genvar c, j;
     generate
@@ -92,8 +99,8 @@ module accumulator #(
                 // stage 1: read
                 val_1  <= valid[c] && !cnt_rst;
                 addr_1 <= addr;
-                old_q  <= old;
-                din_q  <= din[32*NRAC*c +: 32*NRAC];
+                old_q  <= ext_on ? ext_a[32*NRAC*c +: 32*NRAC] : old;
+                din_q  <= ext_on ? ext_b[32*NRAC*c +: 32*NRAC] : din[32*NRAC*c +: 32*NRAC];
                 // stage 2: add
                 val_2  <= val_1;
                 addr_2 <= addr_1;
@@ -102,6 +109,7 @@ module accumulator #(
                 if (val_2) bank[addr_2] <= sum_q;
             end
             assign rd_data[32*NRAC*c +: 32*NRAC] = bank[rd_addr];
+            assign ext_sum[32*NRAC*c +: 32*NRAC] = sum_q;
         end
     endgenerate
 endmodule

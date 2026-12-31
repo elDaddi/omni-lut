@@ -24,6 +24,7 @@ module rac #(
     parameter AB      = 32,
     parameter PREINV  = 0,
     parameter BFP_S   = 0,
+    parameter NE      = 16,         // entries per table; 8 = half-LUT on every plane (ZP_END, see lgu.v)
     parameter SHW     = (BFP_S > 0) ? $clog2(BFP_S + 1) : 1
 ) (
     input  wire         clk,
@@ -31,7 +32,7 @@ module rac #(
     input  wire         en,         // read and accumulate
     input  wire         pass,       // with en: copy psum_in, no read
     input  wire         mode_ws,    // 1 = WS, 0 = OS-V
-    input  wire [16*EB-1:0] lut,        // 16 entries of EB bits, see lgu.v
+    input  wire [NE*EB-1:0] lut,        // NE entries of EB bits, see lgu.v
     input  wire         first,      // LUT of plane 0
     input  wire [3:0]   pattern,    // {s0, s1, s2, s3}, 1 = +1
     input  wire [SHW-1:0] shamt,    // left shift of the entry (BFP_S)
@@ -41,18 +42,25 @@ module rac #(
     wire       s0  = pattern[3];
     wire [2:0] k   = pattern[2:0];
     wire [2:0] kk  = (PREINV != 0) ? k : (s0 ? k : ~k);
-    wire [3:0] idx = first ? pattern : {1'b0, kk};
     // 16:1 entry mux, written as an array because lut[EB*idx +: EB] would
     // synthesize to a shifter when EB is not a power of two
-    wire [EB-1:0] ent [0:15];
+    wire [EB-1:0] ent [0:NE-1];
     genvar q;
     generate
-        for (q = 0; q < 16; q = q + 1) begin : g_ent
+        for (q = 0; q < NE; q = q + 1) begin : g_ent
             assign ent[q] = lut[EB*q +: EB];
         end
     endgenerate
-    wire [EB-1:0] e = ent[idx];
-    wire        neg = ~first & ~s0;
+    wire [EB-1:0] e;
+    wire          neg;
+    generate if (NE == 8) begin : g_half
+        assign e   = ent[kk];
+        assign neg = ~s0;                    // first is not used
+    end else begin : g_full16
+        wire [3:0] idx = first ? pattern : {1'b0, kk};
+        assign e   = ent[idx];
+        assign neg = ~first & ~s0;
+    end endgenerate
     wire [31:0] base = mode_ws ? psum_in : acc;
     wire [31:0] sum;
     generate if (INT_LUT == 0) begin : g_fp

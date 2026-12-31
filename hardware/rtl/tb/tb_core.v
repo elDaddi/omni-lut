@@ -14,11 +14,12 @@ module tb_core;
     parameter INT_LUT = 0;        // 1 = integer LUT, vectors from export_e4_vectors.py
     parameter EB = 16, AB = 32, PREINV = 0;
     parameter WS_OVERLAP = 0;     // 1 = overlapped WS folds, see lut_core.v
+    parameter ZP_END = 0;         // 1 = zero point added at the end, vectors from export_zp_end_vectors.py
     parameter ACT_D = 4096, ALPHA_D = 2048, K_D = 512, STEP_D = 512, W_D = 1 << 19, ACC_DEPTH = 256;
     localparam CN = COLS * NRAC;
     localparam MAXW = 1 << 20;
 
-    reg clk = 0, rst = 1, start = 0, mode_ws = 0, sets = 0;
+    reg clk = 0, rst = 1, start = 0, mode_ws = 0, sets = 0, zp_on = 1;
     always #5 clk = ~clk;
     reg  [15:0] M, Kp, N, B, NS;
     wire busy, done;
@@ -27,10 +28,10 @@ module tb_core;
     wire [32*ROWS*COLS-1:0] rd_row;
     lut_core #(.ROWS(ROWS), .COLS(COLS), .NRAC(NRAC), .ALPHA_MB(ALPHA_MB),
               .INT_LUT(INT_LUT), .EB(EB), .AB(AB), .PREINV(PREINV),
-              .WS_OVERLAP(WS_OVERLAP), .ACT_D(ACT_D), .ALPHA_D(ALPHA_D), .K_D(K_D), .STEP_D(STEP_D),
+              .WS_OVERLAP(WS_OVERLAP), .ZP_END(ZP_END), .ACT_D(ACT_D), .ALPHA_D(ALPHA_D), .K_D(K_D), .STEP_D(STEP_D),
               .W_D(W_D), .ACC_DEPTH(ACC_DEPTH)) dut (
         .clk(clk), .rst(rst), .start(start), .mode_ws(mode_ws),
-        .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .NST(N), .sets(sets), .busy(busy), .done(done),
+        .M(M), .Kp(Kp), .N(N), .B(B), .NS(NS), .NST(N), .sets(sets), .zp_on(zp_on), .busy(busy), .done(done),
         .rd_addr(rd_addr), .rd_data(rd_data), .rd_row(rd_row),
         .kw_en(1'b0), .kw_col(16'd0), .kw_pats({4*160{1'b0}}),
         .vw_en(1'b0), .vw_step(16'd0), .vw_pats({4*128{1'b0}}), .vw_mask(4'd0),
@@ -73,7 +74,10 @@ module tb_core;
         $sformat(f, "%0s/zp.hex", dir);    $readmemh(f, dut.zp_mem, 0, NSET*Kp-1);
         $sformat(f, "%0s/signs.hex", dir); $readmemh(f, dut.w_mem, 0, NS*N-1);
         if (INT_LUT != 0) begin $sformat(f, "%0s/lsb.hex", dir); $readmemh(f, dut.lsb_mem, 0, M-1); end
-        if (mode_ws) $sformat(f, "%0s/out_ws_r%0d.hex", dir, ROWS);
+        if ($test$plusargs("no_zp")) zp_on = 0;        // ZP_END: leave the zero point out
+        if (!zp_on) $sformat(f, "%0s/out_%0s_nozp.hex", dir, mode_s);
+        else if (mode_ws && ZP_END != 0 && WS_OVERLAP != 0) $sformat(f, "%0s/out_ovl_r%0d.hex", dir, ROWS);
+        else if (mode_ws) $sformat(f, "%0s/out_ws_r%0d.hex", dir, ROWS);
         else         $sformat(f, "%0s/out.hex", dir);
         $readmemh(f, out_m, 0, M*N-1);
 

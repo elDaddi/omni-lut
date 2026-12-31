@@ -105,6 +105,8 @@ def _common(op, hw, cost, pes_per_lut, act_reads=None):
     cost.lookups = op.M * op.steps * op.N
     zp_frac = op.n_groups / op.steps
     cost.lut_builds_zp = cost.lut_builds * zp_frac
+    if hw.zp_end:      # z terms: once per token, group and scale set, not per column tile; none for Q.K^T
+        cost.lut_builds_zp = 0.0 if is_qk(op) else op.M * op.n_groups * max(1, op.scale_sets)
     # LGU input per LUT: 4 activations + 4 alphas (one per row/channel/token, Sec. IV-C).
     # The zero-point term reads 4 zero points once per group.
     # act_reads: LUTs that are built from the same activations share one read of them.
@@ -112,11 +114,15 @@ def _common(op, hw, cost, pes_per_lut, act_reads=None):
                           + cost.lut_builds_zp * g * hw.weights_scale_bits)
     # Every PE on the LUT's way loads it: 8 entries, 16 on the first bit-plane (z added in the LGU).
     cost.lut_entry_moves = pes_per_lut * (cost.lut_builds * hw.lut_entries
-                                          + cost.lut_builds_zp * (hw.lut_entries_zp - hw.lut_entries))
+                                          + (0 if hw.zp_end else cost.lut_builds_zp) * (hw.lut_entries_zp - hw.lut_entries))
     cost.sram_psum_bits = cost.accum_adds * hw.accum_bits
     cost.sram_out_bits = op.M * op.N * hw.psum_bits
     cost.lookup_slots = cost.cycles * hw.num_pes * hw.rac_per_pe
     return cost
+
+
+def is_qk(op):
+    return op.name.startswith("qk")
 
 
 def _fold_time(n_folds, steady, fill, drain, hw):
@@ -139,6 +145,8 @@ def _rtl(hw):
 def ws(op, hw):
     R, C, rac, g = hw.rows, hw.cols, hw.rac_per_pe, hw.group_size
     red_folds = ceil(op.steps / R)
+    if hw.zp_end and not is_qk(op):          # Z must be complete one fold before the last (two with few tokens)
+        red_folds = max(red_folds, ceil(op.n_groups / R) + 1 + (hw.fold_pipelining and op.M < R + 8))
     col_tiles = ceil(op.N / (rac * C))
     # per fold: load weights (R cycles down the columns), stream M tokens,
     # skew fill/drain R + C - 2. With pipelining the next fold's weights load
@@ -148,7 +156,8 @@ def ws(op, hw):
     else:
         cycles = _fold_time(red_folds * col_tiles, op.M, R + R + C - 2, 0, hw)
     if _rtl(hw):
-        cycles = rtl_timing.ws_cycles(op.M, op.steps, op.N, R, C, rac, hw.rtl_ws_overlap)
+        cycles = rtl_timing.ws_cycles(op.M, op.steps, op.N, R, C, rac, hw.rtl_ws_overlap, zp_end=hw.zp_end,
+                                      zp_groups=0 if is_qk(op) else op.n_groups)
     cost = ArrayCost(cycles=cycles)
     # A LUT is built for every (token, step) once per column tile, and moves through the row's PEs.
     cost.lut_builds = op.M * op.steps * col_tiles
@@ -157,7 +166,10 @@ def ws(op, hw):
     cost.weight_hop_bits = cost.weight_reg_bits * R     # R cycles of shifting down R rows
     cost.lgu_slots = cycles * R
     cost.accum_adds = op.M * op.N * max(red_folds - 1, 0)
-    return _common(op, hw, cost, min(C, ceil(op.N / rac)))
+    cost = _common(op, hw, cost, min(C, ceil(op.N / rac)))
+    if hw.zp_end and not is_qk(op):          # running Z: one FP32 word per token, scale set and fold with plane 0
+        cost.sram_psum_bits += op.M * max(1, op.scale_sets) * ceil(op.n_groups / R) * hw.accum_bits
+    return cost
 
 
 def os_(op, hw):
@@ -189,7 +201,7 @@ def osv(op, hw):
     drain = ceil(min(op.N, tile) / hw.psum_drain_per_cycle)
     cycles = _fold_time(op.M * col_tiles, op.steps, fill, drain, hw)
     if _rtl(hw):
-        cycles = rtl_timing.osv_cycles(op.M, op.steps, op.N, R, C, rac)
+        cycles = rtl_timing.osv_cycles(op.M, op.steps, op.N, R, C, rac, zp_end=hw.zp_end)
     # E1/E2 RTL: every extra segment reads the tile out once more (lut_core.v, E12)
     cycles += op.M * col_tiles * getattr(op, "seg_extra", 0) * (C + rac + 5)
     cost = ArrayCost(cycles=cycles)
@@ -205,6 +217,8 @@ def osv(op, hw):
     cost.lut_builds = luts     # only row 0's LGU works, the rest are gated; its LUT goes to every row
     cost = _common(op, hw, cost, min(R * C, ceil(op.N / rac)))
     cost.sram_out_bits *= 1 + getattr(op, "seg_extra", 0)     # one score word per segment
+    if hw.zp_end and not is_qk(op):
+        cost.post_adds = op.M * op.N         # Z + sum, in the accumulator's adders
     return cost
 
 

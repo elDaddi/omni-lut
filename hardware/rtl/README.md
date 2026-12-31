@@ -133,6 +133,8 @@ Buffers are modelled as banked memories (a whole key column or value row segment
   (see [hardware/syn/README.md](../syn/README.md)).
 * The zero-point dot product uses its own 4 multipliers and 3 adders, and the fold uses
   16 adders, all in the LGU.
+* Option `ZP_END = 1` (off by default) adds the zero point once at the end instead, so every table has 8 entries:
+  [hardware/syn/zp_end.md](../syn/zp_end.md), tests `hardware/scripts/run_zp_end_tests.py`.
 * Step order: groups in order, planes 0..b−1 within a group, AS-Bit rows packed so empty
   (group, plane) steps are skipped.
 * No fold overlap in WS by default (the next fold's weights load after the current fold);

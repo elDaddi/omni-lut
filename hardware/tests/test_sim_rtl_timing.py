@@ -43,3 +43,15 @@ def test_bad_timing_name():
     cfg.hardware.timing = "verilog"
     with pytest.raises(ValueError):
         run(cfg)
+
+
+def test_zp_end_keeps_the_run_time():
+    """Option ZP_END (zero point added at the end): bit-exact cycles in hardware/scripts/run_zp_end_tests.py."""
+    base, opt = (load_config(os.path.join(CFG, "omni_opt6.7b_rtl.yaml")) for _ in range(2))
+    opt.hardware.zp_end = True
+    a, b = run(base), run(opt)
+    for x, y in ((a.prefill, b.prefill), (a.decode, b.decode)):
+        assert abs(y.latency_cycles / x.latency_cycles - 1) < 0.001
+    assert opt.hardware.lut_entries_zp == 16 and rtl_timing.ws_cycles(256, 256, 128, zp_end=True, zp_groups=64) == 2667
+    # 4 tokens, all steps of 2 folds carry a zero point: one fold more so that Z is ready
+    assert rtl_timing.ws_cycles(64, 64, 128, zp_end=True, zp_groups=64) == 3 * (64 + 64 + 13) + 3

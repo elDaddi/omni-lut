@@ -26,6 +26,10 @@ class HardwareConfig:
     prefill_dataflow: str = "ws"     # WS for prefill (Sec. IV-D)
     decode_dataflow: str = "osv"     # OS-V for decode (Sec. IV-D)
     lut_entries_zp: int = 16     # LUT of a group's first bit-plane: all 16 entries, z already added (our RTL, hardware/rtl/lut/lgu.v)
+    zp_end: bool = False         # Option (rtl ZP_END = 1): every LUT has 8 entries; the zero point's sum Z = a . zp is formed
+                                 # once per token and scale set beside the tables and added once per output, in the free
+                                 # first addition of the last WS fold or by the accumulator's adders in OS-V. Q.K^T needs no
+                                 # Z: it is the same for every key and softmax ignores it. Use an energy table made for it.
     lgu_pipeline_stages: int = 3     # scaling + table generation (Sec. IV-C) + the zero-point stage of our RTL
     bqu_width: int = 128             # one head vector per pass, no extra cycles (Sec. IV-B)
     causal: bool = True              # decoder-only LLMs: prefill attention skips tiles above the diagonal

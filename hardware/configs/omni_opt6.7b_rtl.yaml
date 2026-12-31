@@ -1,6 +1,5 @@
-# Omni-LUT simulator with the array cycle counts of our RTL instead of the Fig. 10
-# calibration (hardware/sim/rtl_timing.py). Otherwise the same as omni_opt6.7b.yaml:
-# OPT-6.7B, 8192 input tokens, 512 output tokens, W4, KV4 with AS-Bit 25%.
+# The same settings as omni_opt6.7b.yaml, which uses the cycle counts of our Verilog by default.
+# Kept so that older commands still work.
 # Any field of hardware/sim/config.py can be overridden here.
 design: omni                 # omni | figlut | fpe (B4 baselines; sim_compare.py runs all)
 model: opt-6.7b              # preset name (hardware/sim/models.py) or a dict of ModelShape fields
@@ -20,8 +19,6 @@ quant:                       # same names as the Track A configs
 hardware:                    # defaults are the paper's values; see hardware/sim/config.py
   prefill_dataflow: ws
   decode_dataflow: osv
-  timing: rtl                # cycle counts of hardware/rtl/array/lut_core.v (WS and OS-V)
-  rtl_ws_overlap: true       # lut_core #(.WS_OVERLAP(1)); false = the RTL default (no fold overlap)
-  # Only the OS dataflow (not in the RTL, Fig. 10 comparison) still uses these:
-  fold_pipelining: true
-  psum_drain_per_cycle: 4
+  timing: rtl
+  rtl_ws_overlap: true       # lut_core #(.WS_OVERLAP(1)): the next weights load while the current fold runs. Needs a second
+                             # weight register per PE. false = lut_core's own default, 79.7 s instead of 78.1 s

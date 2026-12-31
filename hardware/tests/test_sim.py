@@ -166,13 +166,13 @@ def test_synth_energy_table_loads():
     assert run(cfg(), e).total.energy_j > 0
 
 
-# --- B2 calibration (Fig. 10) ------------------------------------------------
+# --- Fig. 10 and the older formulas tuned to it ------------------------------------------------
 
 def test_fold_pipelining_never_slower():
     for op in [_op(8192, 4096, 4096), _op(1, 4096, 4096), _op(256, 128, 256)]:
         for fn in (array.ws, array.os_, array.osv):
-            slow = fn(op, HardwareConfig(fold_pipelining=False)).cycles
-            fast = fn(op, HardwareConfig(fold_pipelining=True)).cycles
+            slow = fn(op, HardwareConfig(timing="model", fold_pipelining=False)).cycles
+            fast = fn(op, HardwareConfig(timing="model", fold_pipelining=True)).cycles
             assert fast <= slow
 
 
@@ -183,11 +183,11 @@ def test_slower_psum_drain_only_hurts_output_stationary():
     assert array.os_(op, slow).cycles > array.os_(op, fast).cycles
 
 
-def test_calibrated_config_is_close_to_fig10():
-    """hardware/configs/omni_opt6.7b.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
+def test_tuned_config_is_close_to_fig10():
+    """hardware/configs/omni_opt6.7b_fig10.yaml hardware block vs the paper's Fig. 10 ratios (within 15%)."""
     from sim.simulate import throughput_tops
     import yaml
-    with open(os.path.join(ROOT, "configs", "omni_opt6.7b.yaml")) as f:
+    with open(os.path.join(ROOT, "configs", "omni_opt6.7b_fig10.yaml")) as f:
         hw_cal = yaml.safe_load(f)["hardware"]
     tput = {}
     for df in ("ws", "os", "osv"):

@@ -12,11 +12,12 @@ The weights use one scale set for all outputs here (--w-scale-group 0), because
 that is the OS-V of the paper, one LUT for the whole array. --w-scale-group 128
 gives the scheme of our reported results (every PE row its own LGU).
 
-Hardware settings come from --config (default: the calibrated
-hardware/configs/omni_opt6.7b.yaml); model and token counts are Fig. 10's.
+Hardware settings come from --config (default: hardware/configs/omni_opt6.7b.yaml, WS and
+OS-V with the cycles of our Verilog; OS is not in the Verilog and is estimated with the same
+PE, see hardware/sim/array.py). Model and token counts are Fig. 10's.
 
-    python hardware/scripts/sim_fig10.py                    # calibrated settings
-    python hardware/scripts/sim_fig10.py --uncalibrated     # code defaults (SCALE-Sim style folds)
+    python hardware/scripts/sim_fig10.py
+    python hardware/scripts/sim_fig10.py --config hardware/configs/omni_opt6.7b_fig10.yaml   # old settings, tuned to Fig. 10
     python hardware/scripts/sim_fig10.py --model llama2-7b --osv-attention-mapping per_row_heads
 """
 import argparse
@@ -42,12 +43,11 @@ def main():
     ap.add_argument("--osv-attention-mapping", choices=["broadcast", "per_row_heads"])
     ap.add_argument("--config", default="hardware/configs/omni_opt6.7b.yaml",
                     help="take the hardware: block and energy file from this config")
-    ap.add_argument("--uncalibrated", action="store_true", help="ignore the config's hardware: block")
     args = ap.parse_args()
 
     with open(args.config) as f:
         base = yaml.safe_load(f) or {}
-    hw_base = {} if args.uncalibrated else dict(base.get("hardware") or {})
+    hw_base = dict(base.get("hardware") or {})
     if args.osv_attention_mapping:
         hw_base["osv_attention_mapping"] = args.osv_attention_mapping
 

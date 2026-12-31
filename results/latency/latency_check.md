@@ -3,9 +3,10 @@
 This report shows how the reported latency of the reproduction was validated: OPT-6.7B with 8192
 input and 512 output tokens takes **78.1 s**, and decodes at **10.9 tokens/s**.
 
-**Result.** The array cycle counts in the simulator were replaced by those of the Verilog design.
-The total is still **78.1 s**. This uses overlapped folds (explained in section 3), an option of the
-Verilog design. With the option off, which is its default, the total is 79.7 s.
+**Result.** The simulator uses the array cycle counts of the Verilog design. This includes overlapped folds
+(explained in section 3), an option of the Verilog that is off by default and needs a second weight register in
+every PE. With the option off the total is 79.7 s. The simulator's older formulas, which were
+tuned to a figure of the paper, gave the same 78.1 s.
 
 Two separate questions are answered in this report:
 
@@ -18,8 +19,7 @@ The argument for the first question has three steps:
 1. **Count.** Run single operations on the Verilog design and count the clock cycles (section 2).
 2. **Predict.** Write the cycle count as a formula of the operation's size, and confirm that it equals
    the count exactly in all 18 runs (sections 3 and 4).
-3. **Add up.** Use the formulas for every operation of OPT-6.7B, add the DRAM model, and compare the
-   total with the reported one (section 5).
+3. **Add up.** Use the formulas for every operation of OPT-6.7B and add the DRAM model (section 5).
 
 ## 1. Terms
 
@@ -52,9 +52,10 @@ The input values are random. The cycle count depends only on the sizes, not on t
 ## 3. The formulas
 
 A complete OPT-6.7B run takes 39 billion cycles, too many to run in Verilog. Formulas predict the
-cycles of each operation from its size. There are **two sets**.
+cycles of each operation from its size. There are **two sets**. The reported
+results use set A.
 
-### Set A: RTL formulas
+### Set A: RTL formulas (used by default)
 
 These describe the Verilog design (`hardware/sim/rtl_timing.py`).
 
@@ -77,17 +78,17 @@ same time). The final 3 are start and finish.
 array (46 cycles) before the next fold starts. *Overlapped*: the next fold's weights load while the current fold is still running,
 so the 78 cycles are not paid on every fold. This is the RTL option `WS_OVERLAP`.
 
-### Set B: the simulator's original formulas
+### Set B: the simulator's older formulas
 
-These gave the reported 78.1 s (`hardware/sim/array.py`). They were written from the paper's description,
-with two settings calibrated to its Fig. 10: overlapped folds, and a read-out of 4 outputs per cycle.
+The simulator used these until December 2026 (`hardware/sim/array.py`, `timing: model`). They were written from the paper's description,
+with two settings tuned to its Fig. 10: overlapped folds, and a read-out of 4 outputs per cycle.
 
     decode (OS-V):   cycles = tokens × passes × max(steps, r) + r + 7,   r = outputs per pass / 4
     prefill (WS):    cycles = folds × max(tokens, 32) + 66
 
 ### Worked examples
 
-| Operation | Set A, RTL formula | Verilog count | Set B, simulator |
+| Operation | Set A, RTL formula | Verilog count | Set B, older formulas |
 |---|---|---:|---:|
 | Decode Q·Kᵀ, 8192 keys: 136 steps, 2 passes | 1 × 2 × (136 + 41) + 3 = **357** | **357** | 2 × max(136, 1024) + 1024 + 7 = 3,079 |
 | Decode P·V, 8192 values: 8192 steps, 1 pass | 1 × 1 × (8192 + 41) + 3 = **8,236** | **8,236** | 1 × max(8192, 32) + 32 + 7 = 8,231 |
@@ -110,7 +111,7 @@ Together they cover both modes, both fold options and every type of matrix opera
 
 Prefill mode (WS), 6 jobs × 2 options = 12 runs:
 
-| Job | Operation | Tokens | Steps | Outputs | Folds | Verilog, one by one | Verilog, overlapped | Simulator (set B) |
+| Job | Operation | Tokens | Steps | Outputs | Folds | Verilog, one by one | Verilog, overlapped | Older formulas (set B) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
 | 1 | Small test: 4 step groups, 2 output blocks | 8 | 128 | 256 | 8 | 691 | 307 | 322 |
 | 2 | Small test: last step group and output block only partly full | 40 | 49 | 200 | 4 | 475 | 235 | 226 |
@@ -121,7 +122,7 @@ Prefill mode (WS), 6 jobs × 2 options = 12 runs:
 
 Decode mode (OS-V), 6 jobs = 6 runs:
 
-| Job | Operation | Tokens | Steps | Outputs | Passes | Verilog | Simulator (set B) |
+| Job | Operation | Tokens | Steps | Outputs | Passes | Verilog | Older formulas (set B) |
 |---:|---|---:|---:|---:|---:|---:|---:|
 | 7 | Small test: 4 step groups, 2 output blocks | 8 | 128 | 256 | 1 | 1,355 | 1,095 |
 | 8 | Small test: last step group and output block only partly full | 40 | 49 | 200 | 1 | 3,603 | 2,057 |
@@ -130,15 +131,15 @@ Decode mode (OS-V), 6 jobs = 6 runs:
 | 11 | Decode q_proj, full 4096×4096 | 1 | 4,096 | 4,096 | 1 | 4,140 | 5,127 |
 | 12 | Decode fc1, 16384 outputs (cut to 512 inputs) | 1 | 512 | 16,384 | 4 | 2,215 | 5,127 |
 
-**How the simulator compares with the Verilog design:**
+**How the older formulas (set B) compare with the Verilog design:**
 
-* **Prefill:** the simulator assumes overlapped folds. From 32 tokens up it is always 9 cycles below the
+* **Prefill:** set B assumes overlapped folds. From 32 tokens up it is always 9 cycles below the
   overlapped Verilog count, which is at most 0.5 % on the OPT-6.7B operations.
 * **Decode P·V:** 5 cycles apart, less than 0.1 %.
-* **Decode Q·Kᵀ and linear layers:** the simulator counts more cycles than the Verilog design, because
-  it reads out 4 outputs per cycle and the Verilog design reads 128. The latency does not change, because
-  these operations wait for DRAM (section 5).
-* **Jobs 7 and 8:** the simulator counts fewer cycles, because it overlaps consecutive tokens and the
+* **Decode Q·Kᵀ and linear layers:** set B counts more cycles than the Verilog design, because
+  it reads out 4 outputs per cycle and the Verilog design reads 128. The latency of OPT-6.7B does not change,
+  because these operations wait for DRAM (section 5).
+* **Jobs 7 and 8:** set B counts fewer cycles, because it overlaps consecutive tokens and the
   Verilog design does not. Decode handles one token per step, so this case is not in the reported figures.
 
 ## 5. From single operations to 78.1 s
@@ -173,26 +174,26 @@ two sets agree within 0.5 % when folds overlap.
 
 The whole model, OPT-6.7B, W4 KV4, 512 output tokens, 500 MHz:
 
-| Figure | Reported (set B) | RTL formulas (set A), overlapped folds | RTL formulas (set A), folds one by one |
+| Figure | **Reported**: set A, overlapped folds | Set A, folds one by one | Older formulas (set B) |
 |---|---:|---:|---:|
-| Prefill, 8192 tokens | 30.9 s | 30.9 s | 32.5 s |
+| Prefill, 8192 tokens | 30.9 s | 32.5 s | 30.9 s |
 | Decode, 512 tokens | 47.2 s | 47.2 s | 47.2 s |
-| **Total** | **78.1 s** | **78.1 s** | **79.7 s** |
+| **Total** | **78.1 s** | **79.7 s** | **78.1 s** |
 | Decode speed, 8192-token input | 10.9 tok/s | 10.9 tok/s | 10.9 tok/s |
 | Decode speed, 1024-token input | 14.8 tok/s | 14.8 tok/s | 14.8 tok/s |
-| Fig. 10 prefill, WS / OS (paper: 1.30) | 1.43 | 1.43 | 1.37 |
-| Fig. 10 decode, OS-V / OS (paper: 1.49) | 1.52 | 1.53 | 1.53 |
-| Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.54 | 1.55 | 3.82 |
+| Fig. 10 prefill, WS / OS (paper: 1.30) | 1.03 | 0.99 | 1.43 |
+| Fig. 10 decode, OS-V / OS (paper: 1.49) | 1.57 | 1.57 | 1.52 |
+| Fig. 10 decode, OS-V / WS (paper: 1.68) | 1.55 | 3.82 | 1.54 |
 
-OS is a comparison mode of the paper and is not in our RTL, so its cycles come from the simulator in every
-column.
+OS is a comparison mode of the paper and is not in our RTL, so its cycles are an estimate in every column. For set A it is
+built from the same PE: 128 outputs are read out per cycle, and the next fold waits for the read-out.
 
 ## 6. Comparison with the paper
 
 The RTL check compares the simulator with our own Verilog design. It says nothing about the paper, whose
 design files and cycle counts are not published. The comparison with the paper uses its printed results.
 Page numbers are those printed in the paper. All rows are OPT-6.7B with 512 output tokens, and "ours" is
-the simulator (set B). The RTL formulas (set A) with overlapped folds change these values by less than 1 %.
+the simulator with the RTL formulas (set A) and overlapped folds.
 
 **Values printed in the paper:**
 
@@ -204,13 +205,14 @@ the simulator (set B). The RTL formulas (set A) with overlapped folds change the
 | Effective throughput, 8192 tokens: Omni-LUT KV3 | 1.93 TOPS | 1.81 TOPS | −6 % | Table VI (p. 332) |
 | Effective throughput, 8192 tokens: FPE | 0.76 TOPS | 0.74 TOPS | −2 % | Table VI (p. 332) |
 | Effective throughput, 8192 tokens: FIGLUT | 0.96 TOPS | 1.05 TOPS | +9 % | Table VI (p. 332) |
-| Prefill throughput, WS / OS, 4096 tokens | 1.30× | 1.43× | +10 % | Sec. IV-D and Fig. 10 (p. 328) |
-| Decode throughput, OS-V / OS, 4096 tokens | 1.49× | 1.52× | +2 % | Sec. IV-D and Fig. 10 (p. 328) |
-| Decode throughput, OS-V / WS, 4096 tokens | 1.68× | 1.54× | −8 % | Sec. IV-D and Fig. 10 (p. 328) |
+| Prefill throughput, WS / OS, 4096 tokens | 1.30× | 1.03× | −21 % | Sec. IV-D and Fig. 10 (p. 328) |
+| Decode throughput, OS-V / OS, 4096 tokens | 1.49× | 1.57× | +5 % | Sec. IV-D and Fig. 10 (p. 328) |
+| Decode throughput, OS-V / WS, 4096 tokens | 1.68× | 1.55× | −8 % | Sec. IV-D and Fig. 10 (p. 328) |
 
-The three Fig. 10 ratios are **not independent evidence**: two simulator settings, overlapped folds and the
-read-out of 4 outputs per cycle, were chosen to match this figure. Without them the ratios are 1.00×, 1.57×
-and 3.24×. No setting was fitted to the other rows or to the latency table below.
+**Fig. 10.** The two decode ratios are close to the paper's. They are not fully independent evidence, because we chose
+overlapped folds after seeing this figure; without them OS-V / WS is 3.82×. The prefill ratio is **not reproduced**: WS and OS are
+nearly equal here, and the paper does not say what makes OS slower. A read-out of 4 outputs per cycle, tuned to this figure, gave
+1.43×, but our Verilog reads out 128. No setting was fitted to the other rows or to the latency table below.
 
 **Latency in seconds.** Fig. 14(a) prints the seconds of the FPE baseline (116, 149 and 340 s) and the latency
 of the other designs relative to FPE. Their seconds are the product of the two. For 8192 tokens the paper
@@ -219,9 +221,9 @@ prints no latency; it follows from Table VI as energy / average power, for Omni-
 | Input tokens | Design | Paper, relative to FPE | Ours, relative to FPE | Paper, seconds | Ours, seconds | Difference | Where in the paper |
 |---:|---|---:|---:|---:|---:|---:|---|
 | 1024 | Omni-LUT KV4 | 0.33 | 0.34 | 38.3 | 38.3 | 0 % | Fig. 14(a), Sec. VI-C (p. 333) |
-| 4096 | Omni-LUT KV4 | 0.39 | 0.40 | 58.1 | 56.4 | −3 % | Fig. 14(a) |
+| 4096 | Omni-LUT KV4 | 0.39 | 0.40 | 58.1 | 56.2 | −3 % | Fig. 14(a) |
 | **8192** | **Omni-LUT KV4** | – | – | **84.2** | **78.1** | **−7 %** | from Table VI, Sec. VI-B (p. 332) |
-| 16384 | Omni-LUT KV4 | 0.53 | 0.55 | 180.2 | 157.1 | −13 % | Fig. 14(a) |
+| 16384 | Omni-LUT KV4 | 0.53 | 0.55 | 180.2 | 157.2 | −13 % | Fig. 14(a) |
 | 1024 | FPE | 1.00 | 1.00 | 116 | 113.4 | −2 % | Fig. 14(a) |
 | 4096 | FPE | 1.00 | 1.00 | 149 | 142.1 | −5 % | Fig. 14(a) |
 | 16384 | FPE | 1.00 | 1.00 | 340 | 284.9 | −16 % | Fig. 14(a) |
@@ -255,7 +257,7 @@ every value. The paper does not state its operation count. The reported figures 
 | DRAM time | Modelled: 51.2 GB/s peak bandwidth, no refresh |
 | Clock | 500 MHz, the paper's value. With Design Compiler and ASAP7 every block reaches it, without wires (see `hardware/syn/results_dc.md`) |
 | Softmax and LayerNorm unit | Modelled with 64 lanes; 6.6 s, reported separately and not part of the 78.1 s |
-| OS mode, FPE and FIGLUT baselines | Simulator |
+| OS mode, FPE and FIGLUT baselines | Simulator. FIGLUT's lookup array has the size of ours and uses the same WS formula |
 | Area of `WS_OVERLAP` | Estimated at about 1 % of the core from the synthesized FIFO's area per bit |
 
 Effect of the two main assumptions, clock and DRAM bandwidth (set A, overlapped folds):
@@ -264,7 +266,7 @@ Effect of the two main assumptions, clock and DRAM bandwidth (set A, overlapped 
 |---:|---:|---:|---:|
 | **500 MHz** | **100 % (reported)** | **78.1 s** | **10.9 tok/s** |
 | 500 MHz | 90 % | 82.3 s | 10.0 tok/s |
-| 400 MHz | 100 % | 88.0 s | 10.4 tok/s |
+| 400 MHz | 100 % | 88.1 s | 10.4 tok/s |
 | 250 MHz | 100 % | 117.9 s | 9.1 tok/s |
 | 250 MHz | 90 % | 122.2 s | 8.5 tok/s |
 
@@ -274,15 +276,15 @@ die for 280 ns every 3.9 µs, which is 7 % (JESD209-5C Table 240, as transcribed
 ## 8. How to reproduce
 
     python hardware/scripts/run_latency_check.py                                      # section 4, the Verilog runs
-    python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml             # section 5, set B (reported)
-    python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b_rtl.yaml         # section 5, set A
-    python hardware/scripts/sim_fig10.py --config hardware/configs/omni_opt6.7b_rtl.yaml
+    python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml             # section 5, set A (reported)
+    python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b_fig10.yaml       # section 5, set B
     python hardware/scripts/sim_fig10.py                                              # section 6, Fig. 10
+    python hardware/scripts/sim_fig10.py --config hardware/configs/omni_opt6.7b_fig10.yaml   # the same with set B
     python hardware/scripts/sim_compare.py --all                                      # section 6, Table VI
     python results/make_figures.py                                                    # section 6, Fig. 14
 
 The first command needs Verilator 5 and PyTorch. It stops with an error if any run fails, and its
 last line counts the `runs bit-exact with the predicted cycle count`. The raw results are in
 [rtl_vs_sim.json](rtl_vs_sim.json), and the Fig. 14 data in
-[fig9_end_to_end.csv](../figures/fig9_end_to_end.csv). For folds one by one set `rtl_ws_overlap: false` in the RTL config;
+[fig9_end_to_end.csv](../figures/fig9_end_to_end.csv). For folds one by one set `rtl_ws_overlap: false` in the config;
 for section 7 change `freq_mhz` and `dram_gbps`.

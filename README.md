@@ -82,9 +82,9 @@ OPT-6.7B, 4-bit weights and KV cache, 8,192 input and 512 output tokens. Logic e
 | Effective throughput | 1.70 TOPS | 1.78 TOPS | close |
 | Core area | 0.80 mm² | 0.53 mm² | 1.5× larger; about a third is extra hardware, the rest is larger FP arithmetic, cause not separated |
 | Total energy against FPE (FP16 array) | −44 % | −50 % | smaller saving |
-| Total energy against FIGLUT | −31 % | −38 % | smaller saving |
-| Compute energy, FPE / Omni-LUT | 1.82× | 2.55× | smaller saving |
-| Compute energy, FIGLUT / Omni-LUT | 1.18× | 1.46× | smaller saving |
+| Total energy against FIGLUT | −32 % | −38 % | smaller saving |
+| Compute energy, FPE / Omni-LUT | 1.84× | 2.55× | smaller saving |
+| Compute energy, FIGLUT / Omni-LUT | 1.19× | 1.46× | smaller saving |
 
 The paper's compute saving comes from the baselines' arrays running almost empty in decode, not from cheaper operations. How we charge that:
 [hardware/syn/clock_energy.md](hardware/syn/clock_energy.md). Why the savings still differ, and every other claim we checked: [hardware/REFERENCE.md, section 11](hardware/REFERENCE.md#11-claims-of-the-paper-checked).
@@ -191,7 +191,8 @@ paper: [ASSUMPTIONS.md](ASSUMPTIONS.md). These affect reported numbers most:
 
 * No place and route: wires and the clock tree are missing from area and power.
 * DRAM and SRAM energies are calculated with public tools and datasheets. The SRAM value is for 22 nm.
-* The simulator's dataflow model has two settings tuned to the paper's Fig. 10.
+* The simulator takes its array cycles from our Verilog. In prefill the next weights load while the current ones are still used. That is an option of the Verilog and needs a
+  second weight register in every PE; without it the run takes 79.7 s instead of 78.1 s. Nothing is tuned to the paper's Fig. 10 any more.
 * The baselines FPE and FIGLUT are our models of them. Other baselines are quoted from the paper, not rerun.
 
 ## Citation

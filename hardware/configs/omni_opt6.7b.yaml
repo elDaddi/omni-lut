@@ -19,6 +19,7 @@ quant:                       # same names as the Track A configs
 hardware:                    # defaults are the paper's values; see hardware/sim/config.py
   prefill_dataflow: ws
   decode_dataflow: osv
-  # B2 calibration against Fig. 10 (NOT stated in the paper; see hardware/sim/README.md):
-  fold_pipelining: true      # folds overlap (double-buffered weight / psum registers)
-  psum_drain_per_cycle: 4    # OS / OS-V psums leave one per column per cycle
+  # Array cycles: those of our Verilog (hardware/sim/rtl_timing.py, checked against it run by run)
+  timing: rtl
+  rtl_ws_overlap: true       # lut_core #(.WS_OVERLAP(1)): the next weights load while the current fold runs. Needs a second
+                             # weight register per PE. false = lut_core's own default, 79.7 s instead of 78.1 s

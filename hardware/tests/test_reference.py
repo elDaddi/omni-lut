@@ -66,7 +66,7 @@ def test_whole_run(design, row, total, seconds, monkeypatch):
 
 
 @pytest.mark.parametrize("design,row,compute,total", [
-    ("fpe", "FPE", 142.0, 327.6), ("figlut", "FIGLUT", 92.1, 266.7), ("omni", "Omni-LUT KV4", 78.2, 183.1)])
+    ("fpe", "FPE", 142.0, 327.6), ("figlut", "FIGLUT", 92.1, 266.7), ("omni", "Omni-LUT KV4", 77.4, 182.3)])
 def test_whole_run_with_clock(design, row, compute, total, monkeypatch):
     monkeypatch.chdir(os.path.dirname(HW))
     cfg = load_config("hardware/configs/omni_opt6.7b.yaml")

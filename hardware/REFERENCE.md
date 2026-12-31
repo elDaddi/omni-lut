@@ -240,9 +240,9 @@ The paper also uses a simulator (Sec. V-C). Ours is `hardware/sim/`:
    The operation takes the **longer** of the two.
 4. **Energy** = Σ (count × energy per event). The energies are read from a table (`configs/energy_*.yaml`).
 
-**How far it is checked.** The array cycles were replaced by the exact Verilog formulas of section 6, and the total stayed 78.1 s
-([latency_check.md](../results/latency/latency_check.md)). The default formulas have two settings that the paper does not state. We tuned them to its
-Fig. 10: overlapping folds, and a read-out of 4 outputs per cycle.
+**How far it is checked.** The array cycles are the exact Verilog formulas of section 6 ([latency_check.md](../results/latency/latency_check.md)):
+overlapped folds in prefill, and 128 sums read out per cycle in decode. The overlap is an option of the Verilog that needs a second weight register
+in every PE. Without it the total is 79.7 s instead of 78.1 s. The simulator's earlier formulas, with two settings tuned to the paper's Fig. 10, gave the same 78.1 s.
 
 **Energy tables**
 
@@ -318,13 +318,13 @@ registers are clocked every cycle and new weights shift through them. Values and
 |---|---:|---:|---:|---:|
 | FPE | 108.9 | 33.1 | 142.0 (paper 163.3) | **327.6** |
 | FIGLUT | 77.7 | 14.4 | 92.1 (paper 93.4) | **266.7** |
-| Omni-LUT KV4 | 76.7 | 1.4 | 78.2 (paper 64.0) | **183.1** |
+| Omni-LUT KV4 | 76.7 | 0.6 | 77.4 (paper 64.0) | **182.3** |
 
 **Step 4: compare**
 
-* Total against FPE: 183.1 / 327.6 = 0.56, so **−44 %** (paper −50 %). Operations only: −38 %.
-* Total against FIGLUT: 183.1 / 266.7 = 0.69, so **−31 %** (paper −38 %). Operations only: −28 %.
-* 83.8 of the 144.5 J saved against FPE come from DRAM.
+* Total against FPE: 182.3 / 327.6 = 0.56, so **−44 %** (paper −50 %). Operations only: −38 %.
+* Total against FIGLUT: 182.3 / 266.7 = 0.68, so **−32 %** (paper −38 %). Operations only: −28 %.
+* 83.8 of the 145.3 J saved against FPE come from DRAM.
 * The DRAM saving has two causes. The KV cache has 4 bits instead of 16, so 2.32 TB move instead of 4.04 TB. And the run is
   shorter, so standby power is paid for 78 s instead of 178 s.
 * With the assumed memory values and operations only the totals are 257.8, 228.8 and 165.4 J: −36 % and −28 %.
@@ -340,10 +340,10 @@ In the last decode step, one layer (cycles, for all 32 heads; the longer one cou
 
 | Operation | Array | DRAM |
 |---|---:|---:|
-| q_proj (k, v and o_proj are alike) | 5,127 | **82,480** |
-| fc1 (fc2 is alike) | 17,415 | **328,480** |
-| Q·Kᵀ | 131,296 | **185,520** |
-| P·V | **279,776** | 185,040 |
+| q_proj (k, v and o_proj are alike) | 4,140 | **82,480** |
+| fc1 (fc2 is alike) | 16,551 | **328,480** |
+| Q·Kᵀ | 17,088 | **185,520** |
+| P·V | **279,936** | 185,040 |
 
 ## 10. The 8×8 example, start to finish
 
@@ -424,21 +424,21 @@ We do not take a claim as true because it is printed. "Confirmed" means that our
 | Table building adds no stall cycles | One table per cycle, 3 cycles delay | confirmed (Verilog) |
 | Online KV quantization adds no cycles | One vector per cycle. Each vector is ready 15 cycles later; the simulator does not charge this. | confirmed for the rate |
 | Peak 4.1 TOPS (W4) and 5.46 TOPS (KV3) | Same by counting | confirmed |
-| OS-V is 1.49× faster than OS in decode, 1.68× than WS; WS 1.30× than OS in prefill | 1.52×, 1.54×, 1.43× | **not independent**: two simulator settings were tuned to this figure, and OS is not in our Verilog |
+| OS-V is 1.49× faster than OS in decode, 1.68× than WS; WS 1.30× than OS in prefill | 1.57×, 1.55×, 1.03× | decode close; **prefill not reproduced**. OS is not in our Verilog, and overlapping folds were chosen after seeing this figure |
 | Latency about 84 s (64 J / 0.76 W) | 78.1 s | close, 7 % lower |
 | Core area 0.532 mm² | 0.8045 mm² | **1.5× larger** |
-| Compute energy FPE / Omni-LUT = 2.55 | 1.82 (operations only: 1.42) | **smaller saving** |
-| Compute energy FIGLUT / Omni-LUT = 1.46 | 1.18 (operations only: 1.01) | **smaller saving**, and only because idle PEs are clocked |
-| Total energy −50 % vs FPE, −38 % vs FIGLUT | −44 %, −31 % (operations only: −38 %, −28 %) | **smaller saving** |
+| Compute energy FPE / Omni-LUT = 2.55 | 1.84 (operations only: 1.42) | **smaller saving** |
+| Compute energy FIGLUT / Omni-LUT = 1.46 | 1.19 (operations only: 1.01) | **smaller saving**, and only because idle PEs are clocked |
+| Total energy −50 % vs FPE, −38 % vs FIGLUT | −44 %, −32 % (operations only: −38 %, −28 %) | **smaller saving** |
 | Compute energy shares: PE 90.1 %, LGU 5.4 %, FIFO 3.9 %, BQU 0.25 % (Table VII) | 90.2 %, 6.3 %, 1.6 %, 0.14 %, and accumulator 1.7 % | close; FIFO lower |
 
 **Where the paper's compute saving comes from.** Not from cheaper operations. At full load its Table VI gives 1.75 W for FPE and 1.65 to
-1.83 W for Omni-LUT at the same throughput. The saving comes from decode, where the baselines' arrays run 6 to 9 times longer than ours, almost empty.
-We first charged these empty cycles nothing. With their clock and weight shifting, the two ratios rise from 1.42 to 1.82 and from 1.01 to 1.18.
+1.83 W for Omni-LUT at the same throughput. The saving comes from decode, where the baselines' arrays run 8 to 13 times longer than ours, almost empty.
+We first charged these empty cycles nothing. With their clock and weight shifting, the two ratios rise from 1.42 to 1.84 and from 1.01 to 1.19.
 
-**What still differs.** FIGLUT's compute energy now agrees (92 J, paper 93 J). Our Omni-LUT needs 78 J instead of 64 J: the FP32 adder in the RAC is most of
+**What still differs.** FIGLUT's compute energy now agrees (92 J, paper 93 J). Our Omni-LUT needs 77 J instead of 64 J: the FP32 adder in the RAC is most of
 it, and most of its energy is glitches. Our FPE needs 142 J instead of 163 J: the paper's idle array draws more than ours, and the paper does not describe why.
-Without glitches in all designs the compute ratios would be 2.46 and 1.45, close to the paper's 2.55 and 1.46, but the joules only about 0.43 of the paper's.
+Without glitches in all designs the compute ratios would be 2.53 and 1.49, close to the paper's 2.55 and 1.46, but the joules only about 0.43 of the paper's.
 The paper does not say whether it counts glitches ([syn/README.md](syn/README.md#check-energy-without-glitches)).
 With clock gating in all designs the savings would shrink again to about −38 % and −28 %. Details: [syn/clock_energy.md](syn/clock_energy.md).
 
@@ -493,7 +493,7 @@ Not on a chip. Logic: Synopsys PrimeTime calculates it from the synthesized gate
 with the currents of a Micron LPDDR5 datasheet. SRAM: CACTI.
 
 **Why are the paper's savings not reached?**
-We reach −44 % and −31 % instead of −50 % and −38 %. DRAM agrees with the paper; the rest is compute energy, where our Omni-LUT needs 78 J
+We reach −44 % and −32 % instead of −50 % and −38 %. DRAM agrees with the paper; the rest is compute energy, where our Omni-LUT needs 77 J
 (paper 64 J) and our FPE 142 J (paper 163 J). Glitches, which we count, could explain most of the smaller saving at this length, but not the joules.
 See [section 11](#11-claims-of-the-paper-checked).
 

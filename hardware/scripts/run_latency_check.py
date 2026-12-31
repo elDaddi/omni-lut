@@ -4,8 +4,9 @@ Runs the full 32x4x32 lut_core in Verilator on operations of OPT-6.7B size
 (and small ones), checks every output bit for bit against the golden model,
 and compares the measured cycles (start to done) with
   * hardware/sim/rtl_timing.py   must match exactly, or the script fails
-  * the simulator, calibrated    (hardware/configs/omni_opt6.7b.yaml)
-  * the simulator, code defaults
+  * the simulator's older formulas, tuned to Fig. 10 (hardware/configs/omni_opt6.7b_fig10.yaml)
+  * the same formulas untuned (no fold overlap, 128 outputs per cycle)
+The simulator itself uses rtl_timing.py by default, so the first check covers it.
 
     python hardware/scripts/run_latency_check.py            # all cases (~12 min on 4 cores)
     python hardware/scripts/run_latency_check.py --quick    # small cases and attention tiles only
@@ -149,7 +150,8 @@ def main():
         list(ex.map(make_case, names, [list(CASES).index(n) for n in names]))
     modes = {m for n in names for m in CASES[n][6].split()}
     exes = {o: build(o) for o in ((0, 1) if "ovl" in modes else (0,))}
-    cal = load_config(os.path.join(HW, "configs", "omni_opt6.7b.yaml")).hardware
+    cal = load_config(os.path.join(HW, "configs", "omni_opt6.7b_fig10.yaml")).hardware
+    plain = HardwareConfig(timing="model", fold_pipelining=False, psum_drain_per_cycle=128)
 
     def one(job):
         name, mode = job
@@ -163,9 +165,9 @@ def main():
         f = rtl_timing.osv_cycles(M, NS, N) if mode == "osv" else rtl_timing.ws_cycles(M, NS, N, overlap=mode == "ovl")
         row = dict(case=name, what=CASES[name][0], mode=mode, M=M, steps=NS, N=N, bit_exact=bool(m),
                    rtl=int(m.group(1)) if m else None, formula=f, sim_calibrated=sim_cycles(mode, dims, cal),
-                   sim_default=sim_cycles(mode, dims, HardwareConfig()))
+                   sim_default=sim_cycles(mode, dims, plain))
         print(f"{'ok  ' if row['rtl'] == f else 'FAIL'} {name:18s} {mode:4s} M={M:<4d} steps={NS:<6d} N={N:<6d} "
-              f"RTL {row['rtl']}  formula {f}  sim calibrated {row['sim_calibrated']}  default {row['sim_default']}  "
+              f"RTL {row['rtl']}  formula {f}  tuned formulas {row['sim_calibrated']}  untuned {row['sim_default']}  "
               f"({time.time() - t:.0f} s)" + ("" if m else "\n" + r.stdout[-600:] + r.stderr[-300:]), flush=True)
         return row
     jobs = [(n, m) for n in names for m in CASES[n][6].split()]
@@ -179,7 +181,7 @@ def main():
     if a.md:
         label = dict(ws="WS", ovl="WS, overlapped folds", osv="OS-V")
         with open(a.md, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("| Operation | Dataflow | M | LUT steps | N | RTL cycles | Simulator, calibrated | Simulator, code defaults |\n"
+            fh.write("| Operation | Dataflow | M | LUT steps | N | RTL cycles | Older formulas, tuned to Fig. 10 | Older formulas, untuned |\n"
                      "|---|---|---:|---:|---:|---:|---:|---:|\n")
             for r in rows:
                 pc = [f"{r[k]:,.0f} ({100 * (r[k] / r['rtl'] - 1):+.1f} %)" for k in ("sim_calibrated", "sim_default")]

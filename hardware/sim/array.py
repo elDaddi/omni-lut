@@ -43,9 +43,15 @@ Partial sums between WS folds: a reduction longer than 32 steps needs
   write per output and extra fold. The FP16 array of the baselines pays
   the same for its folds.
 
-Two timing knobs are NOT in the paper and were calibrated against Fig. 10
-(see hardware/sim/README.md, "B2 calibration"): fold_pipelining and
-psum_drain_per_cycle. Both are in HardwareConfig.
+Array cycles (HardwareConfig.timing):
+  "rtl" (default)  WS and OS-V take the cycle counts of our Verilog (rtl_timing.py):
+                   overlapped WS folds, 128 sums read out per cycle in OS-V.
+                   OS is not in the Verilog. It uses the formula above with the same
+                   PE: 128 sums per cycle, and the next fold waits for the read-out,
+                   because a PE has only one set of partial-sum registers.
+  "model"          the formulas in this file with fold_pipelining and
+                   psum_drain_per_cycle, once tuned to the paper's Fig. 10. Kept to
+                   compare (hardware/sim/README.md).
 
 The LGU is pipelined and builds one LUT per cycle per row, the same
 rate the PEs consume them, so it never stalls the array (Sec. IV-C).
@@ -168,7 +174,10 @@ def os_(op, hw):
     # the fold's psums out of the PEs at psum_drain_per_cycle outputs/cycle.
     outs = min(op.M, R) * min(op.N, rac * C)
     drain = ceil(outs / hw.psum_drain_per_cycle)
-    cycles = _fold_time(row_tiles * col_tiles, op.steps, R + C - 2, drain, hw)
+    if _rtl(hw):   # not in the Verilog: estimate with its PE, which has no second set of psum registers
+        cycles = row_tiles * col_tiles * (op.steps + R + C - 2 + drain)
+    else:
+        cycles = _fold_time(row_tiles * col_tiles, op.steps, R + C - 2, drain, hw)
     cost = ArrayCost(cycles=cycles)
     cost.lut_builds = op.M * op.steps * col_tiles
     # weights stream down the columns, re-fetched for every row tile, one register hop per row

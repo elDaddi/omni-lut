@@ -20,9 +20,8 @@ ENERGY = "hardware/configs/energy_synth_asap7_mem_clk.yaml"
 # label, hardware overrides, quant overrides, energy table
 CASES = [
     ("reported", {}, {}, ENERGY),
-    ("folds do not overlap", {"fold_pipelining": False}, {}, ENERGY),
-    ("same, with the cycle counts of the Verilog", {"fold_pipelining": False, "timing": "rtl"}, {}, ENERGY),
-    ("128 outputs read out per cycle", {"psum_drain_per_cycle": 128}, {}, ENERGY),
+    ("folds do not overlap", {"rtl_ws_overlap": False, "fold_pipelining": False}, {}, ENERGY),
+    ("old formulas tuned to Fig. 10", {"timing": "model", "fold_pipelining": True, "psum_drain_per_cycle": 4}, {}, ENERGY),
     ("DRAM at 90 % of its peak", {"dram_gbps": 46.08}, {}, ENERGY),
     ("clock 400 MHz", {"freq_mhz": 400}, {}, ENERGY),
     ("full attention square in prefill", {"causal": False}, {}, ENERGY),

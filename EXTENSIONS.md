@@ -35,7 +35,7 @@ cycles, area and energy of the E1 and E2 logic.
 | **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. A second search, over the whole run, picks **one plan for all three models**, which closes 73 % / 108 % / 91 % of the gap ([details](#search-with-whole-run-limits)). |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
 | E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.93× / 0.87×** of KV4 at 2K / 8K / 32K context (0.97× / 0.92× / 0.83× with assumed energies), at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 7.9 % to the core area (0.064 mm²). Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
-| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.52× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. On five newer models it skips 74–96 % of the value rows on top of E1 (E2: 7–49 %). At 32K it needs τ = 11 on Llama-3.1-8B. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
+| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.51× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. On five newer models it skips 74–96 % of the value rows on top of E1 (E2: 7–49 %). At 32K it needs τ = 11 on Llama-3.1-8B. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −29 % (8K context, one request), between −7 % (no glitches) and −29 % (all glitches); −4 % with the old assumed energies. Perplexity within 0.06 % of the paper's FP16 tables on three models. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **2.8× / 5.7× / 7.1× less energy per token** (OPT-6.7B, 1K context). At long contexts it needs a large memory: with 16 requests at 32K, E4 alone uses **36 % more** energy. Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -53,8 +53,8 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 | E4 | 6.28× / 2.62× / 1.48× | −73 % / −25 % / +36 % | −86 % / −58 % / −24 % |
 | E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % |
 | E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −11 % / −35 % / −51 % | −2 % / −11 % / −23 % |
-| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −74 % / −33 % / +4 % | −87 % / −66 % / −41 % |
-| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −61 % / −35 % | −88 % / −70 % / −48 % |
+| E1 + E2 + E4 | 6.78× / 3.72× / 2.33× | −74 % / −33 % / +4 % | −87 % / −66 % / −41 % |
+| E1 + E2 + E3 + E4 | 6.78× / 3.72× / 2.33× | −84 % / −61 % / −35 % | −88 % / −70 % / −48 % |
 
 * **E1 and E2** read less of the KV cache, so they help more as the context grows. At short
   contexts decode time is mostly reading the weights, which they do not change.
@@ -66,7 +66,7 @@ batch 1. Rows with E4 serve 16 requests together and are counted per request.
 * **E4** gives the largest gain in speed, and only when several requests run together. It pays with memory: the KV caches of all
   requests must fit. The simulator charges standby power for the memory a run needs, in steps of 8 GB. At 8K context 16 requests need 24 GB. At
   32K they need 80 GB, and **E4 alone then costs 36 % more energy than KV4**; all four together still save 35 %.
-* **With 8 requests**, E4 gives 2.22× the decode speed and −26 % energy at 8K, all four together 2.97× and −61 %. At 32K, E4 alone is at +12 %
+* **With 8 requests**, E4 gives 2.22× the decode speed and −26 % energy at 8K, all four together 2.96× and −61 %. At 32K, E4 alone is at +12 %
   and all four at −46 %.
 * These are simulator estimates. The share of rows that E2 skips was measured on OPT-6.7B with 2K tokens
   and applied at every context length: 33.3 % for the rows with E1 and E2 together, 54.0 % for the rows
@@ -205,7 +205,7 @@ the other tables, because every scored token has at least 1,024 tokens before it
 | LLaMA2-7B | 4.84 | 5.01 | 5.27 | 5.09 | **5.03** | 5.04 | 34.6 % |
 
 The searched plan closes 73 % / 108 % / 91 % of the KV3→KV4 gap (hand-set: 55 % / 77 % / 69 %), so on OPT-6.7B it is better than KV4. Speed and energy are those of the
-hand-set plan: decode 1.07× and total energy −5 % at 8K on OPT-6.7B, with E2 1.13× and −7 %, all four with 16 requests 3.79× and −61 %. On OPT-6.7B
+hand-set plan: decode 1.07× and total energy −5 % at 8K on OPT-6.7B, with E2 1.13× and −7 %, all four with 16 requests 3.78× and −61 %. On OPT-6.7B
 the search also found a plan with 2.17 bits (`b3 s1x8 r16x6 r32x4 o2 p2`) that is better than KV3: 9.88 against 10.12.
 The proxy ranks the plans less well on OPT-6.7B (Spearman 0.65; 0.88 on OPT-1.3B, 0.93 on LLaMA2-7B). The 3-plane prefill is checked in the golden model, not in the Verilog.
 
@@ -302,32 +302,35 @@ together with E4, hand-set E1 plan. Speed relative to KV4 with one request, deco
 
 | Model | Input | E1 | E2 | E1 + E2 | E4 | E2 + E3 + E4 | All four |
 |---|---|---|---|---|---|---|---|
-| LLaMA3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.64× / 2.56× | 4.21× / 2.79× | 3.74× / 2.62× |
-| LLaMA3-8B | 8K | 1.04× / 1.04× | 1.17× / 1.09× | 1.07× / 1.05× | 2.39× / 1.53× | 3.64× / 1.76× | 2.83× / 1.66× |
-| Llama-3.1-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.64× / 2.56× | 4.20× / 2.78× | 3.73× / 2.61× |
-| Llama-3.1-8B | 8K | 1.04× / 1.04× | 1.16× / 1.09× | 1.06× / 1.05× | 2.39× / 1.53× | 3.60× / 1.75× | 2.79× / 1.65× |
-| Llama-3.1-8B | 32K | 1.12× / 1.10× | 1.60× / 1.13× | 1.28× / 1.15× | 1.54× / 1.12× | 3.64× / 1.27× | 2.30× / 1.30× |
-| Qwen3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.52× / 2.52× | 4.05× / 2.73× | 3.67× / 2.59× |
-| Qwen3-8B | 8K | 1.05× / 1.04× | 1.16× / 1.09× | 1.09× / 1.07× | 2.28× / 1.51× | 3.36× / 1.72× | 2.83× / 1.67× |
-| Qwen3-8B | 32K | 1.12× / 1.11× | 1.59× / 1.13× | 1.37× / 1.18× | 1.48× / 1.11× | 3.31× / 1.26× | 2.48× / 1.33× |
-| Qwen3-4B | 2K | 1.02× / 1.02× | 1.07× / 1.06× | 1.02× / 1.02× | 2.89× / 2.24× | 3.57× / 2.57× | 3.07× / 2.35× |
-| Qwen3-4B | 8K | 1.07× / 1.07× | 1.28× / 1.15× | 1.15× / 1.11× | 1.79× / 1.38× | 2.93× / 1.69× | 2.33× / 1.61× |
-| Mistral-7B | 2K | 1.01× / 1.01× | 1.03× / 1.03× | 1.02× / 1.02× | 3.64× / 2.56× | 4.12× / 2.75× | 3.87× / 2.67× |
+| LLaMA3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.85× / 2.63× | 4.54× / 2.89× | 4.00× / 2.71× |
+| LLaMA3-8B | 8K | 1.05× / 1.04× | 1.18× / 1.10× | 1.08× / 1.06× | 2.62× / 1.56× | 4.41× / 1.81× | 3.26× / 1.71× |
+| Llama-3.1-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.85× / 2.63× | 4.53× / 2.88× | 4.00× / 2.70× |
+| Llama-3.1-8B | 8K | 1.05× / 1.04× | 1.18× / 1.10× | 1.08× / 1.06× | 2.62× / 1.56× | 4.35× / 1.80× | 3.21× / 1.70× |
+| Llama-3.1-8B | 32K | 1.15× / 1.11× | 1.68× / 1.13× | 1.34× / 1.16× | 1.59× / 1.12× | 4.51× / 1.28× | 2.66× / 1.32× |
+| Qwen3-8B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.01× / 1.01× | 3.75× / 2.60× | 4.39× / 2.84× | 3.96× / 2.69× |
+| Qwen3-8B | 8K | 1.06× / 1.05× | 1.18× / 1.10× | 1.11× / 1.08× | 2.50× / 1.54× | 4.06× / 1.78× | 3.31× / 1.73× |
+| Qwen3-8B | 32K | 1.16× / 1.12× | 1.68× / 1.13× | 1.46× / 1.19× | 1.53× / 1.11× | 4.03× / 1.27× | 2.95× / 1.35× |
+| Qwen3-4B | 2K | 1.02× / 1.02× | 1.08× / 1.06× | 1.03× / 1.03× | 3.14× / 2.35× | 4.04× / 2.73× | 3.41× / 2.49× |
+| Qwen3-4B | 8K | 1.09× / 1.08× | 1.32× / 1.17× | 1.18× / 1.13× | 1.96× / 1.41× | 3.74× / 1.78× | 2.80× / 1.69× |
+| Mistral-7B | 2K | 1.01× / 1.01× | 1.04× / 1.03× | 1.02× / 1.02× | 3.85× / 2.63× | 4.43× / 2.85× | 4.16× / 2.76× |
+
+These speeds use the array cycles of our Verilog, which reads out 128 sums per cycle. The simulator's earlier formulas read out 4 per cycle. That held up Q·Kᵀ
+on these models, whose keys are shared by several query heads, so older versions of this table showed smaller gains for E4. OPT-6.7B is not affected.
 
 Total energy per request, main table / assumed energies:
 
 | Model | Input | E1 + E2 | E3 | E2 + E3 + E4 | All four |
 |---|---|---|---|---|---|
 | LLaMA3-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
-| LLaMA3-8B | 8K | −3 % / −2 % | −32 % / −4 % | −67 % / −72 % | −67 % / −71 % |
+| LLaMA3-8B | 8K | −3 % / −2 % | −32 % / −4 % | −68 % / −72 % | −68 % / −72 % |
 | Llama-3.1-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
-| Llama-3.1-8B | 8K | −3 % / −2 % | −32 % / −4 % | −67 % / −72 % | −67 % / −71 % |
+| Llama-3.1-8B | 8K | −3 % / −2 % | −32 % / −4 % | −68 % / −72 % | −67 % / −71 % |
 | Llama-3.1-8B | 32K | −10 % / −9 % | −47 % / −12 % | −55 % / −50 % | −57 % / −51 % |
-| Qwen3-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −81 % |
-| Qwen3-8B | 8K | −4 % / −3 % | −32 % / −4 % | −67 % / −71 % | −67 % / −71 % |
-| Qwen3-8B | 32K | −11 % / −10 % | −47 % / −12 % | −54 % / −49 % | −58 % / −51 % |
-| Qwen3-4B | 2K | −2 % / −1 % | −16 % / −1 % | −75 % / −80 % | −75 % / −80 % |
-| Qwen3-4B | 8K | −7 % / −5 % | −32 % / −4 % | −65 % / −67 % | −65 % / −67 % |
+| Qwen3-8B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
+| Qwen3-8B | 8K | −4 % / −3 % | −32 % / −4 % | −67 % / −71 % | −68 % / −71 % |
+| Qwen3-8B | 32K | −11 % / −10 % | −47 % / −12 % | −54 % / −49 % | −58 % / −52 % |
+| Qwen3-4B | 2K | −2 % / −1 % | −16 % / −1 % | −76 % / −80 % | −75 % / −80 % |
+| Qwen3-4B | 8K | −7 % / −5 % | −33 % / −4 % | −65 % / −68 % | −66 % / −68 % |
 | Mistral-7B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
 
 With E2's bound rule, **E2 + E3 + E4 decodes faster than all four** on these models, because adding E1 lowers the share of skipped value
@@ -371,21 +374,21 @@ Simulator with these shares, 8 requests together with E4. "All four" uses the au
 
 | Model | Input | Decode speed, E1 + E2 | E2 + E3 + E4 | All four | Whole run, E2 + E3 + E4 | All four | Total energy, E2 + E3 + E4 | All four |
 |---|---|---|---|---|---|---|---|---|
-| LLaMA3-8B | 2K | 1.05× | 4.45× | 4.37× | 2.87× | 2.86× | −77 % | −78 % |
-| LLaMA3-8B | 8K | 1.20× | 4.01× | 3.98× | 1.80× | 1.85× | −68 % | −69 % |
-| Llama-3.1-8B | 2K | 1.05× | 4.45× | 4.36× | 2.87× | 2.86× | −77 % | −78 % |
-| Llama-3.1-8B | 8K | 1.20× | 3.98× | 3.96× | 1.80× | 1.84× | −68 % | −69 % |
-| Llama-3.1-8B | 32K | 1.70× | 4.18× | 4.20× | 1.29× | 1.41× | −55 % | −59 % |
-| Qwen3-8B | 2K | 1.05× | 4.33× | 4.25× | 2.84× | 2.82× | −77 % | −77 % |
-| Qwen3-8B | 8K | 1.21× | 3.82× | 3.82× | 1.79× | 1.84× | −67 % | −69 % |
-| Qwen3-8B | 32K | 1.76× | 4.06× | 4.11× | 1.29× | 1.42× | −55 % | −59 % |
-| Qwen3-4B | 2K | 1.09× | 3.96× | 3.84× | 2.73× | 2.71× | −76 % | −77 % |
-| Qwen3-4B | 8K | 1.36× | 3.44× | 3.44× | 1.79× | 1.86× | −66 % | −68 % |
-| Mistral-7B | 2K | 1.04× | 4.38× | 4.31× | 2.85× | 2.84× | −77 % | −78 % |
+| LLaMA3-8B | 2K | 1.05× | 4.81× | 4.73× | 2.97× | 2.96× | −78 % | −78 % |
+| LLaMA3-8B | 8K | 1.22× | 4.93× | 5.03× | 1.86× | 1.92× | −68 % | −69 % |
+| Llama-3.1-8B | 2K | 1.05× | 4.80× | 4.73× | 2.97× | 2.96× | −78 % | −78 % |
+| Llama-3.1-8B | 8K | 1.22× | 4.89× | 5.00× | 1.85× | 1.91× | −68 % | −69 % |
+| Llama-3.1-8B | 32K | 1.84× | 5.29× | 5.86× | 1.30× | 1.43× | −55 % | −59 % |
+| Qwen3-8B | 2K | 1.05× | 4.70× | 4.64× | 2.94× | 2.94× | −77 % | −78 % |
+| Qwen3-8B | 8K | 1.24× | 4.72× | 4.88× | 1.85× | 1.91× | −68 % | −69 % |
+| Qwen3-8B | 32K | 1.92× | 5.16× | 5.79× | 1.30× | 1.44× | −55 % | −59 % |
+| Qwen3-4B | 2K | 1.10× | 4.52× | 4.42× | 2.91× | 2.90× | −76 % | −77 % |
+| Qwen3-4B | 8K | 1.44× | 4.64× | 4.87× | 1.88× | 1.99× | −66 % | −69 % |
+| Mistral-7B | 2K | 1.05× | 4.71× | 4.66× | 2.94× | 2.94× | −78 % | −78 % |
 
-**With the simple version E1 no longer slows down the combination.** At 8K and 32K all four decode as fast as E2 + E3 + E4 (within 1 %) and are ahead on the
-whole run and on energy; at 2K they are 2–3 % behind in decode. At 32K with τ = 11 (hand-set plan) all four decode at 3.67× on Llama-3.1-8B and
-3.46× on Qwen3-8B, with 59 % less energy. The hand-set plan gives the same speeds within 0.04×. The PPL runs give the first and newest tokens their extra planes in prompt
+**With the simple version E1 no longer slows down the combination.** At 8K and 32K all four are ahead of E2 + E3 + E4: 2 to 12 % in decode, and also on the
+whole run and on energy. At 2K they are 1–2 % behind in decode. At 32K with τ = 11 (hand-set plan) all four decode at 4.78× on Llama-3.1-8B and
+4.48× on Qwen3-8B, with 59 % less energy. The hand-set plan gives the same speeds within 0.03×. The PPL runs give the first and newest tokens their extra planes in prompt
 queries too, the simulated prefill does not.
 
 Data: `hpc21_e2_simple_prajna.log`, `combinations_e2_simple_more_models.json` in `results/extensions/` (also with 16 requests); configs `software/configs/e2_final_*.yaml`;
@@ -425,9 +428,9 @@ Simulator, OPT-6.7B, one request, relative to KV4, at 1K / 8K / 32K input tokens
 | E2 | 1.02× / 1.11× / 1.26× | −1 % / −4 % / −4 % | −1 % / −6 % / −9 % | 6.5 % |
 | E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −5 % / −5 % | −2 % / −8 % / −12 % | 0.2 % |
 | E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % | 7.9 % |
-| E1 + E2 simple version | 1.03× / 1.19× / 1.52× | −2 % / −9 % / −14 % | −2 % / −12 % / −22 % | 1.6 % |
+| E1 + E2 simple version | 1.03× / 1.19× / 1.51× | −2 % / −9 % / −14 % | −2 % / −12 % / −22 % | 1.6 % |
 
-With 16 requests, all four extensions together go from 3.72× to 4.52× decode speed at 8K and from 2.33× to 2.97× at 32K.
+With 16 requests, all four extensions together go from 3.72× to 4.51× decode speed at 8K and from 2.33× to 2.97× at 32K.
 On five newer models at up to 32K tokens it skips 74–96 % of the rows: [results](#the-e2-simple-version-on-these-models).
 
 The gain is small at 8K and grows with context. E2 stays the default: its bound from the lookup table
@@ -481,7 +484,7 @@ Code: `software/omnilut/lut/fixed.py`, `hardware/rtl/fix/`, RTL parameter `INT_L
 ### E4: Batched decode in weight-stationary mode
 
 The paper decodes in OS-V mode, which re-reads every weight for each request, so
-batching gains nothing. Letting each kernel pick WS, OS or OS-V means batched decode
+batching gains nothing. Letting each kernel pick WS or OS-V means batched decode
 linears run in the existing WS mode and read each weight once per step. Both modes are
 in the RTL. The speedups use overlapped WS folds, the RTL option `WS_OVERLAP`; the array
 cycles are verified against the RTL ([latency validation](results/extensions/latency/latency_check_extensions.md)).

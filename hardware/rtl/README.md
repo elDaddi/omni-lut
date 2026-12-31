@@ -78,8 +78,8 @@ Cycle counts from `tb_core` (32×4 array): decode Q·Kᵀ with 64 keys and 64 st
 fold loads its weights, streams and empties before the next one starts. With the option,
 every PE has a second weight register: the next fold's weights are written into it, one
 row per cycle, while the current fold streams, and the swap travels with the new fold's
-first LUT. A fold then starts every max(M, 32) cycles, which is what the simulator's
-`fold_pipelining` assumes. Cost: 128 more register bits per PE, about 1 % of the core
+first LUT. A fold then starts every max(M, 32) cycles, which is what the simulator
+assumes (`rtl_ws_overlap: true`). Cost: 128 more register bits per PE, about 1 % of the core
 (estimated from the synthesized FIFO's area per bit, not synthesized).
 
 **Latency validation.** `python hardware/scripts/run_latency_check.py` runs the full 32×4×32
@@ -138,9 +138,9 @@ Buffers are modelled as banked memories (a whole key column or value row segment
 * Step order: groups in order, planes 0..b−1 within a group, AS-Bit rows packed so empty
   (group, plane) steps are skipped.
 * No fold overlap in WS by default (the next fold's weights load after the current fold);
-  `WS_OVERLAP = 1` overlaps them, as the simulator's `fold_pipelining` does.
+  `WS_OVERLAP = 1` overlaps them. All reported run times assume this option (`rtl_ws_overlap: true`).
 * The OS-V output line of a row is 4 × FP32 wide, so the array sends 128 outputs per cycle. The paper does
-  not give the width (the simulator's calibrated `psum_drain_per_cycle = 4` is slower).
+  not give the width. The simulator uses the same 128.
 * PEs that hold no output columns are gated (no LUT load).
 * RAC read + FP32 add is one combinational path, registered once. With Design Compiler it
   meets 500 MHz without wires and with no margin (see `hardware/syn/README.md`).

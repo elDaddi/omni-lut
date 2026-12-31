@@ -147,8 +147,8 @@ numbers of this repository do not use it**, because the paper does not say wheth
 | RAC, one lookup and add | 0.81 pJ | 0.56 pJ (−31 %) |
 | Area of one FPE PE | 274.8 µm² | 201.4 µm² |
 | Area of one RAC | 137.5 µm² | 143.4 µm² |
-| Total energy FPE / FIGLUT / Omni-LUT KV4 | 326 / 266 / 183 J | 282 / 248 / 166 J |
-| Omni-LUT against FPE / FIGLUT | −44 % / −31 % | −41 % / −33 % |
+| Total energy FPE / FIGLUT / Omni-LUT KV4 | 326 / 266 / 182 J | 282 / 248 / 165 J |
+| Omni-LUT against FPE / FIGLUT | −44 % / −32 % | −41 % / −33 % |
 
 Totals: simulated, OPT-6.7B, 8,192 input and 512 output tokens, idle energies from Synopsys ([clock_energy.md](clock_energy.md)).
 With the register only in the PEs of the FP16 array, the savings would be −35 % and −30 %.
@@ -163,16 +163,16 @@ delays. Clock of idle units, SRAM and DRAM stay the same. **The main numbers of 
 |---|---:|---:|---:|
 | Compute energy FPE | 142.0 J | 69.4 J | 163.3 J |
 | Compute energy FIGLUT | 92.1 J | 41.0 J | 93.4 J |
-| Compute energy Omni-LUT KV4 | 78.2 J | 28.3 J | 64.0 J |
-| Compute ratio FPE / Omni-LUT | 1.82× | 2.46× | 2.55× |
-| Compute ratio FIGLUT / Omni-LUT | 1.18× | 1.45× | 1.46× |
-| Total energy against FPE / FIGLUT | −44 % / −31 % | −48 % / −38 % | −50 % / −38 % |
+| Compute energy Omni-LUT KV4 | 77.4 J | 27.5 J | 64.0 J |
+| Compute ratio FPE / Omni-LUT | 1.84× | 2.53× | 2.55× |
+| Compute ratio FIGLUT / Omni-LUT | 1.19× | 1.49× | 1.46× |
+| Total energy against FPE / FIGLUT | −44 % / −32 % | −48 % / −39 % | −50 % / −38 % |
 | The same at 32,768 input tokens | −47 % / −40 % | −55 % / −51 % | −46 % / −41 % |
 
 * **For the paper leaving glitches out:** at 8,192 tokens the ratios and savings nearly match without them. The operations of all designs become
   about 3 times cheaper, but the clock and weight shifting of the baselines' arrays stay (38 of FPE's 69 J), so they weigh more.
 * **Against:** without glitches the joules are only 0.42 to 0.44 of the paper's, for all three designs. With glitches FIGLUT agrees and the other two are
-  within 13 to 22 %. At 32,768 tokens the savings match with glitches and are too large without them.
+  within 13 to 21 %. At 32,768 tokens the savings match with glitches and are too large without them.
 * So the check does not show what the paper did. It shows that glitches could explain most of why our saving is smaller at 8,192 tokens.
 
 Reproduce: `python hardware/scripts/sim_compare.py --energy hardware/configs/energy_synth_asap7_mem_clk_noglitch.yaml` (add `--fig11` for other lengths).

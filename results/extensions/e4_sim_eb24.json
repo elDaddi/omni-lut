@@ -4,154 +4,154 @@
   {
    "setting": "B=1 paper OPT-6.7B 8K/512 KV4",
    "table": "synth_asap7_mem",
-   "base_j": 181.64812468839202,
-   "e4_j": 128.59796641803686,
-   "compute_share_base": 0.42233657927696877,
-   "compute_share_e4": 0.18421374221944037
+   "base_j": 181.65523952400062,
+   "e4_j": 128.60507396651076,
+   "compute_share_base": 0.4223200377484066,
+   "compute_share_e4": 0.1842035613761657
   },
   {
    "setting": "B=1 paper OPT-6.7B 8K/512 KV4",
    "table": "pratyush",
-   "base_j": 102.21938660198809,
-   "e4_j": 98.57430346871412,
-   "compute_share_base": 0.05655326220285325,
-   "compute_share_e4": 0.02166646442620765
+   "base_j": 102.2218576547881,
+   "e4_j": 98.57677452151412,
+   "compute_share_base": 0.05655189511659477,
+   "compute_share_e4": 0.021665921306615366
   },
   {
    "setting": "B=1 paper OPT-6.7B 8K/512 KV3",
    "table": "synth_asap7_mem",
-   "base_j": 172.43582058165228,
-   "e4_j": 121.33843376154347,
-   "compute_share_base": 0.42847051164012434,
-   "compute_share_e4": 0.18796939423935985
+   "base_j": 172.4429354172609,
+   "e4_j": 121.34554131001738,
+   "compute_share_base": 0.42845283334413564,
+   "compute_share_e4": 0.1879583843450799
   },
   {
    "setting": "B=1 paper OPT-6.7B 8K/512 KV3",
    "table": "pratyush",
-   "base_j": 96.05434632423834,
-   "e4_j": 92.54547608867144,
-   "compute_share_base": 0.05795783987881801,
-   "compute_share_e4": 0.02224022475594338
+   "base_j": 96.05681737703834,
+   "e4_j": 92.54794714147144,
+   "compute_share_base": 0.05795634891871308,
+   "compute_share_e4": 0.022239630936508662
   },
   {
    "setting": "B=4 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 35.01604469004154,
-   "e4_j": 26.825668253775486,
-   "decode_compute_share_base": 0.15853397045213638,
-   "decode_compute_share_e4": 0.05506772515732964,
-   "base_decode_mj_tok": 49.43554611027081,
-   "e4_decode_mj_tok": 44.01329977261419
+   "base_j": 35.01739175676288,
+   "e4_j": 26.82701394080836,
+   "decode_compute_share_base": 0.1585261999285224,
+   "decode_compute_share_e4": 0.05506469662054566,
+   "base_decode_mj_tok": 49.43796930642761,
+   "e4_decode_mj_tok": 44.01572048689259
   },
   {
    "setting": "B=4 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 22.13378299566285,
-   "e4_j": 21.568859776131053,
-   "decode_compute_share_base": 0.014908850443544305,
-   "decode_compute_share_e4": 0.00565430367285679,
-   "base_decode_mj_tok": 40.105375220991995,
-   "e4_decode_mj_tok": 39.732107581669375
+   "base_j": 22.134250845262848,
+   "e4_j": 21.569327625731056,
+   "decode_compute_share_base": 0.014908537592083163,
+   "decode_compute_share_e4": 0.005654183906716367,
+   "base_decode_mj_tok": 40.106216820991996,
+   "e4_decode_mj_tok": 39.73294918166937
   },
   {
    "setting": "B=16 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 22.098792470070183,
-   "e4_j": 13.911266570879349,
-   "decode_compute_share_base": 0.3230497664486162,
-   "decode_compute_share_e4": 0.12846947653100602,
-   "base_decode_mj_tok": 24.245123759805303,
-   "e4_decode_mj_tok": 18.828444874636677
+   "base_j": 22.100383475710338,
+   "e4_j": 13.912855946984678,
+   "decode_compute_share_base": 0.32301113049426744,
+   "decode_compute_share_e4": 0.12844971265101984,
+   "base_decode_mj_tok": 24.248023763570906,
+   "e4_decode_mj_tok": 18.831341908169478
   },
   {
    "setting": "B=16 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 9.857776159358462,
-   "e4_j": 9.29285293982667,
-   "decode_compute_share_base": 0.03667440058923309,
-   "decode_compute_share_e4": 0.013914251647844707,
-   "base_decode_mj_tok": 16.171858119423998,
-   "e4_decode_mj_tok": 15.798590480101373
+   "base_j": 9.858328731358462,
+   "e4_j": 9.29340551182667,
+   "decode_compute_share_base": 0.036672116611994425,
+   "decode_compute_share_e4": 0.013913364635748358,
+   "base_decode_mj_tok": 16.172865319423998,
+   "e4_decode_mj_tok": 15.799597680101373
   },
   {
    "setting": "B=64 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 20.101188526901176,
-   "e4_j": 11.914137777131224,
-   "decode_compute_share_base": 0.4025022792002751,
-   "decode_compute_share_e4": 0.17219312031417527,
-   "base_decode_mj_tok": 19.456221773776093,
-   "e4_decode_mj_tok": 14.040470914135875
+   "base_j": 20.103592681190534,
+   "e4_j": 11.916540268414018,
+   "decode_compute_share_base": 0.4024115098569223,
+   "decode_compute_share_e4": 0.17213935214082576,
+   "base_decode_mj_tok": 19.460610387002294,
+   "e4_decode_mj_tok": 14.044856491661475
   },
   {
    "setting": "B=64 M5 OPT-6.7B 1024/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 6.869305087082366,
-   "e4_j": 6.304381867550575,
-   "decode_compute_share_base": 0.057210387963657794,
-   "decode_compute_share_e4": 0.021922051298978014,
-   "base_decode_mj_tok": 10.345765244031998,
-   "e4_decode_mj_tok": 9.972497604709373
+   "base_j": 6.869869009282366,
+   "e4_j": 6.304945789750575,
+   "decode_compute_share_base": 0.057204696116530646,
+   "decode_compute_share_e4": 0.021919788653115974,
+   "base_decode_mj_tok": 10.346794644031997,
+   "e4_decode_mj_tok": 9.973527004709373
   },
   {
    "setting": "B=4 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 136.00931530977138,
-   "e4_j": 82.79580509629788,
-   "decode_compute_share_base": 0.11153750048220928,
-   "decode_compute_share_e4": 0.038064569251092105,
-   "base_decode_mj_tok": 91.38540593159318,
-   "e4_decode_mj_tok": 84.38877951104786
+   "base_j": 136.01616050722208,
+   "e4_j": 82.80264328278184,
+   "decode_compute_share_base": 0.11153454300696243,
+   "decode_compute_share_e4": 0.03806347739025778,
+   "base_decode_mj_tok": 91.38782912774998,
+   "e4_decode_mj_tok": 84.39120022532624
   },
   {
    "setting": "B=4 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 55.28428495804621,
-   "e4_j": 51.616688252934736,
-   "decode_compute_share_base": 0.009727563874599852,
-   "decode_compute_share_e4": 0.003787645208034597,
-   "base_decode_mj_tok": 79.035466368256,
-   "e4_decode_mj_tok": 78.56421720160665
+   "base_j": 55.28666236284621,
+   "e4_j": 51.61906565773474,
+   "decode_compute_share_base": 0.009727460292866755,
+   "decode_compute_share_e4": 0.0037876046342444707,
+   "base_decode_mj_tok": 79.03630796825598,
+   "e4_decode_mj_tok": 78.56505880160667
   },
   {
    "setting": "B=16 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 136.6331145679952,
-   "e4_j": 83.42245489159694,
-   "decode_compute_share_base": 0.13416025832242806,
-   "decode_compute_share_e4": 0.0465186584014225,
-   "base_decode_mj_tok": 75.93953714272766,
-   "e4_decode_mj_tok": 68.94847817467031
+   "base_j": 136.64701887245434,
+   "e4_j": 83.43635193524295,
+   "decode_compute_share_base": 0.1341502103620871,
+   "decode_compute_share_e4": 0.04651482314556607,
+   "base_decode_mj_tok": 75.94522507609327,
+   "e4_decode_mj_tok": 68.95416313780312
   },
   {
    "setting": "B=16 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 43.008278121741824,
-   "e4_j": 39.34068141663035,
-   "decode_compute_share_base": 0.013865039611400294,
-   "decode_compute_share_e4": 0.00535855374473679,
-   "base_decode_mj_tok": 55.101949266687996,
-   "e4_decode_mj_tok": 54.63070010003865
+   "base_j": 43.01074024894183,
+   "e4_j": 39.34314354383035,
+   "decode_compute_share_base": 0.013864786179120212,
+   "decode_compute_share_e4": 0.005358454953474381,
+   "base_decode_mj_tok": 55.10295646668799,
+   "e4_decode_mj_tok": 54.631707300038656
   },
   {
    "setting": "B=64 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "synth_asap7_mem",
-   "base_j": 179.02241302748854,
-   "e4_j": 125.81222850051115,
-   "decode_compute_share_base": 0.10158321078093609,
-   "decode_compute_share_e4": 0.03436761610475137,
-   "base_decode_mj_tok": 100.28094093589837,
-   "e4_decode_mj_tok": 93.29080999336944
+   "base_j": 179.0603444786769,
+   "e4_j": 125.85015265741465,
+   "decode_compute_share_base": 0.10156722216574615,
+   "decode_compute_share_e4": 0.03436180271784293,
+   "base_decode_mj_tok": 100.29672706592457,
+   "e4_decode_mj_tok": 93.30659308769503
   },
   {
    "setting": "B=64 M5 OPT-6.7B 8192/512 KV4 (per req)",
    "table": "pratyush",
-   "base_j": 40.019807049465726,
-   "e4_j": 36.35221034435425,
-   "decode_compute_share_base": 0.015479847648690183,
-   "decode_compute_share_e4": 0.005973484874178606,
-   "base_decode_mj_tok": 49.275856391295996,
-   "e4_decode_mj_tok": 48.804607224646645
+   "base_j": 40.02228052686573,
+   "e4_j": 36.35468382175425,
+   "decode_compute_share_base": 0.015479524272833256,
+   "decode_compute_share_e4": 0.005973358882474476,
+   "base_decode_mj_tok": 49.276885791295996,
+   "e4_decode_mj_tok": 48.80563662464665
   }
  ]
 }

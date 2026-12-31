@@ -4,9 +4,10 @@ import os
 
 import pytest
 
-from sim import rtl_timing
+from sim import array, rtl_timing
 from sim.config import HardwareConfig, load_config
 from sim.simulate import run
+from sim.workload import GemmOp
 
 CFG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "configs")
 MEASURED = [  # mode, M, LUT steps, N, cycles
@@ -23,13 +24,19 @@ def test_closed_forms_match_rtl(mode, M, NS, N, cycles):
     assert got == cycles
 
 
-def test_default_is_the_calibrated_model():
-    assert HardwareConfig().timing == "model"
+@pytest.mark.parametrize("name", ["omni_opt6.7b.yaml", "omni_opt6.7b_rtl.yaml", "omni_kv3_opt6.7b.yaml", None])
+def test_default_is_the_verilog(name):
+    hw = load_config(os.path.join(CFG, name)).hardware if name else HardwareConfig()
+    assert hw.timing == "rtl" and hw.rtl_ws_overlap
+    for mode, M, NS, N, cycles in MEASURED:
+        if mode != "ws":
+            op = GemmOp("x", "AW", "prefill", M, NS, N, NS, NS)
+            assert array.run_op(op, hw, "osv" if mode == "osv" else "ws").cycles == cycles
 
 
-def test_calibrated_totals_agree_with_rtl_timing():
-    cal = run(os.path.join(CFG, "omni_opt6.7b.yaml"))
-    cfg = load_config(os.path.join(CFG, "omni_opt6.7b_rtl.yaml"))
+def test_tuned_formulas_agree_with_the_verilog():
+    cal = run(os.path.join(CFG, "omni_opt6.7b_fig10.yaml"))
+    cfg = load_config(os.path.join(CFG, "omni_opt6.7b.yaml"))
     rtl = run(cfg)
     for a, b in ((cal.prefill, rtl.prefill), (cal.decode, rtl.decode)):
         assert abs(a.latency_cycles / b.latency_cycles - 1) < 0.002

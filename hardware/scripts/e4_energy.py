@@ -106,8 +106,7 @@ def main():
             d = {"model": "opt-6.7b", "energy": base,
                  "workload": {"input_tokens": 8192, "output_tokens": 512},
                  "quant": {"w_bits": 4, "k_bits": kv, "k_bits_high": kv + 1, "as_bit_frac": 0.25, "v_bits": kv},
-                 "hardware": {"prefill_dataflow": "ws", "decode_dataflow": "osv",
-                              "fold_pipelining": True, "psum_drain_per_cycle": 4}}
+                 "hardware": {"prefill_dataflow": "ws", "decode_dataflow": "osv"}}
             r0 = run(load_config(d)).total
             cfg1 = load_config({**d, "energy": tables[base]})
             r1 = run(cfg1).total
@@ -119,7 +118,7 @@ def main():
                   f"{100 * c0:>14.1f}%{100 * c1:>12.1f}%")
             res.append(dict(setting=name, table=tb, base_j=r0.energy_j, e4_j=r1.energy_j,
                             compute_share_base=c0, compute_share_e4=c1))
-    hw = {"prefill_dataflow": "ws", "decode_dataflow": "osv", "fold_pipelining": True, "psum_drain_per_cycle": 4}
+    hw = {"prefill_dataflow": "ws", "decode_dataflow": "osv"}
     for t in args.inputs:
         for bsz in args.batches:
             for base in bases:

@@ -11,8 +11,8 @@ Requires only `pyyaml` (no PyTorch). A full OPT-6.7B run takes well under a seco
 ```
 python hardware/scripts/run_sim.py hardware/configs/omni_opt6.7b.yaml       # per-layer tables and totals
 python hardware/scripts/run_sim.py hardware/configs/omni_kv3_opt6.7b.yaml   # KV3
-python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (Fig. 10), calibrated
-python hardware/scripts/sim_fig10.py --uncalibrated                    # same with code defaults
+python hardware/scripts/sim_fig10.py                                   # WS vs OS vs OS-V (Fig. 10)
+python hardware/scripts/sim_fig10.py --config hardware/configs/omni_opt6.7b_fig10.yaml   # older settings, tuned to Fig. 10
 python hardware/scripts/sim_compare.py --all                           # vs FPE and FIGLUT (Table VI, Fig. 11, Fig. 12)
 python hardware/scripts/sim_compare.py --all --energy hardware/configs/energy_synth_asap7_mem_clk.yaml
 python -m pytest -q hardware/tests/test_sim.py
@@ -47,7 +47,7 @@ hardware/scripts/run_sim.py tables, totals, Table VII-style breakdown, JSON
 | `models.py` | Model shapes (OPT-125m to 30B, LLaMA2/3, Mistral, Qwen3-8B, Qwen3-30B-A3B MoE). Add a model here or pass a dict in the YAML. | |
 | `workload.py` | The GEMMs of one decoder layer: 6–7 weight GEMMs (AW) and the two attention GEMMs (AA: `qk` = Q·Kᵀ, `av` = P·V). Prefill attention is tiled FlashAttention-style with tiles of 256; causal tiles above the diagonal are skipped. Also the DRAM traffic. | Sec. V-C |
 | `array.py` | Cycles and events for the three dataflows. | Sec. IV-D, Fig. 9–10 |
-| `rtl_timing.py` | Cycle formulas of our Verilog design, used with `timing: rtl` (see "RTL timing mode"). | |
+| `rtl_timing.py` | Cycle formulas of our Verilog design, the default (see "Array cycles"). | |
 | `bqu.py` | BQU events: TSE min/max tree and BEA additions / subtractions. | Sec. IV-B, Eq. 6–9 |
 | `energy.py` | Prices the events. Components follow Table VII (PE array, LGU, BQU, FIFOs) plus accumulator, SRAM, DRAM and leakage. | Table VII, Fig. 11 |
 | `fp_array.py` | The 64×64 FP16 systolic array (FPE, and FIGLUT's FP backend for attention) and FIGLUT's LUT path. | Sec. V-D, Table I |
@@ -83,8 +83,7 @@ high-bit channels are assumed to be permuted next to each other offline;
 ## Dataflows (`array.py`)
 
 * **WS (prefill)**: rows hold reduction steps, columns hold blocks of 32 outputs;
-  binary weights stay in the PEs while tokens stream through. Cycle count per fold
-  follows SCALE-Sim's WS formula (weight load + M + rows + cols − 2).
+  binary weights stay in the PEs while tokens stream through. Cycles: see "Array cycles".
 * **OS**: conventional output-stationary, for the Fig. 10 comparison. Rows hold tokens,
   so in decode (M = 1) only 1 of 32 rows is active.
 * **OS-V (decode)**: each row reads its own weights from its FIFO, and the whole array forms
@@ -96,49 +95,47 @@ The weight scales (one set of α and zp per input channel, shared by all outputs
 and SRAM traffic. In WS, the partial sums of a fold are written to the SRAM and read back for the next fold;
 that traffic is counted too.
 
-## Calibration against Fig. 10
+## Array cycles: those of our Verilog
 
-The paper does not specify how the array handles the boundary between two folds, or
-how fast output-stationary partial sums leave the array. These two choices determine
-the Fig. 10 ratios, so they are options in `HardwareConfig`:
+By default (`timing: rtl`) the simulator takes the cycles of WS and OS-V from `rtl_timing.py`. These formulas equal the clock
+cycles counted when the Verilog runs in Verilator, exactly, in every run of `hardware/scripts/run_latency_check.py`:
 
-| Option | Code default (SCALE-Sim style) | Calibrated (`hardware/configs/*.yaml`) | Meaning |
-|---|---|---|---|
-| `fold_pipelining` | `false` | `true` | Consecutive folds overlap: WS loads the next fold's weights while the current one streams; OS / OS-V drain one fold's partial sums while the next computes. Fill and drain are paid once per op. |
-| `psum_drain_per_cycle` | 128 | 4 | Outputs read out of OS / OS-V PEs per cycle at the end of a fold; 4 = one value per column per cycle. WS has no drain. |
+| Dataflow | Cycles |
+|---|---|
+| WS, prefill | (folds − 1) × max(tokens, 32) + tokens + 75 |
+| OS-V, decode | tokens × passes × (steps + 41) + 3 |
 
-Fig. 10 check (`python hardware/scripts/sim_fig10.py`, OPT-6.7B, 4096 in / 512 out, roofline):
+* **Overlapped folds** (`rtl_ws_overlap: true`): the next fold's weights load while the current fold runs. This is the option
+  `WS_OVERLAP` of the Verilog, which is off there by default. It needs a second weight register in every PE, about 1 % more area,
+  not contained in the 0.80 mm² core. Without it OPT-6.7B takes 79.7 s instead of 78.1 s.
+* **Read-out:** OS-V sends 128 outputs per cycle, one per PE (32 of the 41 cycles).
+* **OS** is not in the Verilog. Its cycles are an estimate with the same PE: steps + 34 cycles of fill + 32 of read-out per fold,
+  and the next fold waits for the read-out, because a PE has one set of partial-sum registers.
+* **DRAM** time is a bandwidth model.
 
-| Ratio | Code defaults | Calibrated | Paper |
-|---|---|---|---|
-| prefill WS / OS | 1.00 | 1.43 | 1.30 |
-| decode OS-V / OS | 1.57 | 1.52 | 1.49 |
-| decode OS-V / WS | 3.24 | 1.54 | 1.68 |
-
-Rationale: WS's prefill advantage over OS can only come from a cost OS pays and WS does
-not; with 32 partial sums held in every PE, the OS read-out is that cost (draining 4096
-outputs at 4 per cycle adds about 25 % to a 4096-step fold). In decode everything is
-DRAM-bound except what the array makes slow: without fold pipelining WS's weight reload
-makes it 3× slower than OS-V; with it the gap is 1.5×, close to the paper's 1.68×.
-The decode ratios only appear with the roofline (DRAM included); compute-only ratios are
-6× or more, so the paper's figure must include memory time. `psum_drain_per_cycle: 5`
-would give exactly 1.30 for prefill, but 4 has a direct physical interpretation.
-
-## RTL timing mode
-
-The simulator has two sets of cycle formulas for WS and OS-V:
-
-* `timing: model` (default): the calibrated formulas in `array.py`. They give all reported figures.
-* `timing: rtl` (config `hardware/configs/omni_opt6.7b_rtl.yaml`): the formulas of our Verilog design
-  (RTL) in `rtl_timing.py`. They equal the clock cycles counted when the Verilog runs in Verilator,
-  exactly, in every run of `hardware/scripts/run_latency_check.py`.
-
-With overlapped WS folds (`rtl_ws_overlap: true`, RTL parameter `WS_OVERLAP`) every OPT-6.7B
-total agrees with the calibrated model within 0.2 %; without them prefill is 5 % slower. DRAM
-time is modelled in both modes. Both sets are written out with worked examples in
-`results/latency/latency_check.md`.
+Worked examples: `results/latency/latency_check.md`.
 Batched decode (E4) needs the overlap for its full speedup:
 `results/extensions/latency/latency_check_extensions.md`.
+
+## The paper's Fig. 10
+
+`python hardware/scripts/sim_fig10.py`, OPT-6.7B, 4096 in / 512 out, DRAM time included:
+
+| Ratio | Ours | Paper |
+|---|---:|---:|
+| prefill WS / OS | 1.03 | 1.30 |
+| decode OS-V / OS | 1.57 | 1.49 |
+| decode OS-V / WS | 1.55 | 1.68 |
+
+* **Decode agrees** within 8 %. The ratios appear only with DRAM time; the array alone gives 9× and more. The second
+  one needs overlapped folds (3.82 without), and we chose the overlap after seeing this figure.
+* **Prefill is not reproduced.** WS and OS are nearly equal here. The paper does not say what makes OS slower. A slow read-out
+  would: with 4 outputs per cycle the ratio is 1.43 to 1.66. Our Verilog reads out 128.
+
+**Older settings.** Until December 2026 the simulator used its own formulas (`timing: model`), with two settings tuned to this
+figure: overlapped folds and a read-out of 4 outputs per cycle. They gave 1.43, 1.52 and 1.54, and the same total of 78.1 s. They are kept in
+`hardware/configs/omni_opt6.7b_fig10.yaml`. The largest differences are in models whose keys are shared by several query heads
+(LLaMA3, Qwen3): the slow read-out held up their Q·Kᵀ in decode, so at 8192 tokens LLaMA3-8B now reaches 3.5 % and Qwen3-30B-A3B 11 % more throughput.
 
 ## Baselines: FPE and FIGLUT
 
@@ -155,7 +152,10 @@ FIGLUT follows its paper (Park et al., HPCA 2025, arXiv 2503.06862): weight-stat
 2D array, 32 RACs per PE, half-LUT, 14-addition LUT generator, α applied per bit-plane
 after the lookup. Unspecified details are options: `baseline_decode_dataflow` (default
 `ws`; no OS-V for the baselines) and leakage scaled by Table I area (`area_mm2_*`: FPE
-0.64, FIGLUT 1.03, Omni 0.53 mm²). The baselines apply the weight scales after the lookup or the
+0.64, FIGLUT 1.03, Omni 0.53 mm²).
+**Cycles of the baselines.** FIGLUT has the same 32×4 lookup array as ours, so its weight layers use the WS formula of our Verilog. The FP16 array is not in
+Verilog at full size; it uses SCALE-Sim's WS formula. Folds overlap in all designs (`fold_pipelining` for the FP16 array), which favours the
+baselines: without it FPE takes 448 instead of 178 s and FIGLUT 267 instead of 126 s. The baselines apply the weight scales after the lookup or the
 multiplication. All designs are charged one scale set per weight matrix.
 Not modelled: FIGLUT's FP32 accumulation, Tender.
 
@@ -199,14 +199,14 @@ limits are listed in [results_dc.md](../syn/results_dc.md).
 
 | | Paper | Assumed energies | Synthesis energies |
 |---|---:|---:|---:|
-| Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.8 / 5.6 | 142.0 / 92.1 / 78.2 / 75.0 (108.9 / 77.7 / 76.7 / 73.9) |
-| Compute ratio FPE / Omni-KV4 | 2.55 | 2.43 | 1.82 (1.42) |
-| Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.19 | 1.18 (1.01) |
+| Compute J: FPE / FIGLUT / Omni-KV4 / Omni-KV3 | 163.3 / 93.4 / 64.0 / 59.9 | 14.0 / 6.9 / 5.8 / 5.6 | 142.0 / 92.1 / 77.4 / 74.1 (108.9 / 77.7 / 76.7 / 73.9) |
+| Compute ratio FPE / Omni-KV4 | 2.55 | 2.43 | 1.84 (1.42) |
+| Compute ratio FIGLUT / Omni-KV4 | 1.46 | 1.19 | 1.19 (1.01) |
 | Compute ratio Omni-KV3 / Omni-KV4 | 0.94 | 0.96 | 0.96 |
 | Total energy Omni-KV4 vs FPE | −50 % | −45 % | −44 % (−38 %) |
-| Total energy Omni-KV4 vs FIGLUT | −38 % | −44 % | −31 % (−28 %) |
-| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 1.12–2.09× | 1.20–1.58× (1.10–1.55×) |
-| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25–1.91× | 1.05–1.31× | 1.13–2.45× (0.96–1.05×) |
+| Total energy Omni-KV4 vs FIGLUT | −38 % | −44 % | −32 % (−28 %) |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, total energy | 1.25–1.91× | 1.12–2.10× | 1.20–1.61× (1.10–1.56×) |
+| Fig. 12 Omni-KV4 / FIGLUT TOPS/W, compute only | 1.25–1.91× | 1.05–1.31× | 1.14–2.49× (0.96–1.05×) |
 
 Latency and throughput do not depend on the energy table: Omni-KV4 takes 78.1 s
 (prefill 30.9 s, decode 47.2 s) at 1.70 TOPS. The paper's Table VI implies about 84 s
@@ -218,7 +218,7 @@ paper's average GEMM power (0.76 W vs 1.65 W peak, Table VI) suggests a large cl
 idle share. `energy_synth_asap7_mem_clk.yaml` models it from the registers of each design; the assumed table only
 through `static_power_mw`.
 
-With synthesis energies the compute energy of Omni-KV4 is 78.2 J, 1.2× the paper's 64 J. FPE is lower than in the
+With synthesis energies the compute energy of Omni-KV4 is 77.4 J, 1.2× the paper's 64 J. FPE is lower than in the
 paper (0.87×) and FIGLUT the same (0.99×), so the ratios are smaller. Per 4-bit MAC,
 Omni-LUT spends one RAC lookup (0.81 pJ, mostly the FP32 accumulate add) plus its share of the
 PE registers (0.24 pJ), against 1.60 pJ for an FP16 MAC: a 1.5× saving, not 2.5×. The LGU
@@ -284,8 +284,7 @@ The full list, with the effect of each one: [ASSUMPTIONS.md](../../ASSUMPTIONS.m
    the batch-1 model, unchanged.
 2. **"32×4"** is read as 32 rows (each with an LGU) × 4 PEs per row, so one WS tile
    covers 128 reduction steps × 128 outputs. Change `rows` / `cols` to test other readings.
-3. **Fold overlap and partial-sum read-out** (`fold_pipelining`, `psum_drain_per_cycle`):
-   calibrated to Fig. 10 as described above.
+3. **Fold overlap** (`rtl_ws_overlap`, and `fold_pipelining` for the FP16 array): chosen, see "Array cycles".
 4. **AS-Bit channel layout**: high-bit channels are grouped together (`as_bit_layout: packed`).
 5. **Validation scope**: array cycles are verified against our RTL (`timing: rtl`), and the
    totals are compared with the paper's Fig. 10, Table I and Table VI. DRAM runs at its peak

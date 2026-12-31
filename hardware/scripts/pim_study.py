@@ -27,7 +27,8 @@ from sim.models import get_model  # noqa: E402
 from sim.pim import VARIANTS, PimConfig, decode_step  # noqa: E402
 from sim.workload import key_bits_per_vector, value_bits_per_vector, weight_bytes  # noqa: E402
 
-HW = {"fold_pipelining": True, "psum_drain_per_cycle": 4, "osv_attention_mapping": "per_row_heads",
+# This study was not adopted. It keeps the older cycle formulas of its recorded results; --rtl-timing uses those of our Verilog.
+HW = {"timing": "model", "fold_pipelining": True, "psum_drain_per_cycle": 4, "osv_attention_mapping": "per_row_heads",
       "decode_aw_dataflow": "auto", "weight_buffer_kb": 256.0}
 QUANT = {"w_bits": 4, "k_bits": 4, "k_bits_high": 5, "as_bit_frac": 0.25, "v_bits": 4}
 

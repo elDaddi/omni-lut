@@ -26,7 +26,7 @@ The paper does not say how idle PEs are charged, but its numbers do (OPT-6.7B).
 
 Measured with `hardware/scripts/measure_clock_energy.py` on netlists of the **open-source flow** (Yosys, Icarus Verilog, OpenSTA).
 Synopsys confirms them on its own netlists: 1.21 to 1.27 fJ per register bit in seven blocks (1.21 in six of them), and 0.75 fJ for a weight bit moving down one row
-of the FP16 array. With the Synopsys values the savings below stay at −44 % and −31 %.
+of the FP16 array. With the Synopsys values the savings below stay at −44 % and −32 %.
 `hardware/scripts/clock_energy.py` subtracts the clock from the Synopsys energy of each block, so nothing is counted twice.
 
 ## Rules, the same for all designs
@@ -34,7 +34,7 @@ of the FP16 array. With the Synopsys values the savings below stay at −44 % an
 * The clock runs in every PE while the array works on an operation.
 * LGUs: all 32 in prefill, one in decode (the paper gates the others). FIFOs: decode only. BQU: only while keys or values are written.
 * No clock while the array waits for DRAM.
-* Both PE types get a second weight register, because the simulator's overlapped folds need one.
+* Both PE types get a second weight register, because overlapped folds need one.
 
 ## Result
 
@@ -44,11 +44,11 @@ OPT-6.7B, 512 output tokens. Paper values for compute at other lengths are read 
 |---|---:|---:|---:|
 | Compute energy FPE | 108.9 J | 142.0 J | 163.3 J |
 | Compute energy FIGLUT | 77.7 J | 92.1 J | 93.4 J |
-| Compute energy Omni-LUT KV4 | 76.7 J | 78.2 J | 64.0 J |
-| Compute ratio FPE / Omni-LUT | 1.42× | **1.82×** | 2.55× |
-| Compute ratio FIGLUT / Omni-LUT | 1.01× | **1.18×** | 1.46× |
+| Compute energy Omni-LUT KV4 | 76.7 J | 77.4 J | 64.0 J |
+| Compute ratio FPE / Omni-LUT | 1.42× | **1.84×** | 2.55× |
+| Compute ratio FIGLUT / Omni-LUT | 1.01× | **1.19×** | 1.46× |
 | Total energy against FPE | −38 % | **−44 %** | −50 % |
-| Total energy against FIGLUT | −28 % | **−31 %** | −38 % |
+| Total energy against FIGLUT | −28 % | **−32 %** | −38 % |
 
 Total energy saved by Omni-LUT KV4 at other lengths (operations only → with clock, paper):
 
@@ -59,15 +59,15 @@ Total energy saved by Omni-LUT KV4 at other lengths (operations only → with cl
 | 4,096 / 512 | 36 → 44 %, paper 50 % | 24 → 28 %, paper 33 % |
 | 16,384 / 512 | 43 → 47 %, paper 49 % | 35 → 37 %, paper 41 % |
 | 32,768 / 512 | 45 → 47 %, paper 46 % | 38 → 40 %, paper 41 % |
-| 2,048 / 2,048 | 38 → 48 %, paper 53 % | 26 → 31 %, paper 34 % |
+| 2,048 / 2,048 | 38 → 48 %, paper 53 % | 26 → 32 %, paper 34 % |
 | 2,048 / 8,192 | 51 → 57 %, paper 59 % | 42 → 46 %, paper 46 % |
 
 No value was fitted to the paper.
 
 ## What is still open
 
-* DRAM energy at 8,192 tokens agrees with the paper. The rest of the gap is compute: our Omni-LUT needs 78 J instead of 64 J, and our FPE 142 J instead of 163 J.
-* These energies include glitches. Without them the ratios are 2.46× and 1.45×, but all joules are far below the paper's ([check](README.md#check-energy-without-glitches)).
+* DRAM energy at 8,192 tokens agrees with the paper. The rest of the gap is compute: our Omni-LUT needs 77 J instead of 64 J, and our FPE 142 J instead of 163 J.
+* These energies include glitches. Without them the ratios are 2.53× and 1.49×, but all joules are far below the paper's ([check](README.md#check-energy-without-glitches)).
 * Our idle FP16 array draws about 0.3 W in decode, the paper's 0.6 to 0.9 W. With a single weight register the multiplier input
   would change in every shift cycle, which costs about 60 % of full load and would overshoot the paper. The paper describes neither.
 * **The saving depends on clock gating.** If idle PEs were gated in every design, the result would go back to about −38 % and −28 %.

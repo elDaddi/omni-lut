@@ -14,7 +14,7 @@ single steps. Wherever the paper states a value, we use it. This page lists the 
 | **★** | chosen or tuned **after seeing a result of the paper**. Agreement with that result is then not independent proof |
 
 "If wrong" is for OPT-6.7B with 4-bit weights and KV cache, 8,192 input and 512 output tokens, unless a row says otherwise.
-We report 78.1 s, 183 J, −44 % energy against FPE and −31 % against FIGLUT.
+We report 78.1 s, 182 J, −44 % energy against FPE and −32 % against FIGLUT.
 Simulator effects come from `python hardware/scripts/sim_assumptions.py`, which changes one setting at a time ([table](#simulator-one-change-at-a-time)).
 
 **Contents.** [The ones that matter most](#the-ones-that-matter-most) · [Tuned to the paper](#tuned-to-the-paper) ·
@@ -24,14 +24,15 @@ Simulator effects come from `python hardware/scripts/sim_assumptions.py`, which 
 
 ## The ones that matter most
 
-1. **Folds overlap in the array ★.** Our own time moves only from 78.1 to 79.4 s without it (79.7 s with the cycle counts of the Verilog), but the baselines become 2 to 2.5 times slower and our energy
+1. **Folds overlap in the array ★.** Our Verilog can do it (option `WS_OVERLAP`, off by default; it needs a second weight register in every PE).
+   Our own time moves only from 78.1 to 79.7 s without it, but the baselines become 2 to 2.5 times slower and our energy
    saving would read −60 % instead of −44 % against FPE. We use the setting that is less favourable to Omni-LUT.
-2. **Idle units still receive the clock.** Without this the savings are −38 % and −28 % instead of −44 % and −31 %.
+2. **Idle units still receive the clock.** Without this the savings are −38 % and −28 % instead of −44 % and −32 %.
 3. **The lookup table sits in registers.** In a memory with one port, writing and reading would take turns and the run would take 117.7 s (+51 %).
-4. **Glitches are counted.** Our logic energies come from a gate simulation with gate delays. Without glitches the logic of Omni-LUT needs 28 instead of 78 J
-   (paper 64 J), and the savings are −48 % and −38 %. Real chips have glitches, so the main numbers keep them ([both sides](hardware/syn/README.md#check-energy-without-glitches)).
+4. **Glitches are counted.** Our logic energies come from a gate simulation with gate delays. Without glitches the logic of Omni-LUT needs 27 instead of 77 J
+   (paper 64 J), and the savings are −48 % and −39 %. Real chips have glitches, so the main numbers keep them ([both sides](hardware/syn/README.md#check-energy-without-glitches)).
 5. **Another 7 nm library, and no wires.** All logic energy and area comes from the open library ASAP7. How much this changes the energy is not known.
-6. **SRAM energy from a 22 nm model ★.** The paper gives neither buffer sizes nor energies. With a published 7 nm value the savings are −40 % and −29 %.
+6. **SRAM energy from a 22 nm model ★.** The paper gives neither buffer sizes nor energies. With a published 7 nm value the savings are −40 % and −30 %.
 7. **Two details of the key calibration ★.** Without them the perplexity of OPT-1.3B with 4-bit keys is 16.53 instead of 14.73 (paper 14.74).
 8. **The fit of the 4-bit weights ★.** The paper names no method. A plain fit costs about 1.2 perplexity on OPT-1.3B.
 9. **DRAM always runs at its peak rate.** At 90 % of it the run takes 82.3 s (+5 %).
@@ -42,7 +43,7 @@ These are all the places where a number of the paper influenced our choice.
 
 | Choice | Which result we looked at | How strong the influence is |
 |---|---|---|
-| Folds overlap, and 4 outputs are read out per cycle | Fig. 10 (WS, OS, OS-V) | **Tuned.** Our ratios are 1.43, 1.52 and 1.54, the paper's 1.30, 1.49 and 1.68. With the plain settings they are 1.00, 1.57 and 3.24. Fig. 10 is therefore not confirmed by us. Table VI supports the overlap separately: it gives FPE 0.76 TOPS, we get 0.74 with overlap and 0.30 without |
+| Folds overlap | Fig. 10 (OS-V against WS in decode) | **Chosen** after seeing that figure. With it OS-V is 1.55 times as fast as WS, without it 3.82 times (paper 1.68). Table VI supports the overlap separately: it gives FPE 0.76 TOPS, we get 0.74 with overlap and 0.30 without |
 | First token always in the key calibration; key offset fixed at the middle of the range | Table II, BCQ keys on OPT-1.3B | **Chosen among several options** because it closes the gap. The other models and all BC-UQ rows were not used for the choice |
 | Weight fit that corrects its own errors | Table III, OPT-1.3B | **Method adopted** after a plain fit was about 1.2 worse than the paper. On LLaMA2-7B the settings were chosen on validation text, not on the paper's number |
 | SRAM energy from CACTI | Fig. 11 | **Chosen between two public sources** after seeing that it lies near the figure (8.2 J, paper 6.9 J; the other source 31 J) |
@@ -51,6 +52,10 @@ These are all the places where a number of the paper influenced our choice.
 | Always-on power of 100 mW | Table VI | **Tuned**, but only in the old table `energy_pratyush.yaml`, which is kept for comparison. No main result uses it |
 
 Not tuned: clock, array size, peak rate, DRAM energy, logic energy and area, cycle counts of the Verilog.
+
+**No longer used:** a read-out of 4 outputs per cycle, tuned to Fig. 10. The simulator now takes the 128 per cycle of our Verilog. With 4, prefill in WS was 1.43 times
+as fast as in OS (paper 1.30). With 128 it is 1.03 times, so **we do not reproduce this part of Fig. 10**. The paper does not say what slows OS down.
+The old settings are kept in `hardware/configs/omni_opt6.7b_fig10.yaml`.
 
 ## Quantization and calibration
 
@@ -96,20 +101,21 @@ Not tuned: clock, array size, peak rate, DRAM energy, logic energy and area, cyc
 
 ## Cycle model
 
-The array cycles are not an assumption: our formulas for the Verilog equal its cycle counts exactly, and
-the simulator's default formulas agree with them within 0.5 % once folds overlap. The rest of the time is modelled.
+The array cycles of Omni-LUT are not an assumption: the simulator uses formulas that equal the cycle counts of our Verilog exactly in every
+test run. The assumption is only which option of the Verilog is on (first row). The rest of the time, and the baselines, are modelled.
 
 | Assumption | In the paper | Why this choice | If wrong |
 |---|---|---|---|
-| ★ Folds overlap: the next weights load while the current fold runs | **silent** | Fig. 10; it is also what an efficient array does | 79.4 s (79.7 s with the cycle counts of the Verilog); the baselines 178 to 448 s (FPE) and 126 to 248 s (FIGLUT) |
-| ★ OS and OS-V read out 4 outputs per cycle | **silent** | Fig. 10 | 78.0 s with the 128 per cycle of our Verilog |
+| ★ Folds overlap: the next weights load while the current fold runs | **silent** | Fig. 10; it is also what an efficient array does. An option of our Verilog, with a second weight register per PE (about 1 % more area, not in our 0.80 mm²) | 79.7 s; the baselines 178 to 448 s (FPE) and 126 to 267 s (FIGLUT) |
+| OS-V reads out 128 outputs per cycle, one per PE | **silent** | Our Verilog does | 4 per cycle, our earlier setting: 78.1 s, 183 J |
+| OS (only for Fig. 10) reads out 128 outputs per cycle too, and the next fold waits for it | **silent** | OS is not in our Verilog. We use the same PE, which has one set of registers for its sums | WS / OS in prefill 0.99 to 1.66 instead of 1.03 |
 | Every operation takes the longer of array time and DRAM time | Stated: roofline model | – | – |
 | DRAM always reaches 51.2 GB/s | **unclear**: the paper calls this the peak | The paper names no lower rate | 90 %: 82.3 s. A DRAM simulation of the KV reads reaches 96 % |
-| Clock 500 MHz | Stated (Table I) | Every block reaches it in synthesis, without wires and with almost no margin | 400 MHz: 88.0 s |
+| Clock 500 MHz | Stated (Table I) | Every block reaches it in synthesis, without wires and with almost no margin | 400 MHz: 88.1 s |
 | Attention scores above the diagonal are not computed in prefill | **silent** | A language model never uses them | Full square: 82.9 s and 1.80 TOPS. The paper's 1.78 TOPS suggests that it counts them |
 | In decode P·V uses one head at a time, 128 of 4,096 outputs | Follows Sec. IV-D: one table is sent to all rows | – | One head per row: 75.1 s |
 | Softmax and LayerNorm run on a unit with 64 lanes, after the array | **silent**: a "vector processing unit" without a size (Sec. VI) | Round number, the same for every design | 6.6 s, reported separately and **not** in the 78.1 s. With 32 lanes 13.3 s |
-| Activations of the weight layers go through DRAM | **silent** | No buffer size is given | 78.0 s if they stay on the chip |
+| Activations of the weight layers go through DRAM | **silent** | No buffer size is given | 78.1 s if they stay on the chip |
 | K and V are read again for every block of 256 queries in prefill | **silent** | Usual FlashAttention | Below 0.5 % energy |
 | Mixture-of-experts models: tokens spread evenly over the experts | **silent** | Real routing depends on the text | Only the Mixtral and Qwen3-30B estimates |
 
@@ -118,7 +124,7 @@ the simulator's default formulas agree with them within 0.5 % once folds overlap
 | Assumption | In the paper | Why this choice | If wrong |
 |---|---|---|---|
 | DRAM: 4.00 pJ per bit read, 2.84 written, 287 mW standby for 8 GB and 138 mW for each further 8 GB | DRAMPower, LPDDR5 and 51.2 GB/s are stated, energies and memory size are not | DRAMPower with the currents of a Micron LPDDR5-6400 datasheet | 97 J, as in Fig. 11(b). At 32,768 tokens ours is 31 % above the paper. Datasheet currents are maxima, so the values are probably high |
-| ★ SRAM: 0.038 pJ per bit read, 0.032 written | "SRAM macros in the same process", no energies | CACTI, the standard public model, at its smallest node of 22 nm, not scaled | Published 7 nm value (0.133): 205 J instead of 183 J, savings −40 % and −29 % |
+| ★ SRAM: 0.038 pJ per bit read, 0.032 written | "SRAM macros in the same process", no energies | CACTI, the standard public model, at its smallest node of 22 nm, not scaled | Published 7 nm value (0.133): 205 J instead of 182 J, savings −40 % and −30 % |
 | SRAM banks of 32 KB with 64-bit ports | **silent**: no buffer sizes at all | Common bank size | Contained in the row above |
 | SRAM leakage and the DRAM interface on the chip are not counted | **silent** | No macro available | Our energy is too low by an unknown amount, for all designs |
 
@@ -129,9 +135,9 @@ the simulator's default formulas agree with them within 0.5 % once folds overlap
 | Library ASAP7 | **differs**: TSMC 7 nm | TSMC's library is not public | Area 0.80 against 0.53 mm². About a third of the difference is hardware we chose; the rest is larger floating-point arithmetic, and how much of that is the library is not known |
 | No wires, no clock tree, no controller | The paper also stops at synthesis, but lists control logic (0.013 mm²) | Needs place and route | Our area and power are too low by an unknown amount |
 | The core is the sum of its blocks | **silent** | 4,096 lookup units are too large to synthesize at once | Small |
-| **Glitches (short extra flips before an adder settles) count in full.** The gate simulation uses the delay of every gate | **silent**: Sec. V-C names gate-level simulation with VCS and PrimeTime PX, but not whether gate delays were used | Real chips have glitches. Very short ones count as full flips, so the true energy probably lies between the two cases | Without gate delays: core 0.72 instead of 1.90 W, compute 28 instead of 78 J, savings −48 % and −38 % (paper −50 % and −38 %). The compute ratios come close to the paper's, but the joules fall to about 0.43 of the paper's, so this does not show that the paper left glitches out ([table](hardware/syn/README.md#check-energy-without-glitches)) |
+| **Glitches (short extra flips before an adder settles) count in full.** The gate simulation uses the delay of every gate | **silent**: Sec. V-C names gate-level simulation with VCS and PrimeTime PX, but not whether gate delays were used | Real chips have glitches. Very short ones count as full flips, so the true energy probably lies between the two cases | Without gate delays: core 0.72 instead of 1.90 W, compute 27 instead of 77 J, savings −48 % and −39 % (paper −50 % and −38 %). The compute ratios come close to the paper's, but the joules fall to about 0.43 of the paper's, so this does not show that the paper left glitches out ([table](hardware/syn/README.md#check-energy-without-glitches)) |
 | One energy per operation, from recordings of up to 180 cycles with real activations | Stated in the same form (Sec. V-C) | – | Not measured with other recordings |
-| Multiplier or table read and FP32 addition share one cycle | **silent** | Fewest registers | One register between them, in all designs: compute 61 instead of 78 J (paper 64 J), savings −41 % and −33 % (Synopsys, [syn/README.md](hardware/syn/README.md#check-a-register-before-the-fp32-adder)) |
+| Multiplier or table read and FP32 addition share one cycle | **silent** | Fewest registers | One register between them, in all designs: compute 61 instead of 77 J (paper 64 J), savings −41 % and −33 % (Synopsys, [syn/README.md](hardware/syn/README.md#check-a-register-before-the-fp32-adder)) |
 | ★ Idle units receive the clock while the array works, but not while it waits for DRAM. 1.224 fJ per register bit and cycle | **silent**, but its results need it: at full load FPE and Omni-LUT draw about the same power (Table VI) | Same rule for all designs. Measured on our netlists with open-source tools, confirmed with Synopsys (1.21 fJ) | No idle cost: −38 % and −28 %. Clock also during DRAM waits: −42 % and −29 % |
 | Logic leakage 0.63 mW; for the baselines scaled by area | **silent** | From the library | No visible effect |
 
@@ -142,7 +148,7 @@ FPE and FIGLUT are our models of them. KIVI, KVQuant, Oaken, Atom, Tender, QServ
 | Assumption | In the paper | Why this choice | If wrong |
 |---|---|---|---|
 | FPE: 64×64 PEs with an FP16 multiplier and an FP32 adder | FP16 multiply and accumulate on a systolic array; the sum's format is **silent** | 4,096 units give the stated peak; same sum format as ours | FPE's compute energy is 142 J, the paper's 163 J |
-| Both baselines keep the weights in the array (WS) in prefill and decode | **silent** | FIGLUT's own paper does this | With OS in decode: −43 % and −31 % |
+| Both baselines keep the weights in the array (WS) in prefill and decode | **silent** | FIGLUT's own paper does this | With OS in decode: −44 % and −31 % |
 | FIGLUT's table builder has 14 adders and scales after the lookup | From FIGLUT's paper | – | – |
 | FIGLUT's lookup unit costs the same energy as ours | **silent** | Only its table builder was synthesized separately | FIGLUT runs at 1.05 TOPS here, 0.96 in the paper |
 | Baselines keep the KV cache in FP16 | Stated: W4A16KV16 | – | – |
@@ -200,19 +206,18 @@ Output of `python hardware/scripts/sim_assumptions.py`. TOPS is the effective th
 
 | One change | Time | Energy | TOPS | TOPS FPE | TOPS FIGLUT | Energy against FPE | against FIGLUT |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| reported | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
-| folds do not overlap | 79.4 s | 184 J | 1.67 | 0.30 | 0.54 | −60 % | −43 % |
-| same, with the cycle counts of the Verilog | 79.7 s | 183 J | 1.66 | 0.30 | 0.50 | −60 % | −45 % |
-| 128 outputs read out per cycle | 78.0 s | 182 J | 1.70 | 0.74 | 1.05 | −44 % | −32 % |
-| DRAM at 90 % of its peak | 82.3 s | 184 J | 1.61 | 0.72 | 1.01 | −44 % | −31 % |
-| clock 400 MHz | 88.0 s | 186 J | 1.51 | 0.62 | 0.90 | −45 % | −32 % |
-| full attention square in prefill | 82.9 s | 196 J | 1.80 | 0.82 | 1.14 | −43 % | −31 % |
-| 5-bit key channels scattered | 78.1 s | 184 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
-| one attention head per row in decode | 75.1 s | 180 J | 1.77 | 0.74 | 1.05 | −45 % | −32 % |
-| own weight scales per 128 outputs | 83.0 s | 193 J | 1.60 | 0.74 | 1.05 | −41 % | −28 % |
-| activations stay on chip | 78.0 s | 182 J | 1.70 | 0.74 | 1.05 | −44 % | −32 % |
-| K/V tiles stay on chip in prefill | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
-| baselines use OS in decode | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −43 % | −31 % |
+| reported | 78.1 s | 182 J | 1.70 | 0.74 | 1.05 | −44 % | −32 % |
+| folds do not overlap | 79.7 s | 183 J | 1.66 | 0.30 | 0.50 | −60 % | −45 % |
+| old formulas tuned to Fig. 10 | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
+| DRAM at 90 % of its peak | 82.3 s | 184 J | 1.61 | 0.72 | 1.01 | −44 % | −32 % |
+| clock 400 MHz | 88.1 s | 185 J | 1.51 | 0.62 | 0.90 | −45 % | −32 % |
+| full attention square in prefill | 82.9 s | 195 J | 1.80 | 0.82 | 1.14 | −43 % | −31 % |
+| 5-bit key channels scattered | 78.1 s | 183 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
+| one attention head per row in decode | 75.1 s | 180 J | 1.77 | 0.74 | 1.05 | −45 % | −33 % |
+| own weight scales per 128 outputs | 83.0 s | 192 J | 1.60 | 0.74 | 1.05 | −41 % | −28 % |
+| activations stay on chip | 78.1 s | 181 J | 1.70 | 0.74 | 1.05 | −45 % | −32 % |
+| K/V tiles stay on chip in prefill | 78.1 s | 182 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
+| baselines use OS in decode | 78.1 s | 182 J | 1.70 | 0.74 | 1.05 | −44 % | −31 % |
 | idle PEs cost nothing | 78.1 s | 182 J | 1.70 | 0.74 | 1.05 | −38 % | −28 % |
-| no glitches | 78.1 s | 133 J | 1.70 | 0.74 | 1.05 | −48 % | −38 % |
-| SRAM at the published 7 nm value | 78.1 s | 205 J | 1.70 | 0.74 | 1.05 | −40 % | −29 % |
+| no glitches | 78.1 s | 132 J | 1.70 | 0.74 | 1.05 | −48 % | −39 % |
+| SRAM at the published 7 nm value | 78.1 s | 205 J | 1.70 | 0.74 | 1.05 | −40 % | −30 % |

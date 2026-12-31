@@ -10,7 +10,7 @@ from sim.simulate import run, weight_refetch_bytes  # noqa: E402
 from sim.workload import decode_layer_ops, prefill_layer_ops  # noqa: E402
 
 BASE = dict(model="opt-125m", workload=dict(input_tokens=256, output_tokens=4),
-            hardware=dict(fold_pipelining=True, psum_drain_per_cycle=4))
+            hardware={})
 
 
 def cfg(**kw):

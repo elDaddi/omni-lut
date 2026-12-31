@@ -4,7 +4,7 @@
     python hardware/scripts/sim_combinations.py --json results/extensions/combinations.json
 
 Simulator only. OPT-6.7B with W4 weights, 512 output tokens, 500 MHz, with the
-calibrated cycle model (--model, with --skip-kv4 and --skip-e1, for another one). Every value is relative to the paper's design with KV4 at
+cycle counts of our Verilog (--model, with --skip-kv4 and --skip-e1, for another one). Every value is relative to the paper's design with KV4 at
 batch 1; batched runs are counted per request.
 
   E1  KV3, 8 planes for the first token, 4 planes for the newest 64 tokens (the hand-set
@@ -100,7 +100,7 @@ def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
         quant.update(e3_v_skip=skip, e3_k_read_frac=planes, e2_rule=e2_rule)
     if (e1 or e2) and not average:
         quant.update(e12_hw=True)
-    hw = dict(fold_pipelining=True, psum_drain_per_cycle=4, e12_core_mm2=CORE_E3 if e3 else CORE)
+    hw = dict(e12_core_mm2=CORE_E3 if e3 else CORE)
     if e4:
         hw.update(weight_buffer_kb=256.0, decode_aw_dataflow="auto",
                   prefill_aw_dataflow="auto", prefill_aa_dataflow="auto")

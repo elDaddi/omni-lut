@@ -35,12 +35,12 @@
   ],
   "rule": "bound",
   "v_rows_skipped": 0.3327,
-  "decode_speedup": 1.0125,
-  "total_speedup": 1.012,
+  "decode_speedup": 1.0119,
+  "total_speedup": 1.0114,
   "kv_bytes_rel": 0.6497,
   "added_mm2": 0.0639,
   "energy_change_assumed": -0.0134,
-  "energy_change_synthesis": -0.016
+  "energy_change_synthesis": -0.0159
  },
  {
   "context": 1024,
@@ -50,12 +50,12 @@
   ],
   "rule": "final",
   "v_rows_skipped": 0.6495,
-  "decode_speedup": 1.0261,
-  "total_speedup": 1.0244,
+  "decode_speedup": 1.0255,
+  "total_speedup": 1.0238,
   "kv_bytes_rel": 0.5276,
   "added_mm2": 0.013,
   "energy_change_assumed": -0.0236,
-  "energy_change_synthesis": -0.0226
+  "energy_change_synthesis": -0.0225
  },
  {
   "context": 8192,
@@ -93,11 +93,11 @@
   ],
   "rule": "bound",
   "v_rows_skipped": 0.3327,
-  "decode_speedup": 1.1281,
-  "total_speedup": 1.0903,
+  "decode_speedup": 1.1275,
+  "total_speedup": 1.0899,
   "kv_bytes_rel": 0.6394,
   "added_mm2": 0.0639,
-  "energy_change_assumed": -0.083,
+  "energy_change_assumed": -0.0829,
   "energy_change_synthesis": -0.0676
  },
  {
@@ -108,8 +108,8 @@
   ],
   "rule": "final",
   "v_rows_skipped": 0.6495,
-  "decode_speedup": 1.192,
-  "total_speedup": 1.1255,
+  "decode_speedup": 1.1913,
+  "total_speedup": 1.1251,
   "kv_bytes_rel": 0.5181,
   "added_mm2": 0.013,
   "energy_change_assumed": -0.1162,
@@ -136,11 +136,11 @@
   ],
   "rule": "final",
   "v_rows_skipped": 0.6521,
-  "decode_speedup": 1.3347,
-  "total_speedup": 1.0901,
+  "decode_speedup": 1.3346,
+  "total_speedup": 1.09,
   "kv_bytes_rel": 0.6741,
   "added_mm2": 0.0017,
-  "energy_change_assumed": -0.1233,
+  "energy_change_assumed": -0.1232,
   "energy_change_synthesis": -0.0485
  },
  {
@@ -151,12 +151,12 @@
   ],
   "rule": "bound",
   "v_rows_skipped": 0.3327,
-  "decode_speedup": 1.3283,
-  "total_speedup": 1.1693,
+  "decode_speedup": 1.3278,
+  "total_speedup": 1.169,
   "kv_bytes_rel": 0.638,
   "added_mm2": 0.0639,
-  "energy_change_assumed": -0.1666,
-  "energy_change_synthesis": -0.126
+  "energy_change_assumed": -0.1665,
+  "energy_change_synthesis": -0.1259
  },
  {
   "context": 32768,
@@ -166,11 +166,11 @@
   ],
   "rule": "final",
   "v_rows_skipped": 0.6495,
-  "decode_speedup": 1.5151,
-  "total_speedup": 1.2127,
+  "decode_speedup": 1.5146,
+  "total_speedup": 1.2123,
   "kv_bytes_rel": 0.5168,
   "added_mm2": 0.013,
-  "energy_change_assumed": -0.2193,
-  "energy_change_synthesis": -0.1443
+  "energy_change_assumed": -0.2192,
+  "energy_change_synthesis": -0.1442
  }
 ]

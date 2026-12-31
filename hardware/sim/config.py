@@ -45,17 +45,19 @@ class HardwareConfig:
                                      # 0.8045, or 0.4315 with E3's integer LUT (hardware/syn/results_dc.json)
     figlut_lut_adds: int = 14        # FIGLUT LUT generator: 14 additions per 4-input LUT, no multipliers (FIGLUT paper)
     # --- ASSUMPTIONS (not in the paper) --------------------------------
-    fold_pipelining: bool = False     # Do consecutive folds overlap (double-buffered weight registers in WS,
-                                      # double-buffered psum registers in OS/OS-V)? False = SCALE-Sim style,
-                                      # every fold pays its own load/fill/drain. B2 calibration: True.
-    psum_drain_per_cycle: int = 128   # OS / OS-V: psums read out of the array per cycle at the end of a fold
-                                      # (one 4096-output tile -> 4096/128 = 32 cycles). B2 calibration: 4,
-                                      # i.e. one value per column per cycle.
-    timing: str = "model"             # Array cycles for WS and OS-V. "model": the formulas in array.py with the two
-                                      # knobs above. "rtl": the cycle counts of our RTL (rtl_timing.py, checked
-                                      # against lut_core by run_latency_check.py); the two knobs are then ignored
-                                      # for WS and OS-V. OS is not in the RTL and always uses the model.
-    rtl_ws_overlap: bool = False      # timing "rtl": lut_core's WS_OVERLAP option (overlapped WS folds)
+    timing: str = "rtl"               # Array cycles for WS and OS-V. "rtl": the cycle counts of our Verilog
+                                      # (rtl_timing.py, checked against lut_core by run_latency_check.py).
+                                      # "model": the formulas in array.py with the two knobs below; they were once
+                                      # tuned to the paper's Fig. 10 and are kept only to compare
+                                      # (hardware/configs/omni_opt6.7b_fig10.yaml).
+    rtl_ws_overlap: bool = True       # timing "rtl": lut_core's WS_OVERLAP option, the next fold's weights load while
+                                      # the current fold streams (needs a second weight register per PE).
+                                      # False = lut_core's own default, one fold after the other.
+    fold_pipelining: bool = True      # Do consecutive folds overlap on the FP16 array of the baselines (fp_array.py)?
+                                      # ASSUMPTION: yes, like ours. Also used by timing "model" for the LUT array.
+                                      # False = SCALE-Sim style, every fold pays its own load/fill/drain.
+    psum_drain_per_cycle: int = 128   # OS: psums read out of the array per cycle at the end of a fold. 128 = one per
+                                      # PE, as our Verilog does in OS-V. OS-V itself uses it only with timing "model".
     osv_attention_mapping: str = "broadcast"  # OS-V for attention ops whose N (= head_dim for A x V) is far below
                                               # the 4096-wide output tile. "broadcast": paper text, one LUT
                                               # broadcast, other LGUs gated. "per_row_heads": each row runs a

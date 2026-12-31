@@ -1,6 +1,6 @@
 # Decode KV traffic and energy for the core extensions (E1 elastic planes, E3
 # V-row skipping), Omni-LUT on OPT-6.7B, paper workload (8192 in, 512 out),
-# B2-calibrated hardware. Used by hardware/scripts/sim_extensions.py.
+# array cycles of our Verilog (the simulator's default). Used by hardware/scripts/sim_extensions.py.
 # Skip shares and key-plane fractions are MEASURED on WikiText-2, 2048-token chunks, and
 # applied unchanged at 8K context: ASSUMPTION. The scenarios without a mass cap use the
 # shares of OPT-6.7B itself (hpc14_e1_e2_opt6.7b_prajna.log, hpc7_e1e3_opt6.7b_prajna.log);
@@ -10,7 +10,6 @@ base:
   model: opt-6.7b
   energy: hardware/configs/energy_pratyush.yaml
   workload: {input_tokens: 8192, output_tokens: 512}
-  hardware: {fold_pipelining: true, psum_drain_per_cycle: 4}
 scenarios:
   - {name: "KV4 (paper)", quant: {w_bits: 4, k_bits: 4, v_bits: 4, as_bit_frac: 0.25}}
   - {name: "KV3 (paper)", quant: {w_bits: 4, k_bits: 3, v_bits: 3, as_bit_frac: 0.25}}

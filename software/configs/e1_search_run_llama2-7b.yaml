@@ -45,6 +45,7 @@ sim:
   model: llama2-7b
   energy: hardware/configs/energy_pratyush.yaml
   workload: {input_tokens: 1536, output_tokens: 512}
-  hardware: {fold_pipelining: true, psum_drain_per_cycle: 4}
+  # the cycle formulas the recorded search ran with; for a new search delete this line (default: cycles of our Verilog)
+  hardware: {timing: model, fold_pipelining: true, psum_drain_per_cycle: 4}
   w_bits: 4
 test: {chunks: null}

@@ -27,7 +27,7 @@ from sim.simulate import run  # noqa: E402
 from scripts.e2_m5_batch_dataflow import one  # noqa: E402
 
 BASES = ["hardware/configs/energy_synth_asap7_yosys.yaml", "hardware/configs/energy_pratyush.yaml"]
-HWCFG = {"prefill_dataflow": "ws", "decode_dataflow": "osv", "fold_pipelining": True, "psum_drain_per_cycle": 4}
+HWCFG = {"prefill_dataflow": "ws", "decode_dataflow": "osv"}
 
 
 def e4_values(base_path, syn, row):

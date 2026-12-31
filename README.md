@@ -77,8 +77,8 @@ E1 and E2 are our contributions. E3 and E4 follow known techniques and are not c
 | E4 | 6.28× / 2.62× / 1.48× | −73 % / −25 % / +36 % |
 | E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % |
 | E1 + E2 + E3 | 1.01× / 1.13× / 1.33× | −11 % / −35 % / −51 % |
-| E1 + E2 + E4 | 6.81× / 3.72× / 2.33× | −74 % / −33 % / +4 % |
-| E1 + E2 + E3 + E4 | 6.81× / 3.72× / 2.33× | −84 % / −61 % / −35 % |
+| E1 + E2 + E4 | 6.78× / 3.72× / 2.33× | −74 % / −33 % / +4 % |
+| E1 + E2 + E3 + E4 | 6.78× / 3.72× / 2.33× | −84 % / −61 % / −35 % |
 
 E4 alone costs **more** energy at 32K, because 16 KV caches need an 80 GB memory whose standby power is charged.
 
@@ -87,7 +87,7 @@ E4 alone costs **more** energy at 32K, because 16 KV caches need an 80 GB memory
 *Perplexity against bits per value. Orange: E1. Grey: fixed allocations.*
 
 **E1 and E2 also hold on newer models**: LLaMA3-8B, Llama-3.1-8B, Qwen3-8B, Qwen3-4B and Mistral-7B at 2K to 32K tokens.
-There a simpler skip rule (a design choice) skips 74–96 % of the value rows on top of E1, and all four together reach 3.4–4.2× the decode speed at 8K and 32K input with 8 requests.
+There a simpler skip rule (a design choice) skips 74–96 % of the value rows on top of E1, and all four together reach 4.9–5.9× the decode speed at 8K and 32K input with 8 requests.
 All results, including the ideas that did not work:
 **[EXTENSIONS.md](EXTENSIONS.md)**. Hardware cost of each extension: [hardware/REFERENCE.md, section 14](hardware/REFERENCE.md#14-what-the-extensions-e1-to-e4-add-in-hardware).
 
@@ -126,9 +126,9 @@ OPT-6.7B, 4-bit weights and KV cache, 8,192 input and 512 output tokens. Logic e
 | Effective throughput | 1.70 TOPS | 1.78 TOPS | close |
 | Core area | 0.80 mm² | 0.53 mm² | 1.5× larger; about a third is extra hardware, the rest is larger FP arithmetic, cause not separated |
 | Total energy against FPE (FP16 array) | −44 % | −50 % | smaller saving |
-| Total energy against FIGLUT | −31 % | −38 % | smaller saving |
-| Compute energy, FPE / Omni-LUT | 1.82× | 2.55× | smaller saving |
-| Compute energy, FIGLUT / Omni-LUT | 1.18× | 1.46× | smaller saving |
+| Total energy against FIGLUT | −32 % | −38 % | smaller saving |
+| Compute energy, FPE / Omni-LUT | 1.84× | 2.55× | smaller saving |
+| Compute energy, FIGLUT / Omni-LUT | 1.19× | 1.46× | smaller saving |
 
 The paper's compute saving comes from the baselines' arrays running almost empty in decode, not from cheaper operations. How we charge that:
 [hardware/syn/clock_energy.md](hardware/syn/clock_energy.md). Why the savings still differ, and every other claim we checked: [hardware/REFERENCE.md, section 11](hardware/REFERENCE.md#11-claims-of-the-paper-checked).
@@ -239,7 +239,8 @@ paper: [ASSUMPTIONS.md](ASSUMPTIONS.md). These affect reported numbers most:
 
 * No place and route: wires and the clock tree are missing from area and power.
 * DRAM and SRAM energies are calculated with public tools and datasheets. The SRAM value is for 22 nm.
-* The simulator's dataflow model has two settings tuned to the paper's Fig. 10.
+* The simulator takes its array cycles from our Verilog. In prefill the next weights load while the current ones are still used. That is an option of the Verilog and needs a
+  second weight register in every PE; without it the run takes 79.7 s instead of 78.1 s. Nothing is tuned to the paper's Fig. 10 any more.
 * The baselines FPE and FIGLUT are our models of them. Other baselines are quoted from the paper, not rerun.
 
 ## Citation

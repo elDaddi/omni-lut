@@ -48,8 +48,8 @@ OPT-6.7B, 8,192 input and 512 output tokens (`python hardware/scripts/zp_end_ene
 | | Default | `ZP_END` | Saved |
 |---|---:|---:|---:|
 | Prefill | 88.3 J | 81.6 J | 7.6 % |
-| Decode | 94.8 J | 94.3 J | 0.5 % |
-| Total | 183.1 J | 175.8 J | 4.0 % |
+| Decode | 94.0 J | 93.5 J | 0.5 % |
+| Total | 182.3 J | 175.1 J | 4.0 % |
 
 With the PE saving of weights alone (−5 %) the total saves 2.8 %, with that of P·V (−14 %) 6.4 %. In decode DRAM takes over 90 %.
 

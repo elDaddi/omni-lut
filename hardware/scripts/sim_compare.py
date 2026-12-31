@@ -12,7 +12,7 @@ synthesis):
     python hardware/scripts/sim_compare.py --fig12        # + Fig. 12 TOPS/W over models and contexts
     python hardware/scripts/sim_compare.py --all
 
-The hardware block (calibration) and energy file come from --config;
+The hardware block (array timing) and energy file come from --config;
 --energy overrides the energy file. For this comparison: hardware/configs/energy_synth_asap7_mem_clk.yaml,
 which also charges PEs without work (hardware/syn/clock_energy.md).
 """

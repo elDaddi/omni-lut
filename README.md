@@ -60,7 +60,7 @@ Each one is an option that is off by default, so the default path gives the same
 
 | | Idea | Result against the paper's own method |
 |---|---|---|
-| **E1** Elastic bit-planes | The first and the newest tokens get more bits, old ones fewer. Dropping bits needs no re-encoding. | At 3.16 bits per value, perplexity closes **55 % / 69 % / 78 %** of the gap between 3 and 4 bits (OPT-1.3B / OPT-6.7B / LLaMA2-7B). An automatic search improves it further. |
+| **E1** Elastic bit-planes | The first and the newest tokens get more bits, old ones fewer. Dropping bits needs no re-encoding. | At 3.16 bits per value, perplexity closes **55 % / 69 % / 78 %** of the gap between 3 and 4 bits (OPT-1.3B / OPT-6.7B / LLaMA2-7B). An automatic search improves it to **73 % / 108 % / 91 %** with one plan for all three models, measured with a 1K-token prompt (hand-set there: 55 % / 77 % / 69 %). |
 | **E2** Value-row skipping | The lookup table already bounds how much a score can still change. Tokens that cannot matter are never fetched. | **54 %** of the value rows of OPT-6.7B and **57 %** of LLaMA2-7B are skipped with KV4, at equal perplexity. |
 | **E3** Integer tables | 24-bit integer entries, so the FP32 adders become integer adders. | Core area **−46 %**, core power **−61 %**, perplexity within 0.06 %. |
 | **E4** Batched decode | Several requests share one read of the weights. | **6.3×** decode throughput with 16 requests at 1K input. Needs a large memory at long contexts. |
@@ -86,7 +86,9 @@ E4 alone costs **more** energy at 32K, because 16 KV caches need an 80 GB memory
 
 *Perplexity against bits per value. Orange: E1. Grey: fixed allocations.*
 
-**E1 and E2 also hold on newer models**: LLaMA3-8B, Llama-3.1-8B, Qwen3-8B, Qwen3-4B and Mistral-7B at 2K to 32K tokens. All results, including the ideas that did not work:
+**E1 and E2 also hold on newer models**: LLaMA3-8B, Llama-3.1-8B, Qwen3-8B, Qwen3-4B and Mistral-7B at 2K to 32K tokens.
+There a simpler skip rule (a design choice) skips 74–96 % of the value rows on top of E1, and all four together reach 3.4–4.2× the decode speed at 8K and 32K input with 8 requests.
+All results, including the ideas that did not work:
 **[EXTENSIONS.md](EXTENSIONS.md)**. Hardware cost of each extension: [hardware/REFERENCE.md, section 14](hardware/REFERENCE.md#14-what-the-extensions-e1-to-e4-add-in-hardware).
 
 ## Results

@@ -69,7 +69,7 @@ per channel. Later runs reuse the cache; a W4 model gets its own cache file.
 | `v_quant` | `bcuq` \| `uniform` \| `none` |
 | `k_encoder` | `greedy` (BEA, as in the paper) \| `optimal` (nearest level) |
 | `bcq_offset` | BCQ keys: `mid` (default; offset fixed at the BC-UQ midpoint, Algorithm 1 fits α) \| `joint` \| `mean` |
-| `bcq_init` | `greedy` (default, as in the paper) \| `uniform` \| `best` |
+| `bcq_init` | `greedy` (default, as in the paper) \| `uniform` (start from the BC-UQ scales) \| `best` (better of both, nearest level) \| `best_bea` (better of both through the greedy encoder); [comparison](../EXTENSIONS.md#bcq-keys-the-starting-point-of-the-fit) |
 | `as_bit_frac` | fraction of key channels at `as_bit_high` (default `k_bits + 1`) |
 | `as_bit_score` | `attention` (E[Q²]-weighted, as in the paper) \| `mse` |
 | `v_group_size` | value group size; set it to the head dimension (64 on OPT-1.3B, 128 on OPT-6.7B / LLaMA2-7B) for one scale per head vector, as the BQU does |
@@ -136,6 +136,7 @@ python software/scripts/ppl.py --config software/configs/e1_e7_opt1.3b.yaml     
 python software/scripts/ppl.py --config software/configs/s3_static_opt1.3b.yaml          # extra bits per layer, for comparison
 python software/scripts/ppl.py --config software/configs/s3_heads_opt1.3b.yaml           # extra bits per head, for comparison
 python software/scripts/s4_search.py software/configs/s4_e1_opt1.3b.yaml                 # auto-tuned policy (s4)
+python software/scripts/s4_search.py software/configs/e1_search_run_opt1.3b.yaml         # the search with whole-run limits (also _opt6.7b, _llama2-7b)
 python software/scripts/attention_by_position.py                                         # attention by token position
 
 # E2 value-row skipping (e3)
@@ -143,6 +144,7 @@ python software/scripts/ppl.py --config software/configs/e3_vskip_asbit50_opt1.3
 python software/scripts/ppl.py --config software/configs/e1e3_opt1.3b.yaml               # E1 and E2 together
 python software/scripts/ppl.py --config software/configs/hpc14_e2_opt6.7b.yaml            # E2 alone, OPT-6.7B (E1 alone: hpc14_e1_opt6.7b.yaml)
 python software/scripts/ppl.py --config software/configs/hpc18_opt13_e2.yaml                # E2 against its simple version (hpc18_opt67_e2, hpc18_llama_e2: larger models)
+python software/scripts/ppl.py --config software/configs/e2_final_llama3-8b.yaml --dtype bf16  # simple version on newer models (e2_final_*)
 python software/scripts/zeroshot.py --config software/configs/hpc14zs_e1e2_opt6.7b.yaml   # E1 and E2, zero-shot, OPT-6.7B
 python software/scripts/e3_exit_stats.py                                                 # how many tokens the bound decides
 
@@ -153,6 +155,10 @@ python software/scripts/ppl.py --config software/configs/hpc18_opt67_e3.yaml  # 
 python software/scripts/ppl.py --config software/configs/hpc18_opt67_w4.yaml  # the same with W4 weights, weight layers on the tables too (hpc18_opt13_w4, hpc18_llama_w4)
 python software/scripts/e3_lut_formats.py                                                # other formats for the entries
 python software/scripts/e3_lut_stats.py                                                  # size of the entries
+
+# BCQ keys with other starting points of the fit
+python software/scripts/ppl.py --config software/configs/bcq_start_opt1.3b.yaml
+python software/scripts/key_start_stats.py --model facebook/opt-1.3b                     # key error per starting point
 
 # wider key range (e6_fixed): factor picked on validation, then tested
 python software/scripts/ppl.py --config software/configs/e6v_val_opt1.3b.yaml

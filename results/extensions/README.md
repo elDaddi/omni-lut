@@ -41,7 +41,9 @@ python software/scripts/attention_by_position.py --compare results/extensions/at
 | E2 value-row skipping | `e3_vskip_asbit50_opt1.3b.jsonl`, `e3_exit_stats.jsonl`, `e3_log.txt`, `e1e3_opt1.3b.jsonl`, `hpc14_e1_e2_opt6.7b_prajna.log`, `hpc13_e1e2_llama2-7b_prajna.log` |
 | E2 simple version (useful for longer context) | `hpc18_e1e2e3_prajna.log` (skip shares and PPL on OPT-1.3B, OPT-6.7B and LLaMA2-7B, full test set), `e2_final_rule_opt1.3b.jsonl` (first test, 8 windows), `e2_rules.json` (`hardware/scripts/sim_e2_rules.py`), `hardware/syn/results_dc.md` (area) |
 | E1, E2, E3 on LLaMA3-8B, Llama-3.1-8B, Qwen3-8B, Qwen3-4B, Mistral-7B, 2K to 32K tokens | `hpc17_19_e1e2_more_models_prajna.log`; simulator `combinations_more_models.json` |
-| E1 auto-tuned policy | `s4_e1_opt1.3b.log`, `hpc13_s4_llama2-7b_prajna.log` |
+| E2 simple version on the same five models, 2K to 32K tokens | `hpc21_e2_simple_prajna.log`; simulator `combinations_e2_simple_more_models.json` (`--e2-rule final`; hand-set and auto-tuned E1 plan) |
+| E1 auto-tuned policy | `s4_e1_opt1.3b.log`, `hpc13_s4_llama2-7b_prajna.log`; search with whole-run limits on OPT-1.3B, OPT-6.7B and LLaMA2-7B: `hpc20_e1_search_prajna.log`, simulator `combinations_e1_search.json` (`--e1-plan`; also the E2 simple version with the hand-set plan) |
+| BCQ keys, starting point of the fit, nine models | `hpc22_bcq_start_prajna.log` |
 | zero-shot accuracy of E1 + E2 | `hpc14_e1_e2_opt6.7b_prajna.log` |
 | all combinations of E1 to E4 | `combinations.json` (`hardware/scripts/sim_combinations.py`), `combinations_mem_sram7.json` (higher SRAM energy) |
 | results with the earlier assumed DRAM and SRAM energies | `before_sourced_memory/` |
@@ -82,6 +84,8 @@ How to reproduce (a few seconds):
 
     python hardware/scripts/sim_combinations.py --json results/extensions/combinations.json
     python hardware/scripts/sim_combinations.py --batch 8      # 8 requests instead of 16
+    # another model, E1 plan and the E2 simple version, with their measured skip shares (JSON of the five newer models)
+    python hardware/scripts/sim_combinations.py --model llama3-8b --contexts 8192 --batch 8 --e1-plan "b4 s1x8 r16x6 o3 p3" --e2-rule final --skip-kv4 0.9185 1 --skip-e1 0.9184 1
 
 What the rows assume:
 

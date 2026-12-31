@@ -1,0 +1,61 @@
+# WikiText-2 PPL with the E2 simple version (e3_rule final), alone and on E1, and KV3 + E2 (bound rule), on five models with grouped K/V heads,
+# Prajna batch 21, job 1758 (A40), BF16 weights, 2026-12-29/30. Settings as in hpc17_19_e1e2_more_models_prajna.log, which has the rows without E2 and with the bound rule.
+# columns: ppl | config | V rows skipped | K planes read / tier planes | dropped attention mean, max | seconds
+# --- meta-llama/Llama-3.1-8B, 2048 tokens, 141 chunks, software/configs/e2_final_llama3.1-8b.yaml
+RESULT ppl 6.3365  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e1-s1x8-r64x4                     | - | - | - | 278
+RESULT ppl 6.3365  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 80.39% | 5/5 | 0.023201, 0.2113 | 328
+RESULT ppl 6.3465  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 80.42% | 4.0664/4.0664 | 0.022895, 0.2042 | 424
+RESULT ppl 6.3027  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 80.23% | 4.0515/4.0515 | 0.022923, 0.2053 | 426
+RESULT ppl 6.7047  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8                              | 35.03% | 3.6494/4 | 0.00148, 0.1982 | 780
+# --- meta-llama/Llama-3.1-8B, 32768 tokens, 8 chunks, software/configs/e2_final_llama3.1-8b_32k_a.yaml
+RESULT ppl 5.8022  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 95.68% | 5/5 | 0.074729, 0.6132 | 2360
+RESULT ppl 5.7534  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 95.85% | 4.0042/4.0042 | 0.073905, 0.6249 | 2185
+# --- meta-llama/Llama-3.1-8B, 32768 tokens, 8 chunks, software/configs/e2_final_llama3.1-8b_32k_b.yaml
+RESULT ppl 5.7368  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 95.65% | 4.0032/4.0032 | 0.074199, 0.6143 | 2456
+RESULT ppl 5.6711  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t11final-e1-s1x8-r64x4          | 84.54% | 4.0042/4.0042 | 0.011043, 0.0949 | 2135
+# --- meta-llama/Llama-3.1-8B, 8192 tokens, 35 chunks, software/configs/e2_final_llama3.1-8b_8k.yaml
+RESULT ppl 5.7209  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 91.03% | 5/5 | 0.047829, 0.4286 | 735
+RESULT ppl 5.7298  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 91.07% | 4.0168/4.0168 | 0.047173, 0.4237 | 789
+RESULT ppl 5.6912  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 90.94% | 4.0129/4.0129 | 0.047386, 0.4247 | 782
+# --- meta-llama/Meta-Llama-3-8B, 2048 tokens, 141 chunks, software/configs/e2_final_llama3-8b.yaml
+RESULT ppl 6.241   | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e1-s1x8-r64x4                     | - | - | - | 268
+RESULT ppl 6.2582  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 80.95% | 5/5 | 0.022417, 0.2047 | 329
+RESULT ppl 6.2514  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 80.99% | 4.0664/4.0664 | 0.022177, 0.2027 | 428
+RESULT ppl 6.2103  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 80.73% | 4.0515/4.0515 | 0.022271, 0.2044 | 427
+RESULT ppl 6.6833  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8                              | 35.36% | 3.6461/4 | 0.001257, 0.1421 | 722
+# --- meta-llama/Meta-Llama-3-8B, 8192 tokens, 35 chunks, software/configs/e2_final_llama3-8b_8k.yaml
+RESULT ppl 5.6921  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 91.85% | 5/5 | 0.043514, 0.3889 | 740
+RESULT ppl 5.6776  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 91.95% | 4.0168/4.0168 | 0.042893, 0.3737 | 782
+RESULT ppl 5.6302  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 91.84% | 4.0129/4.0129 | 0.04311, 0.364 | 782
+# --- mistralai/Mistral-7B-v0.1, 2048 tokens, 163 chunks, software/configs/e2_final_mistral-7b.yaml
+RESULT ppl 5.3191  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e1-s1x8-r64x4                     | - | - | - | 309
+RESULT ppl 5.2802  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 74.61% | 5/5 | 0.019313, 0.1965 | 375
+RESULT ppl 5.3203  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 74.75% | 4.0664/4.0664 | 0.019033, 0.1972 | 489
+RESULT ppl 5.3101  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 74.37% | 4.0515/4.0515 | 0.018834, 0.1985 | 490
+RESULT ppl 5.3946  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8                              | 29.18% | 3.7081/4 | 0.00112, 0.1064 | 833
+# --- Qwen/Qwen3-4B, 2048 tokens, 146 chunks, software/configs/e2_final_qwen3-4b.yaml
+RESULT ppl 13.8422 | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e1-s1x8-r64x4                     | - | - | - | 291
+RESULT ppl 13.6071 | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 77.29% | 5/5 | 0.015105, 0.1612 | 360
+RESULT ppl 13.6685 | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 77.42% | 4.0664/4.0664 | 0.014909, 0.158 | 474
+RESULT ppl 13.5981 | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 77.25% | 4.0515/4.0515 | 0.014891, 0.1565 | 480
+RESULT ppl 14.0167 | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8                              | 31.01% | 3.6898/4 | 0.000489, 0.0731 | 819
+# --- Qwen/Qwen3-4B, 8192 tokens, 36 chunks, software/configs/e2_final_qwen3-4b_8k.yaml
+RESULT ppl 11.6177 | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 88.87% | 5/5 | 0.028659, 0.354 | 824
+RESULT ppl 11.6067 | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 89.02% | 4.0168/4.0168 | 0.027992, 0.3372 | 913
+RESULT ppl 11.5077 | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 88.88% | 4.0129/4.0129 | 0.028036, 0.3506 | 890
+# --- Qwen/Qwen3-8B, 2048 tokens, 146 chunks, software/configs/e2_final_qwen3-8b.yaml
+RESULT ppl 9.8028  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e1-s1x8-r64x4                     | - | - | - | 318
+RESULT ppl 9.6826  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 75.73% | 5/5 | 0.015466, 0.1787 | 386
+RESULT ppl 9.7238  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 75.93% | 4.0664/4.0664 | 0.015212, 0.1795 | 505
+RESULT ppl 9.7259  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 75.72% | 4.0515/4.0515 | 0.0152, 0.1801 | 500
+RESULT ppl 9.9577  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8                              | 29.81% | 3.7018/4 | 0.000523, 0.0681 | 849
+# --- Qwen/Qwen3-8B, 32768 tokens, 9 chunks, software/configs/e2_final_qwen3-8b_32k_a.yaml
+RESULT ppl 8.0081  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 94.57% | 5/5 | 0.042207, 0.5335 | 2939
+RESULT ppl 8.0437  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 94.76% | 4.0042/4.0042 | 0.041162, 0.5269 | 2712
+# --- Qwen/Qwen3-8B, 32768 tokens, 9 chunks, software/configs/e2_final_qwen3-8b_32k_b.yaml
+RESULT ppl 8.0343  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 94.65% | 4.0032/4.0032 | 0.041574, 0.5298 | 3091
+RESULT ppl 8.1293  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t11final-e1-s1x8-r64x4          | 80.83% | 4.0042/4.0042 | 0.005586, 0.0974 | 2751
+# --- Qwen/Qwen3-8B, 8192 tokens, 36 chunks, software/configs/e2_final_qwen3-8b_8k.yaml
+RESULT ppl 8.4575  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final                         | 87.87% | 5/5 | 0.029633, 0.3843 | 893
+RESULT ppl 8.5131  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r64x4           | 88.12% | 4.0168/4.0168 | 0.02927, 0.3711 | 930
+RESULT ppl 8.5004  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope-e3t8final-e1-s1x8-r16x6-o3        | 87.96% | 4.0129/4.0129 | 0.029258, 0.3687 | 906

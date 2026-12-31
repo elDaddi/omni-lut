@@ -1,0 +1,130 @@
+# E1 plan search with whole-run limits, and E2 with its picks: OPT-6.7B, LLaMA2-7B, OPT-1.3B. Prajna batch 20, job 1757 (A40), FP16 weights, 2026-12-29/30.
+# Configs software/configs/e1_search_run_*.yaml (software/scripts/s4_search.py). Keys BCQ, AS-Bit 25 % (LLaMA2-7B after RoPE), values BC-UQ.
+# HELDOUT: WikiText-2 validation, 16 chunks. PICK: chosen on validation; its test_ppl scores whole 2048-token chunks, prompt queries with extra planes.
+# PROMPT_TEST and RESULT: test set as the hardware runs it: the first 1024 tokens are the prompt (read with 3 planes, or 4 for KV4 and o3 without p3), the next 1024 are scored.
+# whole_run: input tokens -> [seconds, joules, assumed energies]. RESULT = E1 + E2 (bound rule, tau 8, code name e3).
+--- h20_llama.1757.out
+S4 grid: 1498 candidates + 8 references scored (898s so far)
+S4 limits: whole-run time and energy of b3 s1x8 r64x4 at [8192, 32768] input tokens: 1086 of 1501 settings stay within them
+HELDOUT name FP16 | nll 1.51393 | dnll 0.0 | chunks 16
+HELDOUT name KV3 | bits_at_L 3.125 | bits_chunk_mean 3.125 | proxy 5.581568 | nll 1.59029 | dnll 0.07636 | sim_dec_j 67.95179 | chunks 16 | whole_run {'8192': [73.6626, 96.5204], '32768': [242.6012, 215.1035]}
+HELDOUT name KV4 | bits_at_L 4.125 | bits_chunk_mean 4.125 | proxy 2.348587 | nll 1.54552 | dnll 0.03159 | sim_dec_j 69.13321 | chunks 16 | whole_run {'8192': [78.3722, 102.6855], '32768': [273.9866, 246.3208]}
+HELDOUT name b3 s1x8 r64x4 | bits_at_L 3.1587 | bits_chunk_mean 3.282 | proxy 3.712584 | nll 1.56039 | dnll 0.04646 | sim_dec_j 67.99698 | chunks 16 | whole_run {'8192': [73.6918, 96.5655], '32768': [242.6303, 215.1485]}
+HELDOUT name b3 s1x8 r256x4 | bits_at_L 3.2524 | bits_chunk_mean 3.5268 | proxy 3.603748 | nll 1.5591 | dnll 0.04516 | sim_dec_j 68.12292 | chunks 16 | whole_run {'8192': [73.7736, 96.6916], '32768': [242.7121, 215.2739]}
+HELDOUT name b4 s4x8 r16x6 r64x5 o3 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 2.438313 | nll 1.54404 | dnll 0.03011 | sim_dec_j 68.06513 | chunks 16 | whole_run {'8192': [74.8428, 97.2523], '32768': [259.9881, 224.7693]}
+HELDOUT name b4 s4x8 r16x6 r64x5 o3 p3 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 2.438313 | nll 1.54837 | dnll 0.03444 | sim_dec_j 68.06513 | chunks 16 | whole_run {'8192': [73.7355, 96.6343], '32768': [242.674, 215.217]}
+HELDOUT name b3 s4x8 r16x6 r64x5 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 3.355292 | nll 1.5568 | dnll 0.04287 | sim_dec_j 68.05936 | chunks 16 | whole_run {'8192': [73.7325, 96.6283], '32768': [242.6711, 215.2106]}
+HELDOUT name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 2.580187 | nll 1.55124 | dnll 0.03731 | sim_dec_j 67.99229 | chunks 16 | whole_run {'8192': [73.6879, 96.561], '32768': [242.6265, 215.1443]}
+HELDOUT name b4 s1x6 r16x6 o3 p3 | bits_at_L 3.1499 | bits_chunk_mean 3.2685 | proxy 2.641188 | nll 1.55178 | dnll 0.03784 | sim_dec_j 67.99105 | chunks 16 | whole_run {'8192': [73.6876, 96.5597], '32768': [242.6262, 215.1431]}
+HELDOUT name b4 s4x8 r16x5 o3 p3 | bits_at_L 3.1504 | bits_chunk_mean 3.2762 | proxy 2.643267 | nll 1.55134 | dnll 0.03741 | sim_dec_j 67.99167 | chunks 16 | whole_run {'8192': [73.6877, 96.5603], '32768': [242.6263, 215.1437]}
+HELDOUT name b4 s1x8 r16x5 o3 p3 | bits_at_L 3.1431 | bits_chunk_mean 3.2327 | proxy 2.644652 | nll 1.55245 | dnll 0.03851 | sim_dec_j 67.98184 | chunks 16 | whole_run {'8192': [73.6811, 96.5505], '32768': [242.6197, 215.1339]}
+HELDOUT name b4 s4x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2129 | bits_chunk_mean 3.5032 | proxy 2.418063 | nll 1.54837 | dnll 0.03443 | sim_dec_j 68.0756 | chunks 16 | whole_run {'8192': [73.7423, 96.6448], '32768': [242.6808, 215.2275]}
+HELDOUT name b4 s1x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2056 | bits_chunk_mean 3.4656 | proxy 2.418705 | nll 1.54935 | dnll 0.03542 | sim_dec_j 68.06575 | chunks 16 | whole_run {'8192': [73.7356, 96.635], '32768': [242.6742, 215.2176]}
+HELDOUT name b4 s1x8 r32x6 r64x5 o3 p3 | bits_at_L 3.2056 | bits_chunk_mean 3.4974 | proxy 2.433899 | nll 1.54848 | dnll 0.03454 | sim_dec_j 68.06575 | chunks 16 | whole_run {'8192': [73.7356, 96.635], '32768': [242.6742, 215.2176]}
+HELDOUT name b3 o2 p2 | bits_at_L 2.125 | bits_chunk_mean 2.125 | proxy 12.926744 | nll 1.8165 | dnll 0.30257 | sim_dec_j 66.80328 | chunks 16 | whole_run {'8192': [70.1282, 90.4785], '32768': [211.2188, 183.8924]}
+HELDOUT name b3 s4x8 r16x6 r64x4 o2 p2 | bits_at_L 2.2148 | bits_chunk_mean 2.5543 | proxy 5.471126 | nll 1.60293 | dnll 0.089 | sim_dec_j 66.92093 | chunks 16 | whole_run {'8192': [70.1764, 90.5966], '32768': [211.2972, 184.0128]}
+HELDOUT name b3 s4x8 r16x6 r256x4 o2 p2 | bits_at_L 2.4023 | bits_chunk_mean 3.0398 | proxy 4.983596 | nll 1.59795 | dnll 0.08402 | sim_dec_j 67.16649 | chunks 16 | whole_run {'8192': [70.2771, 90.8423], '32768': [211.4608, 184.2669]}
+HELDOUT name b3 s4x8 r64x6 r512x4 o2 p2 | bits_at_L 2.6992 | bits_chunk_mean 3.643 | proxy 4.618923 | nll 1.59333 | dnll 0.0794 | sim_dec_j 67.5553 | chunks 16 | whole_run {'8192': [70.4364, 91.2318], '32768': [211.7198, 184.6647]}
+HELDOUT name b4 s1x8 r16x6 r128x5 o3 p3 | bits_at_L 3.2603 | bits_chunk_mean 3.6547 | proxy 2.371352 | nll 1.54866 | dnll 0.03473 | sim_dec_j 68.1392 | chunks 16 | whole_run {'8192': [73.7833, 96.7082], '32768': [242.7219, 215.2909]}
+SPEARMAN 0.9344 n 17
+PICK pick eps kv4 | note no evaluated E1 candidate has dNLL <= 0.0316
+PICK pick budget r64 | name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 2.580187 | dnll_val 0.03731 | sim_dec_j 67.99229 | test_ppl 5.6208 | test_chunks 166 | handset b3 s1x8 r64x4 | whole_run {'8192': [73.6879, 96.561], '32768': [242.6265, 215.1443]}
+PICK pick budget r256 | name b4 s4x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2129 | bits_chunk_mean 3.5032 | proxy 2.418063 | dnll_val 0.03443 | sim_dec_j 68.0756 | test_ppl 5.6048 | test_chunks 166 | handset b3 s1x8 r256x4 | whole_run {'8192': [73.7423, 96.6448], '32768': [242.6808, 215.2275]}
+PICK pick eps kv3 (dNLL <= 0.0764) | name b4 s1x8 r16x5 o3 p3 | bits_at_L 3.1431 | bits_chunk_mean 3.2327 | proxy 2.644652 | dnll_val 0.03851 | sim_dec_j 67.98184 | test_ppl 5.6255 | test_chunks 166 | whole_run {'8192': [73.6811, 96.5505], '32768': [242.6197, 215.1339]}
+PROMPT_TEST name FP16 | prompt 1024 | ppl 4.8364 | chunks 166
+PROMPT_TEST name KV3 | prompt 1024 | ppl 5.265 | chunks 166 | whole_run {'8192': [73.6626, 96.5204], '32768': [242.6012, 215.1035]}
+PROMPT_TEST name KV4 | prompt 1024 | ppl 5.0113 | chunks 166 | whole_run {'8192': [78.3722, 102.6855], '32768': [273.9866, 246.3208]}
+PROMPT_TEST name b3 s1x8 r64x4 | prompt 1024 | ppl 5.0889 | chunks 166 | whole_run {'8192': [73.6918, 96.5655], '32768': [242.6303, 215.1485]}
+PROMPT_TEST name b3 s1x8 r256x4 | prompt 1024 | ppl 5.0823 | chunks 166 | whole_run {'8192': [73.7736, 96.6916], '32768': [242.7121, 215.2739]}
+PROMPT_TEST name b4 s4x8 r16x6 r64x5 o3 | prompt 1024 | ppl 4.9999 | chunks 166 | whole_run {'8192': [74.8428, 97.2523], '32768': [259.9881, 224.7693]}
+PROMPT_TEST name b4 s4x8 r16x6 r64x5 o3 p3 | prompt 1024 | ppl 5.0235 | chunks 166 | whole_run {'8192': [73.7355, 96.6343], '32768': [242.674, 215.217]}
+PROMPT_TEST name b3 s4x8 r16x6 r64x5 | prompt 1024 | ppl 5.0685 | chunks 166 | whole_run {'8192': [73.7325, 96.6283], '32768': [242.6711, 215.2106]}
+PROMPT_TEST name b4 s1x8 r16x6 o3 p3 | prompt 1024 | ppl 5.0336 | chunks 166 | whole_run {'8192': [73.6879, 96.561], '32768': [242.6265, 215.1443]}
+PROMPT_TEST name b4 s4x8 r16x6 r128x4 o3 p3 | prompt 1024 | ppl 5.0228 | chunks 166 | whole_run {'8192': [73.7423, 96.6448], '32768': [242.6808, 215.2275]}
+PROMPT_TEST name b4 s1x8 r16x5 o3 p3 | prompt 1024 | ppl 5.0385 | chunks 166 | whole_run {'8192': [73.6811, 96.5505], '32768': [242.6197, 215.1339]}
+RESULT ppl 5.0359 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope-e3t8-e1-s1x8-r16x6-o3-p3-prompt1024 | chunks 166 | e3_v_rows_skipped 0.3457 | e3_avg_k_planes 3.6875 | e3_full_k_planes 4.0345 | e1_avg_kv_bits 3.1509 | e1_avg_kv_bits_chunk_mean 3.1429 | seconds 1856.3
+RESULT ppl 5.0241 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope-e3t8-e1-s4x8-r16x6-r128x4-o3-p3-prompt1024 | chunks 166 | e3_v_rows_skipped 0.3529 | e3_avg_k_planes 3.7571 | e3_full_k_planes 4.1171 | e1_avg_kv_bits 3.2129 | e1_avg_kv_bits_chunk_mean 3.1859 | seconds 1524.7
+--- h20_opt13.1757.out
+S4 grid: 1498 candidates + 8 references scored (413s so far)
+S4 limits: whole-run time and energy of b3 s1x8 r64x4 at [8192, 32768] input tokens: 916 of 1501 settings stay within them
+HELDOUT name FP16 | nll 2.47541 | dnll 0.0 | chunks 16
+HELDOUT name KV3 | bits_at_L 3.125 | bits_chunk_mean 3.125 | proxy 3.428473 | nll 2.53648 | dnll 0.06108 | sim_dec_j 13.60073 | chunks 16 | whole_run {'8192': [21.3441, 22.8451], '32768': [87.1216, 64.1323]}
+HELDOUT name KV4 | bits_at_L 4.125 | bits_chunk_mean 4.125 | proxy 1.279076 | nll 2.49017 | dnll 0.01476 | sim_dec_j 14.05062 | chunks 16 | whole_run {'8192': [23.836, 25.2635], '32768': [107.1721, 77.1779]}
+HELDOUT name b3 s1x8 r64x4 | bits_at_L 3.1587 | bits_chunk_mean 3.282 | proxy 1.765957 | nll 2.51283 | dnll 0.03743 | sim_dec_j 13.61799 | chunks 16 | whole_run {'8192': [21.3575, 22.8623], '32768': [87.1349, 64.1495]}
+HELDOUT name b3 s1x8 r256x4 | bits_at_L 3.2524 | bits_chunk_mean 3.5268 | proxy 1.525261 | nll 2.5089 | dnll 0.03349 | sim_dec_j 13.6659 | chunks 16 | whole_run {'8192': [21.3952, 22.9102], '32768': [87.1727, 64.1972]}
+HELDOUT name b4 s1x8 r16x6 r64x5 o3 | bits_at_L 3.1978 | bits_chunk_mean 3.4629 | proxy 1.076237 | nll 2.4995 | dnll 0.0241 | sim_dec_j 13.63997 | chunks 16 | whole_run {'8192': [22.2038, 23.1899], '32768': [100.1364, 68.9079]}
+HELDOUT name b4 s1x8 r16x6 r64x5 o3 p3 | bits_at_L 3.1978 | bits_chunk_mean 3.4629 | proxy 1.076237 | nll 2.49881 | dnll 0.0234 | sim_dec_j 13.63997 | chunks 16 | whole_run {'8192': [21.3733, 22.8844], '32768': [87.1508, 64.1717]}
+HELDOUT name b3 s1x8 r16x6 r64x5 | bits_at_L 3.1978 | bits_chunk_mean 3.4629 | proxy 1.327008 | nll 2.50352 | dnll 0.02812 | sim_dec_j 13.63791 | chunks 16 | whole_run {'8192': [21.3732, 22.8822], '32768': [87.1507, 64.1694]}
+HELDOUT name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 1.369123 | nll 2.5034 | dnll 0.028 | sim_dec_j 13.61599 | chunks 16 | whole_run {'8192': [21.3544, 22.8604], '32768': [87.1319, 64.1477]}
+HELDOUT name b4 s1x6 r16x6 o3 p3 | bits_at_L 3.1499 | bits_chunk_mean 3.2685 | proxy 1.388539 | nll 2.50356 | dnll 0.02815 | sim_dec_j 13.61553 | chunks 16 | whole_run {'8192': [21.3544, 22.86], '32768': [87.1319, 64.1473]}
+HELDOUT name b3 s4x8 r64x6 r256x4 o2 p2 | bits_at_L 2.4492 | bits_chunk_mean 3.2224 | proxy 1.425276 | nll 2.54985 | dnll 0.07444 | sim_dec_j 13.31879 | chunks 16 | whole_run {'8192': [19.3981, 20.6761], '32768': [74.2662, 52.5801]}
+HELDOUT name b3 s1x8 r64x6 r256x4 o2 p2 | bits_at_L 2.4404 | bits_chunk_mean 3.1865 | proxy 1.432851 | nll 2.55182 | dnll 0.07642 | sim_dec_j 13.31433 | chunks 16 | whole_run {'8192': [19.3949, 20.6716], '32768': [74.263, 52.5756]}
+HELDOUT name b4 s1x6 r32x6 r128x4 o3 p3 | bits_at_L 3.2202 | bits_chunk_mean 3.5267 | proxy 0.997066 | nll 2.49912 | dnll 0.02371 | sim_dec_j 13.65156 | chunks 16 | whole_run {'8192': [21.3828, 22.8959], '32768': [87.1602, 64.1832]}
+HELDOUT name b4 s4x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2129 | bits_chunk_mean 3.5032 | proxy 1.01959 | nll 2.49951 | dnll 0.0241 | sim_dec_j 13.64778 | chunks 16 | whole_run {'8192': [21.3796, 22.8921], '32768': [87.1571, 64.1794]}
+HELDOUT name b4 s1x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2056 | bits_chunk_mean 3.4656 | proxy 1.021985 | nll 2.49979 | dnll 0.02439 | sim_dec_j 13.64399 | chunks 16 | whole_run {'8192': [21.3765, 22.8884], '32768': [87.1539, 64.1757]}
+HELDOUT name b4 s4x6 r16x6 r128x4 o3 p3 | bits_at_L 3.209 | bits_chunk_mean 3.4754 | proxy 1.039322 | nll 2.49931 | dnll 0.0239 | sim_dec_j 13.64577 | chunks 16 | whole_run {'8192': [21.378, 22.8901], '32768': [87.1555, 64.1774]}
+HELDOUT name b3 o2 p2 | bits_at_L 2.125 | bits_chunk_mean 2.125 | proxy 10.324213 | nll 2.74958 | dnll 0.27418 | sim_dec_j 13.15291 | chunks 16 | whole_run {'8192': [19.2675, 20.51], '32768': [74.1356, 52.4146]}
+HELDOUT name b3 s1x8 r16x5 r32x4 o2 p2 | bits_at_L 2.167 | bits_chunk_mean 2.3496 | proxy 3.078673 | nll 2.56709 | dnll 0.09168 | sim_dec_j 13.17446 | chunks 16 | whole_run {'8192': [19.2848, 20.5315], '32768': [74.1529, 52.4361]}
+HELDOUT name b3 s1x4 r16x5 r128x4 o2 p2 | bits_at_L 2.2588 | bits_chunk_mean 2.6426 | proxy 2.239184 | nll 2.55777 | dnll 0.08237 | sim_dec_j 13.22138 | chunks 16 | whole_run {'8192': [19.3216, 20.5789], '32768': [74.1897, 52.4829]}
+HELDOUT name b3 s1x5 r16x6 r256x4 o2 p2 | bits_at_L 2.3921 | bits_chunk_mean 2.9881 | proxy 1.596745 | nll 2.54892 | dnll 0.07352 | sim_dec_j 13.28958 | chunks 16 | whole_run {'8192': [19.3753, 20.6469], '32768': [74.2434, 52.5509]}
+HELDOUT name b3 s1x8 r16x5 r512x4 o2 p2 | bits_at_L 2.6357 | bits_chunk_mean 3.379 | proxy 1.306677 | nll 2.54552 | dnll 0.07012 | sim_dec_j 13.41426 | chunks 16 | whole_run {'8192': [19.4736, 20.7719], '32768': [74.3416, 52.6774]}
+SPEARMAN 0.8797 n 18
+PICK pick eps kv4 | note no evaluated E1 candidate has dNLL <= 0.0148
+PICK pick budget r64 | name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 1.369123 | dnll_val 0.028 | sim_dec_j 13.61599 | test_ppl 14.9104 | test_chunks 140 | handset b3 s1x8 r64x4 | whole_run {'8192': [21.3544, 22.8604], '32768': [87.1319, 64.1477]}
+PICK pick budget r256 | name b4 s1x8 r16x6 r64x5 o3 p3 | bits_at_L 3.1978 | bits_chunk_mean 3.4629 | proxy 1.076237 | dnll_val 0.0234 | sim_dec_j 13.63997 | test_ppl 14.8584 | test_chunks 140 | handset b3 s1x8 r256x4 | whole_run {'8192': [21.3733, 22.8844], '32768': [87.1508, 64.1717]}
+PICK pick eps kv3 (dNLL <= 0.0611) | name b4 s1x6 r16x6 o3 p3 | bits_at_L 3.1499 | bits_chunk_mean 3.2685 | proxy 1.388539 | dnll_val 0.02815 | sim_dec_j 13.61553 | test_ppl 14.9137 | test_chunks 140 | whole_run {'8192': [21.3544, 22.86], '32768': [87.1319, 64.1473]}
+PROMPT_TEST name FP16 | prompt 1024 | ppl 12.5911 | chunks 140
+PROMPT_TEST name KV3 | prompt 1024 | ppl 13.4139 | chunks 140 | whole_run {'8192': [21.3441, 22.8451], '32768': [87.1216, 64.1323]}
+PROMPT_TEST name KV4 | prompt 1024 | ppl 12.8133 | chunks 140 | whole_run {'8192': [23.836, 25.2635], '32768': [107.1721, 77.1779]}
+PROMPT_TEST name b3 s1x8 r64x4 | prompt 1024 | ppl 13.0828 | chunks 140 | whole_run {'8192': [21.3575, 22.8623], '32768': [87.1349, 64.1495]}
+PROMPT_TEST name b3 s1x8 r256x4 | prompt 1024 | ppl 13.03 | chunks 140 | whole_run {'8192': [21.3952, 22.9102], '32768': [87.1727, 64.1972]}
+PROMPT_TEST name b4 s1x8 r16x6 r64x5 o3 | prompt 1024 | ppl 12.9004 | chunks 140 | whole_run {'8192': [22.2038, 23.1899], '32768': [100.1364, 68.9079]}
+PROMPT_TEST name b4 s1x8 r16x6 r64x5 o3 p3 | prompt 1024 | ppl 12.9395 | chunks 140 | whole_run {'8192': [21.3733, 22.8844], '32768': [87.1508, 64.1717]}
+PROMPT_TEST name b3 s1x8 r16x6 r64x5 | prompt 1024 | ppl 12.9939 | chunks 140 | whole_run {'8192': [21.3732, 22.8822], '32768': [87.1507, 64.1694]}
+PROMPT_TEST name b4 s1x8 r16x6 o3 p3 | prompt 1024 | ppl 12.978 | chunks 140 | whole_run {'8192': [21.3544, 22.8604], '32768': [87.1319, 64.1477]}
+PROMPT_TEST name b4 s1x6 r16x6 o3 p3 | prompt 1024 | ppl 12.9812 | chunks 140 | whole_run {'8192': [21.3544, 22.86], '32768': [87.1319, 64.1473]}
+RESULT ppl 12.9636 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg64-e3t8-e1-s1x8-r16x6-o3-p3-prompt1024 | chunks 140 | e3_v_rows_skipped 0.4171 | e3_avg_k_planes 3.5536 | e3_full_k_planes 4.0345 | e1_avg_kv_bits 3.1509 | e1_avg_kv_bits_chunk_mean 3.1429 | seconds 866.0
+RESULT ppl 12.9327 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg64-e3t8-e1-s1x8-r16x6-r64x5-o3-p3-prompt1024 | chunks 140 | e3_v_rows_skipped 0.4072 | e3_avg_k_planes 3.6293 | e3_full_k_planes 4.097 | e1_avg_kv_bits 3.1978 | e1_avg_kv_bits_chunk_mean 3.1754 | seconds 740.9
+--- h20_opt67.1757.out
+S4 grid: 1498 candidates + 8 references scored (900s so far)
+S4 limits: whole-run time and energy of b3 s1x8 r64x4 at [8192, 32768] input tokens: 1086 of 1501 settings stay within them
+HELDOUT name FP16 | nll 2.17839 | dnll 0.0 | chunks 16
+HELDOUT name KV3 | bits_at_L 3.125 | bits_chunk_mean 3.125 | proxy 2.915417 | nll 2.26658 | dnll 0.08818 | sim_dec_j 67.62308 | chunks 16 | whole_run {'8192': [73.362, 96.0543], '32768': [241.8979, 214.2271]}
+HELDOUT name KV4 | bits_at_L 4.125 | bits_chunk_mean 4.125 | proxy 1.030576 | nll 2.19636 | dnll 0.01797 | sim_dec_j 68.80449 | chunks 16 | whole_run {'8192': [78.0715, 102.2194], '32768': [273.2832, 245.4443]}
+HELDOUT name b3 s1x8 r64x4 | bits_at_L 3.1587 | bits_chunk_mean 3.282 | proxy 1.483341 | nll 2.21456 | dnll 0.03617 | sim_dec_j 67.66826 | chunks 16 | whole_run {'8192': [73.3911, 96.0994], '32768': [241.927, 214.2721]}
+HELDOUT name b3 s1x8 r256x4 | bits_at_L 3.2524 | bits_chunk_mean 3.5268 | proxy 1.338043 | nll 2.21371 | dnll 0.03532 | sim_dec_j 67.79421 | chunks 16 | whole_run {'8192': [73.4729, 96.2255], '32768': [242.0088, 214.3975]}
+HELDOUT name b4 s4x8 r16x6 r64x5 o3 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 0.805092 | nll 2.19423 | dnll 0.01584 | sim_dec_j 67.73641 | chunks 16 | whole_run {'8192': [74.5421, 96.7862], '32768': [259.2848, 223.8928]}
+HELDOUT name b4 s4x8 r16x6 r64x5 o3 p3 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 0.805092 | nll 2.19291 | dnll 0.01452 | sim_dec_j 67.73641 | chunks 16 | whole_run {'8192': [73.4348, 96.1682], '32768': [241.9707, 214.3406]}
+HELDOUT name b3 s4x8 r16x6 r64x5 | bits_at_L 3.2051 | bits_chunk_mean 3.4996 | proxy 1.118797 | nll 2.20507 | dnll 0.02668 | sim_dec_j 67.73065 | chunks 16 | whole_run {'8192': [73.4318, 96.1622], '32768': [241.9677, 214.3342]}
+HELDOUT name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 1.004309 | nll 2.1929 | dnll 0.01451 | sim_dec_j 67.66358 | chunks 16 | whole_run {'8192': [73.3872, 96.0949], '32768': [241.9231, 214.2679]}
+HELDOUT name b4 s1x6 r16x6 o3 p3 | bits_at_L 3.1499 | bits_chunk_mean 3.2685 | proxy 1.030431 | nll 2.19302 | dnll 0.01463 | sim_dec_j 67.66233 | chunks 16 | whole_run {'8192': [73.3869, 96.0936], '32768': [241.9228, 214.2666]}
+HELDOUT name b4 s4x8 r16x5 o3 p3 | bits_at_L 3.1504 | bits_chunk_mean 3.2762 | proxy 1.059394 | nll 2.1938 | dnll 0.01541 | sim_dec_j 67.66296 | chunks 16 | whole_run {'8192': [73.3871, 96.0942], '32768': [241.923, 214.2673]}
+HELDOUT name b4 s4x5 r16x6 o3 p3 | bits_at_L 3.1523 | bits_chunk_mean 3.2753 | proxy 1.06111 | nll 2.19378 | dnll 0.01539 | sim_dec_j 67.66557 | chunks 16 | whole_run {'8192': [73.3888, 96.0969], '32768': [241.9247, 214.2699]}
+HELDOUT name b4 s4x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2129 | bits_chunk_mean 3.5032 | proxy 0.775883 | nll 2.19416 | dnll 0.01577 | sim_dec_j 67.74689 | chunks 16 | whole_run {'8192': [73.4416, 96.1787], '32768': [241.9775, 214.351]}
+HELDOUT name b4 s1x6 r32x6 r128x4 o3 p3 | bits_at_L 3.2202 | bits_chunk_mean 3.5267 | proxy 0.777318 | nll 2.19379 | dnll 0.0154 | sim_dec_j 67.75676 | chunks 16 | whole_run {'8192': [73.4482, 96.1886], '32768': [241.9842, 214.3609]}
+HELDOUT name b4 s1x8 r16x6 r128x4 o3 p3 | bits_at_L 3.2056 | bits_chunk_mean 3.4656 | proxy 0.780508 | nll 2.19391 | dnll 0.01552 | sim_dec_j 67.73704 | chunks 16 | whole_run {'8192': [73.4349, 96.1689], '32768': [241.9709, 214.3412]}
+HELDOUT name b4 s4x6 r16x6 r128x4 o3 p3 | bits_at_L 3.209 | bits_chunk_mean 3.4754 | proxy 0.802811 | nll 2.19414 | dnll 0.01575 | sim_dec_j 67.74165 | chunks 16 | whole_run {'8192': [73.4382, 96.1735], '32768': [241.9741, 214.3458]}
+HELDOUT name b3 o2 p2 | bits_at_L 2.125 | bits_chunk_mean 2.125 | proxy 9.665906 | nll 2.48243 | dnll 0.30404 | sim_dec_j 66.47456 | chunks 16 | whole_run {'8192': [69.8275, 90.0124], '32768': [210.5155, 183.016]}
+HELDOUT name b3 s1x8 r16x6 r32x4 o2 p2 | bits_at_L 2.1748 | bits_chunk_mean 2.3935 | proxy 2.492083 | nll 2.23618 | dnll 0.05779 | sim_dec_j 66.53987 | chunks 16 | whole_run {'8192': [69.8547, 90.0775], '32768': [210.5595, 183.0828]}
+HELDOUT name b3 s1x8 r32x6 r128x4 o2 p2 | bits_at_L 2.2842 | bits_chunk_mean 2.7716 | proxy 1.69875 | nll 2.23331 | dnll 0.05492 | sim_dec_j 66.68308 | chunks 16 | whole_run {'8192': [69.9134, 90.2211], '32768': [210.6549, 183.2293]}
+HELDOUT name b3 s4x8 r32x6 r256x5 o2 p2 | bits_at_L 2.5273 | bits_chunk_mean 3.4075 | proxy 1.285625 | nll 2.24169 | dnll 0.0633 | sim_dec_j 67.00148 | chunks 16 | whole_run {'8192': [70.0435, 90.5402], '32768': [210.8665, 183.5579]}
+HELDOUT name b4 s1x5 r16x6 r32x4 o3 p3 | bits_at_L 3.1572 | bits_chunk_mean 3.2991 | proxy 0.982796 | nll 2.19326 | dnll 0.01487 | sim_dec_j 67.67215 | chunks 16 | whole_run {'8192': [73.3934, 96.1034], '32768': [241.9293, 214.2765]}
+HELDOUT name b4 s1x8 r16x6 r128x5 o3 p3 | bits_at_L 3.2603 | bits_chunk_mean 3.6547 | proxy 0.716447 | nll 2.19305 | dnll 0.01466 | sim_dec_j 67.81048 | chunks 16 | whole_run {'8192': [73.4826, 96.2422], '32768': [242.0186, 214.4145]}
+SPEARMAN 0.6547 n 19
+PICK pick budget r64 | name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 1.004309 | dnll_val 0.01451 | sim_dec_j 67.66358 | test_ppl 10.937 | test_chunks 140 | handset b3 s1x8 r64x4 | whole_run {'8192': [73.3872, 96.0949], '32768': [241.9231, 214.2679]}
+PICK pick budget r256 | name b4 s1x8 r16x6 o3 p3 | bits_at_L 3.1509 | bits_chunk_mean 3.2765 | proxy 1.004309 | dnll_val 0.01451 | sim_dec_j 67.66358 | test_ppl 10.937 | test_chunks 140 | handset b3 s1x8 r256x4 | whole_run {'8192': [73.3872, 96.0949], '32768': [241.9231, 214.2679]}
+PICK pick eps kv3 (dNLL <= 0.0882) | name b3 s1x8 r16x6 r32x4 o2 p2 | bits_at_L 2.1748 | bits_chunk_mean 2.3935 | proxy 2.492083 | dnll_val 0.05779 | sim_dec_j 66.53987 | test_ppl 11.3175 | test_chunks 140 | whole_run {'8192': [69.8547, 90.0775], '32768': [210.5595, 183.0828]}
+PICK pick eps kv4 (dNLL <= 0.0180) | name b4 s1x6 r16x6 o3 p3 | bits_at_L 3.1499 | bits_chunk_mean 3.2685 | proxy 1.030431 | dnll_val 0.01463 | sim_dec_j 67.66233 | test_ppl 10.9357 | test_chunks 140 | whole_run {'8192': [73.3869, 96.0936], '32768': [241.9228, 214.2666]}
+PROMPT_TEST name FP16 | prompt 1024 | ppl 9.3779 | chunks 140
+PROMPT_TEST name KV3 | prompt 1024 | ppl 10.1231 | chunks 140 | whole_run {'8192': [73.362, 96.0543], '32768': [241.8979, 214.2271]}
+PROMPT_TEST name KV4 | prompt 1024 | ppl 9.5637 | chunks 140 | whole_run {'8192': [78.0715, 102.2194], '32768': [273.2832, 245.4443]}
+PROMPT_TEST name b3 s1x8 r64x4 | prompt 1024 | ppl 9.6934 | chunks 140 | whole_run {'8192': [73.3911, 96.0994], '32768': [241.927, 214.2721]}
+PROMPT_TEST name b3 s1x8 r256x4 | prompt 1024 | ppl 9.6863 | chunks 140 | whole_run {'8192': [73.4729, 96.2255], '32768': [242.0088, 214.3975]}
+PROMPT_TEST name b4 s4x8 r16x6 r64x5 o3 | prompt 1024 | ppl 9.5088 | chunks 140 | whole_run {'8192': [74.5421, 96.7862], '32768': [259.2848, 223.8928]}
+PROMPT_TEST name b4 s4x8 r16x6 r64x5 o3 p3 | prompt 1024 | ppl 9.5117 | chunks 140 | whole_run {'8192': [73.4348, 96.1682], '32768': [241.9707, 214.3406]}
+PROMPT_TEST name b3 s4x8 r16x6 r64x5 | prompt 1024 | ppl 9.6029 | chunks 140 | whole_run {'8192': [73.4318, 96.1622], '32768': [241.9677, 214.3342]}
+PROMPT_TEST name b4 s1x8 r16x6 o3 p3 | prompt 1024 | ppl 9.5216 | chunks 140 | whole_run {'8192': [73.3872, 96.0949], '32768': [241.9231, 214.2679]}
+PROMPT_TEST name b3 s1x8 r16x6 r32x4 o2 p2 | prompt 1024 | ppl 9.8774 | chunks 140 | whole_run {'8192': [69.8547, 90.0775], '32768': [210.5595, 183.0828]}
+PROMPT_TEST name b4 s1x6 r16x6 o3 p3 | prompt 1024 | ppl 9.5228 | chunks 140 | whole_run {'8192': [73.3869, 96.0936], '32768': [241.9228, 214.2666]}
+RESULT ppl 9.5168 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-e3t8-e1-s1x8-r16x6-o3-p3-prompt1024 | chunks 140 | e3_v_rows_skipped 0.3642 | e3_avg_k_planes 3.5951 | e3_full_k_planes 4.0345 | e1_avg_kv_bits 3.1509 | e1_avg_kv_bits_chunk_mean 3.1429 | seconds 1602.6
+RESULT ppl 9.5172 | config K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-e3t8-e1-s1x6-r16x6-o3-p3-prompt1024 | chunks 140 | e3_v_rows_skipped 0.3655 | e3_avg_k_planes 3.5925 | e3_full_k_planes 4.0332 | e1_avg_kv_bits 3.1499 | e1_avg_kv_bits_chunk_mean 3.1423 | seconds 1022.2

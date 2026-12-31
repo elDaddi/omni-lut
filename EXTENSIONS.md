@@ -32,10 +32,10 @@ cycles, area and energy of the E1 and E2 logic.
 
 | | Extension | Headline result vs the paper's baseline |
 |---|---|---|
-| **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. |
+| **E1** | Elastic bit-planes, auto-tuned policy | At **3.16 bits** per element: PPL **14.98** (OPT-1.3B), **11.04** (OPT-6.7B) and **5.68** (LLaMA2-7B), closing **55 % / 69 % / 78 %** of the KV3→KV4 gap for +0.04 bits over KV3. Beats every static allocation (per channel, per layer, per head) at the same bits by 0.12–0.27 PPL. The auto-tuned policy improves on the hand-set one: **14.91 vs 14.98** at 3.15 bits, **14.87 vs 14.92** at 3.20 bits, with less decode energy. Tuned on LLaMA2-7B it reaches **5.62** at 3.15 bits, level with KV4 (5.63) at 4.125 bits. A second search, over the whole run, picks **one plan for all three models**, which closes 73 % / 108 % / 91 % of the gap ([details](#search-with-whole-run-limits)). |
 | **E2** | Value-row skipping | **34–54 % of P·V value rows never read** on OPT-1.3B, with no PPL loss (KV4 14.71 vs 14.73; KV3 15.27 vs 15.27). With KV4 the share is **54 %** on OPT-6.7B (10.91 vs 10.92) and **57 %** on LLaMA2-7B (5.63 vs 5.63). No extra loss on top of E1. |
 | E1 + E2 | Together (simulator, RTL costs included) | KV3 + E1 + E2 on OPT-6.7B as the RTL builds it (every key plane read, added logic and its leakage): total energy **0.97× / 0.93× / 0.87×** of KV4 at 2K / 8K / 32K context (0.97× / 0.92× / 0.83× with assumed energies), at PPL 11.03 (KV4 10.92). Decode reads 0.64× the KV-cache bytes of KV4. The logic adds 7.9 % to the core area (0.064 mm²). Zero-shot accuracy, three-task average: 69.24 % (KV4 69.31 %, KV3 68.19 %). |
-| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.52× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
+| E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.52× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. On five newer models it skips 74–96 % of the value rows on top of E1 (E2: 7–49 %). At 32K it needs τ = 11 on Llama-3.1-8B. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −29 % (8K context, one request), between −7 % (no glitches) and −29 % (all glitches); −4 % with the old assumed energies. Perplexity within 0.06 % of the paper's FP16 tables on three models. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **2.8× / 5.7× / 7.1× less energy per token** (OPT-6.7B, 1K context). At long contexts it needs a large memory: with 16 requests at 32K, E4 alone uses **36 % more** energy. Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
@@ -187,6 +187,30 @@ Code: `software/omnilut/s4.py`, `software/scripts/s4_search.py`,
 `software/configs/s4_e1_opt1.3b.yaml`, `s4_e1_llama2-7b.yaml` (working name "S4"); logs
 `results/extensions/s4_e1_opt1.3b.log`, `hpc13_s4_llama2-7b_prajna.log`.
 
+#### Search with whole-run limits
+
+The first search counted only decode cost. Its picks store 4 planes, and the prefill read all four, so part of E1's saving in the whole run was lost.
+The second search fixes this: the prefill reads only the first 3 planes, and a plan may take at most 0.5 % more time or energy than the
+hand-set plan over a whole run at 8K and 32K input. It scores about 1,500 plans per model and also measures the loss as the hardware
+runs a request. **On all three models it picks the same plan at ≤ 3.16 bits**: 4-bit code, first token 8 planes, newest 16 tokens 6, all others 3
+(`b4 s1x8 r16x6 o3 p3`, 3.15 bits).
+
+PPL on the test set as the hardware runs it: 1,024 prompt tokens read with 3 planes, the next 1,024 tokens scored. These values are lower than in
+the other tables, because every scored token has at least 1,024 tokens before it.
+
+| | FP16 | KV4 | KV3 | E1, hand-set | **E1, searched** | E1, searched + E2 | Rows E2 skips |
+|---|---|---|---|---|---|---|---|
+| OPT-1.3B | 12.59 | 12.81 | 13.41 | 13.08 | **12.98** | 12.96 | 41.7 % |
+| OPT-6.7B | 9.38 | 9.56 | 10.12 | 9.69 | **9.52** | 9.52 | 36.4 % |
+| LLaMA2-7B | 4.84 | 5.01 | 5.27 | 5.09 | **5.03** | 5.04 | 34.6 % |
+
+The searched plan closes 73 % / 108 % / 91 % of the KV3→KV4 gap (hand-set: 55 % / 77 % / 69 %), so on OPT-6.7B it is better than KV4. Speed and energy are those of the
+hand-set plan: decode 1.07× and total energy −5 % at 8K on OPT-6.7B, with E2 1.13× and −7 %, all four with 16 requests 3.79× and −61 %. On OPT-6.7B
+the search also found a plan with 2.17 bits (`b3 s1x8 r16x6 r32x4 o2 p2`) that is better than KV3: 9.88 against 10.12.
+The proxy ranks the plans less well on OPT-6.7B (Spearman 0.65; 0.88 on OPT-1.3B, 0.93 on LLaMA2-7B). The 3-plane prefill is checked in the golden model, not in the Verilog.
+
+Configs `software/configs/e1_search_run_{opt1.3b,opt6.7b,llama2-7b}.yaml`; log `results/extensions/hpc20_e1_search_prajna.log`; simulator `combinations_e1_search.json`.
+
 ### E2: Bound-guided value-row skipping
 
 Keys are read one bit-plane at a time. The largest entry of the table the LGU already
@@ -271,7 +295,7 @@ uses the hand-set plan. E2 uses τ = 8; the last two columns are the shares of v
 - **E2 skips far less on E1 than on KV4.** The bound can only drop a token while planes are unread, and the
   counts show that on E1 practically every drop is decided with one plane left. A 3-plane code leaves a larger
   uncertainty in that plane than a 4-plane code, so fewer tokens can be ruled out. The auto-tuned plan behaves
-  the same, since its old tokens also have 3 planes. The E2 simple version below has no such limit.
+  the same, since its old tokens also have 3 planes. The [E2 simple version](#the-e2-simple-version-on-these-models) has no such limit.
 
 Simulator with the skip shares measured on the same model and length: W4 weights, 512 output tokens, 8 requests
 together with E4, hand-set E1 plan. Speed relative to KV4 with one request, decode / whole run:
@@ -306,15 +330,66 @@ Total energy per request, main table / assumed energies:
 | Qwen3-4B | 8K | −7 % / −5 % | −32 % / −4 % | −65 % / −67 % | −65 % / −67 % |
 | Mistral-7B | 2K | −1 % / 0 % | −15 % / −1 % | −77 % / −82 % | −77 % / −82 % |
 
-On these models **E2 + E3 + E4 decodes faster than all four**, because adding E1 lowers the share of skipped value
-rows. E1 still makes the KV cache 23 % smaller, and at 32K all four are ahead on the whole run and on energy.
+With E2's bound rule, **E2 + E3 + E4 decodes faster than all four** on these models, because adding E1 lowers the share of skipped value
+rows ([the simple version](#the-e2-simple-version-on-these-models) removes this). E1 still makes the KV cache 23 % smaller, and at 32K all four are ahead on the whole run and on energy.
 LLaMA3-8B's 8K row passes the model's own limit of 8,192 tokens by the 512 output tokens.
 In the PPL runs every query, prompt included, reads the extra planes of the first and newest tokens, while the
-simulated prefill reads 3 planes; this also holds for the E1 results of the other models.
+simulated prefill reads 3 planes; this also holds for the E1 results of the other models, except those under
+[Search with whole-run limits](#search-with-whole-run-limits).
 
 Data: `results/extensions/hpc17_19_e1e2_more_models_prajna.log`, `combinations_more_models.json` (also with 16
 requests); configs `software/configs/e1e2_{llama3-8b,llama3.1-8b,qwen3-8b,qwen3-4b,mistral-7b}*.yaml`, run with
 `--dtype bf16`; `hardware/scripts/sim_combinations.py --model ... --contexts ... --skip-kv4 ... --skip-e1 ... --batch 8`.
+
+#### The E2 simple version on these models
+
+The [E2 simple version](#e2-simple-version-useful-for-longer-context) drops a token by its final score, so it does not depend on how many planes are
+unread. Its share of skipped rows is the same with and without E1. PPL without skipping → with it, τ = 8:
+
+| Model | Context | KV4 | E1, hand-set | E1, auto-tuned | Rows skipped on E1, auto-tuned |
+|---|---|---|---|---|---|
+| LLaMA3-8B | 2K | 6.25 → 6.26 | 6.24 → 6.25 | 6.20 → 6.21 | 80.7 % |
+| LLaMA3-8B | 8K | 5.67 → 5.69 | 5.65 → 5.68 | 5.61 → 5.63 | 91.8 % |
+| Llama-3.1-8B | 2K | 6.33 → 6.34 | 6.34 → 6.35 | 6.30 → 6.30 | 80.2 % |
+| Llama-3.1-8B | 8K | 5.70 → 5.72 | 5.71 → 5.73 | 5.67 → 5.69 | 90.9 % |
+| Llama-3.1-8B | 32K | 5.69 → 5.80 | 5.67 → 5.75 | 5.64 → 5.74 | 95.7 % |
+| Qwen3-8B | 2K | 9.76 → 9.68 | 9.80 → 9.72 | 9.79 → 9.73 | 75.7 % |
+| Qwen3-8B | 8K | 8.56 → 8.46 | 8.61 → 8.51 | 8.60 → 8.50 | 88.0 % |
+| Qwen3-8B | 32K | 8.11 → 8.01 | 8.14 → 8.04 | 8.13 → 8.03 | 94.7 % |
+| Qwen3-4B | 2K | 13.82 → 13.61 | 13.84 → 13.67 | 13.79 → 13.60 | 77.2 % |
+| Qwen3-4B | 8K | 11.91 → 11.62 | 11.89 → 11.61 | 11.77 → 11.51 | 88.9 % |
+| Mistral-7B | 2K | 5.28 → 5.28 | 5.32 → 5.32 | 5.31 → 5.31 | 74.4 % |
+
+- **It skips 74–96 % of the value rows on E1**, where the bound rule skips 7–49 %. With plain KV3 the bound rule also skips only 29–35 % at 2K
+  tokens (KV4: 53–62 %), so the 3-bit keys cause the low share, not E1's plan.
+- **At 2K tokens it costs at most 0.012 PPL**, at 8K up to 0.024 on the two Llama models. On the two Qwen models PPL gets lower, in most rows even
+  lower than with FP16. So skipping changes the model itself there, and the gain is not a smaller quantization error.
+- **At 32K, τ = 8 is too low for Llama-3.1-8B**: PPL rises by 0.09 (hand-set plan), and 7 % of the attention is dropped on average. With τ = 11 PPL is
+  5.67, as without skipping, and 84.5 % of the rows are still skipped. Qwen3-8B gives 8.04 with τ = 8 and 8.13 with τ = 11 (80.8 % skipped).
+
+Simulator with these shares, 8 requests together with E4. "All four" uses the auto-tuned plan with a 3-plane prefill (`b4 s1x8 r16x6 o3 p3`):
+
+| Model | Input | Decode speed, E1 + E2 | E2 + E3 + E4 | All four | Whole run, E2 + E3 + E4 | All four | Total energy, E2 + E3 + E4 | All four |
+|---|---|---|---|---|---|---|---|---|
+| LLaMA3-8B | 2K | 1.05× | 4.45× | 4.37× | 2.87× | 2.86× | −77 % | −78 % |
+| LLaMA3-8B | 8K | 1.20× | 4.01× | 3.98× | 1.80× | 1.85× | −68 % | −69 % |
+| Llama-3.1-8B | 2K | 1.05× | 4.45× | 4.36× | 2.87× | 2.86× | −77 % | −78 % |
+| Llama-3.1-8B | 8K | 1.20× | 3.98× | 3.96× | 1.80× | 1.84× | −68 % | −69 % |
+| Llama-3.1-8B | 32K | 1.70× | 4.18× | 4.20× | 1.29× | 1.41× | −55 % | −59 % |
+| Qwen3-8B | 2K | 1.05× | 4.33× | 4.25× | 2.84× | 2.82× | −77 % | −77 % |
+| Qwen3-8B | 8K | 1.21× | 3.82× | 3.82× | 1.79× | 1.84× | −67 % | −69 % |
+| Qwen3-8B | 32K | 1.76× | 4.06× | 4.11× | 1.29× | 1.42× | −55 % | −59 % |
+| Qwen3-4B | 2K | 1.09× | 3.96× | 3.84× | 2.73× | 2.71× | −76 % | −77 % |
+| Qwen3-4B | 8K | 1.36× | 3.44× | 3.44× | 1.79× | 1.86× | −66 % | −68 % |
+| Mistral-7B | 2K | 1.04× | 4.38× | 4.31× | 2.85× | 2.84× | −77 % | −78 % |
+
+**With the simple version E1 no longer slows down the combination.** At 8K and 32K all four decode as fast as E2 + E3 + E4 (within 1 %) and are ahead on the
+whole run and on energy; at 2K they are 2–3 % behind in decode. At 32K with τ = 11 (hand-set plan) all four decode at 3.67× on Llama-3.1-8B and
+3.46× on Qwen3-8B, with 59 % less energy. The hand-set plan gives the same speeds within 0.04×. The PPL runs give the first and newest tokens their extra planes in prompt
+queries too, the simulated prefill does not.
+
+Data: `hpc21_e2_simple_prajna.log`, `combinations_e2_simple_more_models.json` in `results/extensions/` (also with 16 requests); configs `software/configs/e2_final_*.yaml`;
+`sim_combinations.py --e2-rule final`.
 
 ## Design choices (not claimed as novel)
 
@@ -351,6 +426,9 @@ Simulator, OPT-6.7B, one request, relative to KV4, at 1K / 8K / 32K input tokens
 | E2 simple version | 1.03× / 1.14× / 1.33× | −2 % / −5 % / −5 % | −2 % / −8 % / −12 % | 0.2 % |
 | E1 + E2 | 1.01× / 1.13× / 1.33× | −2 % / −7 % / −13 % | −1 % / −8 % / −17 % | 7.9 % |
 | E1 + E2 simple version | 1.03× / 1.19× / 1.52× | −2 % / −9 % / −14 % | −2 % / −12 % / −22 % | 1.6 % |
+
+With 16 requests, all four extensions together go from 3.72× to 4.52× decode speed at 8K and from 2.33× to 2.97× at 32K.
+On five newer models at up to 32K tokens it skips 74–96 % of the rows: [results](#the-e2-simple-version-on-these-models).
 
 The gain is small at 8K and grows with context. E2 stays the default: its bound from the lookup table
 is the contribution, while comparing final scores is a plain threshold. The bound is also known before
@@ -389,7 +467,7 @@ tables too, otherwise Q·Kᵀ and P·V:
 | LLaMA2-7B | KV3 + E1 + E2 | 5.682 | 5.682 |
 | LLaMA2-7B | W4 + KV4 | 5.743 | 5.743 |
 
-The difference is at most 0.06 %. No accumulator overflowed, but the largest sum needed 31 of the 32 bits. Sums of P·V can grow with the context,
+The row OPT-1.3B, KV3 + E1 + E2 with FP16 weights is still open. The difference is at most 0.06 %. No accumulator overflowed, but the largest sum needed 31 of the 32 bits. Sums of P·V can grow with the context,
 so 32 bits are only shown to be enough at 2K tokens.
 
 We also compared other number formats for the table entries (block floating point, mini-floats,
@@ -419,6 +497,34 @@ throughput and 2.4× less energy per token.*
 Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
 `hardware/scripts/e2_head_parallel.py`; simulator options `workload.batch`,
 `*_dataflow: auto`, `per_row_heads` (working names "M5" and "E2").
+
+## BCQ keys: the starting point of the fit
+
+Not an extension, but a check of the paper's key quantizer. BCQ fits the scales of each key channel with Algorithm 1, which starts from a greedy guess.
+On most larger models our BCQ keys give a worse PPL than plain uniform scales (BC-UQ). We tested whether the start is the reason, by starting the same fit
+from the uniform scales. WikiText-2 PPL, 2K tokens, AS-Bit 25 %, BC-UQ values, FP16 or BF16 weights:
+
+| Model | FP16 | KV4: BC-UQ | BCQ (paper) | BCQ, uniform start | KV3: BC-UQ | BCQ (paper) | BCQ, uniform start |
+|---|---|---|---|---|---|---|---|
+| OPT-1.3B | 14.62 | 14.75 | 14.73 | 14.72 | 15.24 | 15.27 | 15.20 |
+| OPT-6.7B | 10.86 | 10.90 | 10.92 | 10.91 | 11.04 | 11.31 | 11.08 |
+| OPT-13B | 10.13 | 10.16 | 10.37 | 10.15 | 10.29 | 11.72 | 10.56 |
+| LLaMA2-7B | 5.47 | 5.50 | 5.63 | 5.50 | 5.65 | 5.87 | 5.69 |
+| LLaMA3-8B | 6.14 | 6.25 | 6.86 | 6.26 | 6.68 | 7.83 | 6.96 |
+| Llama-3.1-8B | 6.24 | 6.33 | 6.90 | 6.38 | 6.71 | 7.90 | 7.15 |
+| Mistral-7B | 5.25 | 5.28 | 5.38 | 5.28 | 5.40 | 5.55 | 5.43 |
+| Qwen3-8B | 9.73 | 9.76 | 9.68 | 9.76 | 9.95 | 9.84 | 9.95 |
+| Qwen3-4B | 13.66 | 13.79 | 13.61 | 13.90 | 14.03 | 13.69 | 13.89 |
+
+- **The uniform start is better than the greedy start on 7 of 9 models**, at both bit widths (on OPT-1.3B by less than 0.01 at KV4). The two Qwen3 models prefer the greedy start.
+- **It does not make BCQ better than uniform scales.** At KV4 the two are about equal (within 0.03 on seven models; worse by 0.05 on Llama-3.1-8B
+  and 0.11 on Qwen3-4B). At KV3 BCQ still loses on 7 of 9 models, by 0.01 to 0.44.
+- **A smaller key error does not mean a better PPL.** At 3 bits the squared error of BCQ keys is about half that of uniform keys on every model,
+  yet PPL is mostly worse. BCQ cuts off 4–5 % of the keys at the ends of its range, uniform scales 0.05 %. That may be the reason; it is not proven.
+- Taking the better start per channel, or encoding to the nearest level instead of greedily, is not better overall.
+
+The default stays the paper's greedy start. Options `bcq_init: greedy | uniform | best | best_bea`; configs `software/configs/bcq_start_*.yaml`;
+`software/scripts/key_start_stats.py`; log `results/extensions/hpc22_bcq_start_prajna.log`.
 
 ## Free details
 

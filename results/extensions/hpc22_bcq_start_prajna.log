@@ -1,0 +1,185 @@
+# BCQ keys: does the starting point of Algorithm 1 matter? WikiText-2 PPL (2048-token chunks) on nine models, Prajna batch 22, job 1768 (A40), 2026-12-29/30.
+# Configs software/configs/bcq_start_*.yaml; KEYSTAT lines from software/scripts/key_start_stats.py. Weights FP16 (OPT, LLaMA2) or BF16.
+# bcq = greedy start (the paper), inituniform = start from the BC-UQ scales, initbest_bea = better of both per channel, optimal = greedy start, nearest-level encoder.
+# KEYSTAT: cal / test = key error over variance on calibration / unseen keys; worse_* = share of channels worse than BC-UQ; score = error weighted by E[Q^2]; first = first token; clip = share of keys outside the range.
+# columns: ppl | config | seconds
+# --- opt13b
+RESULT ppl 10.1273 | none                                                                 | 90
+RESULT ppl 10.2871 | K3V3-kbcuq-greedy-as25-vbcuqg128                                     | 216
+RESULT ppl 11.7187 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128                                | 837
+RESULT ppl 10.5597 | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128                    | 876
+RESULT ppl 11.0559 | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128                   | 1564
+RESULT ppl 11.6969 | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128                               | 183
+RESULT ppl 10.1648 | K4V4-kbcuq-greedy-as25-vbcuqg128                                     | 240
+RESULT ppl 10.3735 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128                                | 615
+RESULT ppl 10.152  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128                    | 613
+RESULT ppl 10.1654 | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128                   | 1040
+RESULT ppl 10.3437 | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128                               | 202
+KEYSTAT stats: bcuq, bits: 3, cal: 0.0676, test: 0.06952, worse_cal: 0.0, worse_test: 0.0, score: 0.07102, first: 0.06611, clip: 0.00053, near_cal: 0.0676, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.17599
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03237, test: 0.03371, worse_cal: 0.00149, worse_test: 0.00246, score: 0.03544, first: 0.12928, clip: 0.05011, near_cal: 0.03218, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.0898
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03228, test: 0.03359, worse_cal: 0.0, worse_test: 0.00071, score: 0.03509, first: 0.10458, clip: 0.04508, near_cal: 0.03228, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.08062
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03219, test: 0.03355, worse_cal: 0.0, worse_test: 0.0008, score: 0.03502, first: 0.12199, clip: 0.04934, near_cal: 0.03219, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.07964
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01473, test: 0.01518, worse_cal: 0.0, worse_test: 0.0, score: 0.01549, first: 0.0145, clip: 0.00053, near_cal: 0.01473, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.03825
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01167, test: 0.01232, worse_cal: 0.01983, worse_test: 0.09042, score: 0.01276, first: 0.05126, clip: 0.01859, near_cal: 0.00964, near_worse_cal: 1e-05, worst_layer: 1, worst_score: 0.03675
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01016, test: 0.01069, worse_cal: 0.0, worse_test: 0.00377, score: 0.01108, first: 0.01986, clip: 0.00671, near_cal: 0.01016, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.0264
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.00999, test: 0.0105, worse_cal: 0.0, worse_test: 0.00455, score: 0.01087, first: 0.02523, clip: 0.01035, near_cal: 0.00999, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.02614
+# --- llama3_8b
+RESULT ppl 6.1384  | none                                                                 | 71
+RESULT ppl 6.6779  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 94
+RESULT ppl 7.8296  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 181
+RESULT ppl 6.9576  | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 178
+RESULT ppl 7.1759  | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 300
+RESULT ppl 7.8215  | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 82
+RESULT ppl 6.2486  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 84
+RESULT ppl 6.8582  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 154
+RESULT ppl 6.2617  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 148
+RESULT ppl 6.2718  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 214
+RESULT ppl 6.8095  | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 79
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07227, test: 0.07246, worse_cal: 0.0, worse_test: 0.0, score: 0.07551, first: 1.7919, clip: 0.00049, near_cal: 0.07227, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.09465
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03385, test: 0.03443, worse_cal: 0.00552, worse_test: 0.00549, score: 0.03726, first: 1.43231, clip: 0.04752, near_cal: 0.03309, near_worse_cal: 3e-05, worst_layer: 13, worst_score: 0.04548
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03321, test: 0.03376, worse_cal: 0.0, worse_test: 0.00012, score: 0.03675, first: 1.33699, clip: 0.04206, near_cal: 0.03321, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.04541
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03314, test: 0.03373, worse_cal: 0.0, worse_test: 9e-05, score: 0.03669, first: 1.37949, clip: 0.04621, near_cal: 0.03314, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.04526
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01571, test: 0.01579, worse_cal: 0.0, worse_test: 0.0, score: 0.01648, first: 0.31466, clip: 0.00049, near_cal: 0.01571, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.02067
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01253, test: 0.01287, worse_cal: 0.03568, worse_test: 0.10638, score: 0.01311, first: 0.60716, clip: 0.01768, near_cal: 0.00992, near_worse_cal: 0.00064, worst_layer: 13, worst_score: 0.01749
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01059, test: 0.01083, worse_cal: 0.0, worse_test: 0.00079, score: 0.0117, first: 0.35372, clip: 0.00633, near_cal: 0.01059, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.01486
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01041, test: 0.01068, worse_cal: 0.0, worse_test: 0.00156, score: 0.01146, first: 0.39982, clip: 0.00945, near_cal: 0.01041, near_worse_cal: 0.0, worst_layer: 13, worst_score: 0.01478
+# --- llama31_8b
+RESULT ppl 6.2403  | none                                                                 | 78
+RESULT ppl 6.7063  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 95
+RESULT ppl 7.8985  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 185
+RESULT ppl 7.1497  | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 181
+RESULT ppl 7.3234  | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 270
+RESULT ppl 7.9003  | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 77
+RESULT ppl 6.3289  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 100
+RESULT ppl 6.8992  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 144
+RESULT ppl 6.3805  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 141
+RESULT ppl 6.3871  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 204
+RESULT ppl 6.8828  | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 79
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07244, test: 0.07248, worse_cal: 0.0, worse_test: 0.0, score: 0.09117, first: 1.13404, clip: 0.00049, near_cal: 0.07244, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.111
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03378, test: 0.03433, worse_cal: 0.00473, worse_test: 0.00528, score: 0.04226, first: 1.14862, clip: 0.04801, near_cal: 0.03313, near_worse_cal: 6e-05, worst_layer: 30, worst_score: 0.05232
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03324, test: 0.03376, worse_cal: 0.0, worse_test: 0.00012, score: 0.04192, first: 1.0648, clip: 0.04236, near_cal: 0.03324, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.05192
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03317, test: 0.03374, worse_cal: 0.0, worse_test: 0.00015, score: 0.04187, first: 1.1034, clip: 0.04663, near_cal: 0.03317, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.05215
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01576, test: 0.01581, worse_cal: 0.0, worse_test: 0.0, score: 0.01993, first: 0.19997, clip: 0.00049, near_cal: 0.01576, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.02419
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01251, test: 0.01284, worse_cal: 0.03647, worse_test: 0.10596, score: 0.0153, first: 0.47741, clip: 0.01783, near_cal: 0.00995, near_worse_cal: 0.00131, worst_layer: 27, worst_score: 0.01972
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01062, test: 0.01085, worse_cal: 0.0, worse_test: 0.00101, score: 0.01365, first: 0.26441, clip: 0.00635, near_cal: 0.01062, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.01714
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01043, test: 0.01068, worse_cal: 0.0, worse_test: 0.00195, score: 0.01341, first: 0.30099, clip: 0.0096, near_cal: 0.01043, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.01703
+# --- llama2_7b
+RESULT ppl 5.4721  | none                                                                 | 120
+RESULT ppl 5.6531  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 219
+RESULT ppl 5.8745  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 609
+RESULT ppl 5.6903  | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 624
+RESULT ppl 5.7738  | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 1127
+RESULT ppl 5.8612  | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 154
+RESULT ppl 5.5036  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 194
+RESULT ppl 5.6283  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 487
+RESULT ppl 5.5039  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 487
+RESULT ppl 5.5143  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 809
+RESULT ppl 5.6214  | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 165
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07046, test: 0.07059, worse_cal: 0.0, worse_test: 0.0, score: 0.05782, first: 2.08307, clip: 0.00055, near_cal: 0.07046, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.07347
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03265, test: 0.03325, worse_cal: 0.004, worse_test: 0.00401, score: 0.03016, first: 1.5561, clip: 0.04678, near_cal: 0.03216, near_worse_cal: 2e-05, worst_layer: 11, worst_score: 0.03472
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03225, test: 0.03282, worse_cal: 0.0, worse_test: 0.00011, score: 0.03001, first: 1.50449, clip: 0.04209, near_cal: 0.03225, near_worse_cal: 0.0, worst_layer: 11, worst_score: 0.03472
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03218, test: 0.0328, worse_cal: 0.0, worse_test: 0.00011, score: 0.02999, first: 1.53814, clip: 0.04598, near_cal: 0.03218, near_worse_cal: 0.0, worst_layer: 11, worst_score: 0.03471
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01531, test: 0.01537, worse_cal: 0.0, worse_test: 0.0, score: 0.01255, first: 0.3633, clip: 0.00055, near_cal: 0.01531, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.01579
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01205, test: 0.01242, worse_cal: 0.02879, worse_test: 0.10519, score: 0.00981, first: 0.62015, clip: 0.01726, near_cal: 0.00961, near_worse_cal: 0.00012, worst_layer: 11, worst_score: 0.01207
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01029, test: 0.01054, worse_cal: 0.0, worse_test: 0.00101, score: 0.0092, first: 0.38182, clip: 0.0064, near_cal: 0.01029, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.011
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01009, test: 0.01038, worse_cal: 0.0, worse_test: 0.00145, score: 0.00899, first: 0.4396, clip: 0.00919, near_cal: 0.01009, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.01076
+# --- opt6.7b
+RESULT ppl 10.8603 | none                                                                 | 46
+RESULT ppl 11.0401 | K3V3-kbcuq-greedy-as25-vbcuqg128                                     | 135
+RESULT ppl 11.3073 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128                                | 533
+RESULT ppl 11.0764 | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128                    | 540
+RESULT ppl 11.2437 | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128                   | 985
+RESULT ppl 11.3021 | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128                               | 113
+RESULT ppl 10.9039 | K4V4-kbcuq-greedy-as25-vbcuqg128                                     | 148
+RESULT ppl 10.919  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128                                | 406
+RESULT ppl 10.9067 | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128                    | 407
+RESULT ppl 10.9225 | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128                   | 689
+RESULT ppl 10.9204 | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128                               | 125
+KEYSTAT stats: bcuq, bits: 3, cal: 0.06389, test: 0.06614, worse_cal: 0.0, worse_test: 0.0, score: 0.06578, first: 0.03424, clip: 0.00049, near_cal: 0.06389, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.09804
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.0309, test: 0.0322, worse_cal: 0.00101, worse_test: 0.00166, score: 0.03364, first: 0.01876, clip: 0.05078, near_cal: 0.03085, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.05135
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03091, test: 0.03223, worse_cal: 0.0, worse_test: 0.00052, score: 0.03372, first: 0.01841, clip: 0.04595, near_cal: 0.03091, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.05178
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03085, test: 0.03216, worse_cal: 0.0, worse_test: 0.00054, score: 0.0336, first: 0.01861, clip: 0.05002, near_cal: 0.03085, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.05112
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01391, test: 0.01444, worse_cal: 0.0, worse_test: 0.0, score: 0.01436, first: 0.00743, clip: 0.00049, near_cal: 0.01391, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.02144
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.0109, test: 0.01149, worse_cal: 0.01395, worse_test: 0.07542, score: 0.01137, first: 0.00696, clip: 0.01905, near_cal: 0.00915, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.01842
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.00968, test: 0.01022, worse_cal: 0.0, worse_test: 0.00259, score: 0.0105, first: 0.00519, clip: 0.00648, near_cal: 0.00968, near_worse_cal: 0.0, worst_layer: 1, worst_score: 0.01568
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.00947, test: 0.00996, worse_cal: 0.0, worse_test: 0.0029, score: 0.01018, first: 0.00571, clip: 0.01127, near_cal: 0.00947, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.01508
+# --- mistral_7b
+RESULT ppl 5.2525  | none                                                                 | 74
+RESULT ppl 5.3964  | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 103
+RESULT ppl 5.5453  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 180
+RESULT ppl 5.4291  | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 184
+RESULT ppl 5.4466  | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 269
+RESULT ppl 5.5395  | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 88
+RESULT ppl 5.2767  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 98
+RESULT ppl 5.3846  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 166
+RESULT ppl 5.2767  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 158
+RESULT ppl 5.2768  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 229
+RESULT ppl 5.3755  | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 93
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07297, test: 0.07375, worse_cal: 0.0, worse_test: 0.0, score: 0.07689, first: 0.86313, clip: 0.00045, near_cal: 0.07297, near_worse_cal: 0.0, worst_layer: 15, worst_score: 0.09845
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03387, test: 0.03447, worse_cal: 0.00662, worse_test: 0.00681, score: 0.03722, first: 0.36153, clip: 0.04686, near_cal: 0.03323, near_worse_cal: 0.0, worst_layer: 30, worst_score: 0.04918
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03334, test: 0.03393, worse_cal: 0.0, worse_test: 0.0, score: 0.03672, first: 0.35167, clip: 0.04165, near_cal: 0.03334, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.04594
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03327, test: 0.03389, worse_cal: 0.0, worse_test: 0.0, score: 0.03661, first: 0.34919, clip: 0.04565, near_cal: 0.03327, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.04586
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01588, test: 0.01608, worse_cal: 0.0, worse_test: 0.0, score: 0.01675, first: 0.15867, clip: 0.00045, near_cal: 0.01588, near_worse_cal: 0.0, worst_layer: 15, worst_score: 0.02145
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01265, test: 0.01301, worse_cal: 0.03247, worse_test: 0.08984, score: 0.01299, first: 0.15127, clip: 0.01704, near_cal: 0.00995, near_worse_cal: 0.00027, worst_layer: 30, worst_score: 0.01729
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01064, test: 0.01093, worse_cal: 0.0, worse_test: 0.00018, score: 0.01173, first: 0.11362, clip: 0.00616, near_cal: 0.01064, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.01493
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01047, test: 0.01078, worse_cal: 0.0, worse_test: 0.00076, score: 0.01142, first: 0.11307, clip: 0.00921, near_cal: 0.01047, near_worse_cal: 0.0, worst_layer: 25, worst_score: 0.01491
+# --- qwen3_8b
+RESULT ppl 9.7276  | none                                                                 | 84
+RESULT ppl 9.947   | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 117
+RESULT ppl 9.8435  | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 216
+RESULT ppl 9.9535  | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 210
+RESULT ppl 9.9217  | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 320
+RESULT ppl 9.8467  | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 100
+RESULT ppl 9.7613  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 103
+RESULT ppl 9.6819  | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 175
+RESULT ppl 9.7616  | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 179
+RESULT ppl 9.7127  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 247
+RESULT ppl 9.655   | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 92
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07788, test: 0.07901, worse_cal: 0.0, worse_test: 0.0, score: 0.08666, first: 0.05895, clip: 0.00047, near_cal: 0.07788, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.11558
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03661, test: 0.03721, worse_cal: 0.00849, worse_test: 0.00949, score: 0.03771, first: 0.06241, clip: 0.04398, near_cal: 0.03532, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.04633
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.0355, test: 0.03611, worse_cal: 0.0, worse_test: 0.0, score: 0.03726, first: 0.0555, clip: 0.03925, near_cal: 0.0355, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.04618
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03539, test: 0.03602, worse_cal: 0.0, worse_test: 0.0, score: 0.03717, first: 0.0591, clip: 0.04282, near_cal: 0.03539, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.04624
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01693, test: 0.01721, worse_cal: 0.0, worse_test: 0.0, score: 0.01906, first: 0.01103, clip: 0.00047, near_cal: 0.01693, near_worse_cal: 0.0, worst_layer: 7, worst_score: 0.02539
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01368, test: 0.01403, worse_cal: 0.03567, worse_test: 0.10465, score: 0.01364, first: 0.0266, clip: 0.01635, near_cal: 0.01065, near_worse_cal: 0.00011, worst_layer: 9, worst_score: 0.01816
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01133, test: 0.01164, worse_cal: 0.0, worse_test: 0.0003, score: 0.01199, first: 0.01412, clip: 0.00605, near_cal: 0.01133, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.01477
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01121, test: 0.01153, worse_cal: 0.0, worse_test: 0.0006, score: 0.01173, first: 0.01823, clip: 0.00786, near_cal: 0.0112, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.01448
+# --- opt1.3b
+RESULT ppl 14.6239 | none                                                                 | 13
+RESULT ppl 15.2444 | K3V3-kbcuq-greedy-as25-vbcuqg64                                      | 48
+RESULT ppl 15.2698 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg64                                 | 190
+RESULT ppl 15.2021 | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg64                     | 184
+RESULT ppl 15.2794 | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg64                    | 336
+RESULT ppl 15.2473 | K3V3-kbcq-optimal-zpmid-as25-vbcuqg64                                | 39
+RESULT ppl 14.7517 | K4V4-kbcuq-greedy-as25-vbcuqg64                                      | 48
+RESULT ppl 14.7257 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg64                                 | 138
+RESULT ppl 14.7229 | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg64                     | 145
+RESULT ppl 14.7407 | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg64                    | 234
+RESULT ppl 14.7191 | K4V4-kbcq-optimal-zpmid-as25-vbcuqg64                                | 41
+KEYSTAT stats: bcuq, bits: 3, cal: 0.05794, test: 0.06041, worse_cal: 0.0, worse_test: 0.0, score: 0.05901, first: 0.03451, clip: 0.0005, near_cal: 0.05794, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.09636
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.02896, test: 0.03023, worse_cal: 0.00185, worse_test: 0.00236, score: 0.03046, first: 0.02357, clip: 0.05245, near_cal: 0.02886, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.04687
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.02891, test: 0.03021, worse_cal: 0.0, worse_test: 0.00039, score: 0.0305, first: 0.02272, clip: 0.04785, near_cal: 0.02891, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.04685
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.02886, test: 0.03015, worse_cal: 0.0, worse_test: 0.00041, score: 0.03041, first: 0.02328, clip: 0.05171, near_cal: 0.02886, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.04686
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01262, test: 0.01318, worse_cal: 0.0, worse_test: 0.0, score: 0.01286, first: 0.00742, clip: 0.0005, near_cal: 0.01262, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.02108
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.00988, test: 0.01043, worse_cal: 0.01727, worse_test: 0.07153, score: 0.01014, first: 0.00833, clip: 0.01972, near_cal: 0.00847, near_worse_cal: 8e-05, worst_layer: 22, worst_score: 0.01748
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.00895, test: 0.00948, worse_cal: 0.0, worse_test: 0.00193, score: 0.00945, first: 0.00583, clip: 0.00669, near_cal: 0.00895, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.01498
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.00871, test: 0.00919, worse_cal: 0.0, worse_test: 0.00222, score: 0.00913, first: 0.00614, clip: 0.0122, near_cal: 0.00871, near_worse_cal: 0.0, worst_layer: 22, worst_score: 0.01476
+# --- qwen3_4b
+RESULT ppl 13.663  | none                                                                 | 50
+RESULT ppl 14.0272 | K3V3-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 84
+RESULT ppl 13.6853 | K3V3-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 164
+RESULT ppl 13.8862 | K3V3-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 167
+RESULT ppl 13.6776 | K3V3-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 269
+RESULT ppl 13.6741 | K3V3-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 66
+RESULT ppl 13.794  | K4V4-kbcuq-greedy-as25-vbcuqg128-kpostrope                           | 74
+RESULT ppl 13.6101 | K4V4-kbcq-greedy-zpmid-as25-vbcuqg128-kpostrope                      | 138
+RESULT ppl 13.9032 | K4V4-kbcq-greedy-inituniform-zpmid-as25-vbcuqg128-kpostrope          | 138
+RESULT ppl 13.698  | K4V4-kbcq-greedy-initbest_bea-zpmid-as25-vbcuqg128-kpostrope         | 209
+RESULT ppl 13.6054 | K4V4-kbcq-optimal-zpmid-as25-vbcuqg128-kpostrope                     | 70
+KEYSTAT stats: bcuq, bits: 3, cal: 0.07731, test: 0.0784, worse_cal: 0.0, worse_test: 0.0, score: 0.08575, first: 0.06046, clip: 0.00048, near_cal: 0.07731, near_worse_cal: 0.0, worst_layer: 7, worst_score: 0.1155
+KEYSTAT stats: bcq greedy start, bits: 3, cal: 0.03637, test: 0.03703, worse_cal: 0.00784, worse_test: 0.00933, score: 0.0375, first: 0.06725, clip: 0.04393, near_cal: 0.03521, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.04696
+KEYSTAT stats: bcq uniform start, bits: 3, cal: 0.03536, test: 0.03601, worse_cal: 0.0, worse_test: 3e-05, score: 0.03697, first: 0.05974, clip: 0.03923, near_cal: 0.03536, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.04573
+KEYSTAT stats: bcq best of both, bits: 3, cal: 0.03528, test: 0.03596, worse_cal: 0.0, worse_test: 3e-05, score: 0.0369, first: 0.06429, clip: 0.0428, near_cal: 0.03528, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.0457
+KEYSTAT stats: bcuq, bits: 4, cal: 0.01681, test: 0.01708, worse_cal: 0.0, worse_test: 0.0, score: 0.01885, first: 0.01135, clip: 0.00048, near_cal: 0.01681, near_worse_cal: 0.0, worst_layer: 7, worst_score: 0.02539
+KEYSTAT stats: bcq greedy start, bits: 4, cal: 0.01357, test: 0.01395, worse_cal: 0.03711, worse_test: 0.10593, score: 0.01356, first: 0.02945, clip: 0.01634, near_cal: 0.01062, near_worse_cal: 0.00016, worst_layer: 9, worst_score: 0.01823
+KEYSTAT stats: bcq uniform start, bits: 4, cal: 0.01127, test: 0.01158, worse_cal: 0.0, worse_test: 0.00038, score: 0.01189, first: 0.01472, clip: 0.00612, near_cal: 0.01127, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.0149
+KEYSTAT stats: bcq best of both, bits: 4, cal: 0.01115, test: 0.01148, worse_cal: 0.0, worse_test: 0.00054, score: 0.01163, first: 0.0199, clip: 0.00784, near_cal: 0.01115, near_worse_cal: 0.0, worst_layer: 9, worst_score: 0.01449

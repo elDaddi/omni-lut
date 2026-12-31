@@ -1,7 +1,7 @@
 # Prajna batch 18, one L40S (lane 439309), FP16, 2026-12-26/27. Configs software/configs/hpc18_*.yaml.
 # WikiText-2 test PPL, seqlen 2048 (OPT 140 chunks, LLaMA2-7B 166). BCQ keys AS-Bit 25%, BC-UQ values one head per group, LLaMA keys after RoPE.
 # E1 = KV3 + first token 8 planes + newest 64 tokens 4 planes. E2 = tau 8 (code e3_*). E3 = 24-bit integer tables (code e4_lut int24).
-# PENDING: opt13_e3 (E1+E2+E3 on OPT-1.3B, W FP16), job 439926.
+# OPEN: opt13_e3 (E1+E2+E3 on OPT-1.3B, W FP16) has not run yet (in the queue on 2026-12-31).
 # columns: ppl | model | setting | tables | V rows skipped | K planes read/tier | dropped attention mean, max | accumulator bits | seconds
 # --- E3, weights FP16 (Q.K^T and P.V on the tables)
 RESULT ppl 10.9187 | opt-6.7b  | KV4      | fp16  | -      | -             | -                | -  | 2029.7

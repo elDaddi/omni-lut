@@ -16,7 +16,8 @@ batch 1; batched runs are counted per request.
       Give --skip-e1 the share measured with the same plan
   E2  tau = 8. Shares of skipped value rows and of key planes read, measured on OPT-6.7B at
       2048 tokens: with E1 in hpc7_e1e3_opt6.7b_prajna.log, without E1 (KV4) in
-      hpc14_e1_e2_opt6.7b_prajna.log
+      hpc14_e1_e2_opt6.7b_prajna.log. --e2-rule final gives the E2 simple version (final
+      scores, every key plane read); pass the shares measured with that rule
   E3  energy tables of the 24-bit integer LUT datapath
   E4  16 requests together (--batch), the fastest dataflow for each operation
 
@@ -89,14 +90,14 @@ def plan_quant(plan):
 
 
 def make_config(combo, context, energy, batch, average=False, model="opt-6.7b",
-                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN, memory="sourced"):
+                skip_kv4=SKIP_KV4, skip_e1=SKIP_E1, e1_plan=HAND_PLAN, memory="sourced", e2_rule="bound"):
     e1, e2, e3, e4 = (x in combo for x in "1234")
     quant = dict(w_bits=4, k_bits=4, v_bits=4, as_bit_frac=0.25)
     if e1:
         quant.update(plan_quant(e1_plan))
     if e2:
         skip, planes = skip_e1 if e1 else skip_kv4
-        quant.update(e3_v_skip=skip, e3_k_read_frac=planes)
+        quant.update(e3_v_skip=skip, e3_k_read_frac=planes, e2_rule=e2_rule)
     if (e1 or e2) and not average:
         quant.update(e12_hw=True)
     hw = dict(fold_pipelining=True, psum_drain_per_cycle=4, e12_core_mm2=CORE_E3 if e3 else CORE)
@@ -134,11 +135,15 @@ def main():
                         help=f"E2 {what}: share of value rows skipped, share of key planes read; "
                              "pass the values measured on --model (default: OPT-6.7B's)")
     ap.add_argument("--e1-plan", default=HAND_PLAN, help="E1's bit-plane plan (default: %(default)s)")
+    ap.add_argument("--e2-rule", choices=("bound", "final"), default="bound",
+                    help="E2's skip rule: bound (default) or final (E2 simple version)")
     ap.add_argument("--memory", choices=MEMORY, default="sourced",
                     help="SRAM and DRAM energies used with the synthesis table: sourced (default, "
                          "hardware/memory/README.md), sourced-sram7 (the published 7 nm SRAM value) or assumed")
     a = ap.parse_args()
-    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan, a.memory)
+    if a.e2_rule == "final" and (a.skip_kv4 == SKIP_KV4 or a.skip_e1 == SKIP_E1):
+        ap.error("--e2-rule final needs --skip-kv4 and --skip-e1: the defaults were measured with the bound rule")
+    extra = (a.model, tuple(a.skip_kv4), tuple(a.skip_e1), a.e1_plan, a.memory, a.e2_rule)
     jobs = [(c, t, e, a.batch, a.average, *extra) for t in a.contexts for c in COMBOS for e in ENERGY]
     with ProcessPoolExecutor() as pool:
         res = dict(zip(jobs, pool.map(simulate, jobs)))

@@ -118,3 +118,24 @@ def test_diag_variant_parser():
     assert fit == dict(bcq_init="uniform", bcq_offset="mid", rounds=2)
     with pytest.raises(ValueError):
         parse_variant("bcq:foo=1")
+
+
+@pytest.mark.parametrize("bits", [3, 4])
+def test_best_bea_is_the_better_start_through_the_greedy_encoder(bits):
+    from omnilut.quant.key_channel import channel_mse, fit_channel_params
+    g = torch.Generator().manual_seed(0)
+    k = torch.randn(2000, 64, generator=g) * (1 + torch.rand(2000, 1, generator=g) ** 8)
+    mse = {i: channel_mse(k, *fit_channel_params(k, bits, "bcq", bcq_init=i), "greedy")
+           for i in ("greedy", "uniform", "best_bea")}
+    assert torch.allclose(mse["best_bea"], torch.minimum(mse["greedy"], mse["uniform"]), rtol=1e-4)
+
+
+def test_key_start_stats():
+    from key_start_stats import FITS, layer_stats
+    g = torch.Generator().manual_seed(1)
+    cal, test = torch.randn(1024, 32, generator=g), torch.randn(512, 32, generator=g)
+    r = layer_stats(cal, test, torch.arange(0, 512, 256), torch.ones(32), 4)
+    assert list(r) == list(FITS)
+    assert r["bcuq"]["worse_cal"] == 0 and r["bcq uniform start"]["near_worse_cal"] == 0
+    for f in r.values():
+        assert f["cal"] >= f["near_cal"] - 1e-6 and 0 < f["test"] < 1

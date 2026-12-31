@@ -1,0 +1,21 @@
+# Does the starting point of Algorithm 1 decide whether BCQ keys beat BC-UQ keys? Qwen3-4B.
+# Per bit width: BC-UQ; BCQ from the greedy start (the paper's); BCQ from the BC-UQ scales; the
+# better of the two per channel; greedy start with nearest-level encoding (not the hardware's).
+# The paper gives no BCQ rows for this model.
+models: [models/Qwen3-4B]
+seqlen: 2048
+out: results/extensions/bcq_start_qwen3_4b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, bcq_init: uniform}
+  - {k_bits: 3, v_bits: 3, bcq_init: best_bea}
+  - {k_bits: 3, v_bits: 3, k_encoder: optimal}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 4, v_bits: 4, bcq_init: uniform}
+  - {k_bits: 4, v_bits: 4, bcq_init: best_bea}
+  - {k_bits: 4, v_bits: 4, k_encoder: optimal}

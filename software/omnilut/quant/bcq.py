@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import torch
 
-from .binary_coding import decode, normalize_alpha, optimal_encode, sign_pm1
+from .binary_coding import decode, greedy_encode, normalize_alpha, optimal_encode, sign_pm1
 
 
 OFFSETS = ("joint", "mean", "mid")
@@ -128,6 +128,8 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
     init "greedy" is the paper's GREEDY_INIT. Alternating minimisation only
     finds a local optimum, so "uniform" starts from the BC-UQ solution instead
     and "best" runs both and keeps, per channel, the one with lower MSE.
+    "best_bea" also runs both, but compares them the way keys are encoded at
+    run time, with the greedy encoder (BEA), which can miss the nearest level.
 
     offset "joint" solves the zero point together with alpha in every
     least-squares step (bcq_fit's default, used for weights). "mean" / "mid" fix it once
@@ -150,9 +152,13 @@ def bcq_fit(k: torch.Tensor, bits: int, rounds: int = 20, verbose: bool = False,
         raise ValueError(f"unknown offset {offset!r}")
     if weights is not None:
         weights = weights.float().to(k.device)
-    if init == "best":
+    if init in ("best", "best_bea"):
         a = bcq_fit(k, bits, rounds, verbose, "greedy", offset, weights)
         b = bcq_fit(k, bits, rounds, verbose, "uniform", offset, weights)
+        if init == "best_bea":
+            for f in (a, b):
+                zp, al = f["zp"][:, None], f["alpha"][:, None, :]
+                f["mse"] = (k - decode(greedy_encode(k, zp, al), zp, al)).pow(2).mean(1)
         pick_b = b["mse"] < a["mse"]
         return dict(zp=torch.where(pick_b, b["zp"], a["zp"]),
                     alpha=torch.where(pick_b[:, None], b["alpha"], a["alpha"]),

@@ -70,7 +70,7 @@ class KVQuantConfig:
     v_quant: str = "bcuq"         # "uniform" | "bcuq" | "none" (values in full precision)
     k_encoder: str = "greedy"     # calibrated keys: "greedy" (BEA) | "optimal"
     bcq_rounds: int = 20          # Algorithm 1 iteration cap
-    bcq_init: str = "greedy"      # "greedy" (paper) | "uniform" | "best" (both, keep lower MSE)
+    bcq_init: str = "greedy"      # "greedy" (paper) | "uniform" | "best" (both, keep lower MSE) | "best_bea" (same, MSE through the BEA)
     # BCQ key offset: "mid" fixes zp at the BC-UQ midpoint and Algorithm 1
     # updates alpha only (default; with keep_first=1 calibration this matches
     # the paper's Table II/III BCQ rows). "joint" solves zp with alpha; "mean".

@@ -155,7 +155,7 @@ def main():
     p.add_argument("--v-quant", default="bcuq", choices=["uniform", "bcuq", "none"])
     p.add_argument("--k-encoder", default="greedy", choices=["greedy", "optimal"])
     p.add_argument("--bcq-rounds", type=int, default=20)
-    p.add_argument("--bcq-init", default="greedy", choices=["greedy", "uniform", "best"])
+    p.add_argument("--bcq-init", default="greedy", choices=["greedy", "uniform", "best", "best_bea"])
     p.add_argument("--bcq-offset", default="mid", choices=["joint", "mean", "mid"])
     p.add_argument("--as-bit-frac", type=float, default=0.0)
     p.add_argument("--as-bit-high", type=int, default=None)

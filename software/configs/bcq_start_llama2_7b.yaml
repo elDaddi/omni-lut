@@ -1,0 +1,21 @@
+# Does the starting point of Algorithm 1 decide whether BCQ keys beat BC-UQ keys? LLaMA2-7B.
+# Per bit width: BC-UQ; BCQ from the greedy start (the paper's); BCQ from the BC-UQ scales; the
+# better of the two per channel; greedy start with nearest-level encoding (not the hardware's).
+# Paper (Table II), FP16 / KV4 BCQ / KV4 BC-UQ / KV3 BCQ / KV3 BC-UQ: 5.47 / 5.70 / 5.51 / 6.11 / 5.68.
+models: [meta-llama/Llama-2-7b-hf]
+seqlen: 2048
+out: results/extensions/bcq_start_llama2_7b.jsonl
+calib: {nsamples: 16, seqlen: 2048, tokens_per_sample: 256, seed: 0, keep_first: 1}
+defaults: {mode: omni, k_quant: bcq, v_quant: bcuq, v_group_size: 128, as_bit_frac: 0.25, key_rope: post}
+kv_configs:
+  - {mode: none}
+  - {k_bits: 3, v_bits: 3, k_quant: bcuq}
+  - {k_bits: 3, v_bits: 3}
+  - {k_bits: 3, v_bits: 3, bcq_init: uniform}
+  - {k_bits: 3, v_bits: 3, bcq_init: best_bea}
+  - {k_bits: 3, v_bits: 3, k_encoder: optimal}
+  - {k_bits: 4, v_bits: 4, k_quant: bcuq}
+  - {k_bits: 4, v_bits: 4}
+  - {k_bits: 4, v_bits: 4, bcq_init: uniform}
+  - {k_bits: 4, v_bits: 4, bcq_init: best_bea}
+  - {k_bits: 4, v_bits: 4, k_encoder: optimal}

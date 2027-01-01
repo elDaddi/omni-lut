@@ -4,7 +4,7 @@
 
 Beyond reproducing the paper, we tried about a dozen ideas on top of it. **Two are our
 contributions (E1 and E2). Two more are design choices that make the hardware cheaper or
-faster (E3 and E4). One is a free calibration tweak.** The rest did not pay off and
+faster (E3 and E4). One improves the base design itself, and one is a free calibration tweak.** The rest did not pay off and
 are listed at the end. Every extension is an option that is off by default, so the
 default path gives exactly the `main` results.
 
@@ -38,6 +38,7 @@ cycles, area and energy of the E1 and E2 logic.
 | E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.51× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. On five newer models it skips 74–96 % of the value rows on top of E1 (E2: 7–49 %). At 32K it needs τ = 11 on Llama-3.1-8B. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −29 % (8K context, one request), between −7 % (no glitches) and −29 % (all glitches); −4 % with the old assumed energies. Perplexity within 0.06 % of the paper's FP16 tables on three models. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **2.8× / 5.7× / 7.1× less energy per token** (OPT-6.7B, 1K context). At long contexts it needs a large memory: with 16 requests at 32K, E4 alone uses **36 % more** energy. Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
+| — | Zero point added at the end (improvement to the base design) | Core area **−9.8 %**, total energy **−3.0 %** at 8K context, same run time. Not combined with E1 to E3, not the default ([details](#improvement-to-the-base-design)). |
 | — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
 
 ## Combining the extensions
@@ -502,6 +503,37 @@ Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
 `hardware/scripts/e2_head_parallel.py`; simulator options `workload.batch`,
 `*_dataflow: auto`, `per_row_heads` (working names "M5" and "E2").
 
+## Improvement to the base design
+
+### Zero point added at the end
+
+Not one of E1 to E4: it changes the base hardware itself, and it is not built together with E1, E2 or E3, so its savings must not be
+added to theirs. Option `ZP_END`, off by default.
+
+**Problem.** The paper adds the zero point's part z to every entry of the first bit-plane's table, and reads half of the entries by flipping the
+sign. A flip would also flip z, so our default stores all 16 entries on that plane, and 8 on the others ([assumption](ASSUMPTIONS.md#where-the-paper-is-unclear-or-contradicts-itself)).
+
+**Idea.** z does not depend on the output. Its sum is one number per token and set of scales, so it can be added once at the end, and every table
+needs only 8 entries.
+
+* **Prefill:** the partial sums of the last pass start at this number instead of at 0.
+* **Decode:** the accumulator's adders, idle in this mode, add it while the results are read out.
+* **Q·Kᵀ:** it can be left out, because it shifts all scores of a query equally and softmax ignores that.
+
+| OPT-6.7B, 8,192 input and 512 output tokens | 16 entries on the first plane (default) | Zero point at the end | Change |
+|---|---:|---:|---:|
+| Core area | 0.805 mm² | 0.725 mm² | **−9.8 %** |
+| Total energy | 182.3 J | 176.8 J | **−3.0 %** |
+| Energy, prefill / decode | 88.3 / 94.0 J | 84.1 / 92.7 J | −4.8 % / −1.3 % |
+| Run time | | | unchanged (below 0.1 %) |
+
+Areas and energies per operation are from Synopsys, glitches included; the run is simulated. Without glitches the total saves 1.8 %. The Verilog matches
+its golden model bit for bit. The results differ from the default only in rounding; perplexity was not measured.
+
+**Why it is not the default.** The paper puts z into the table, and all E1 to E4 results are built on that design.
+
+Details, tests and limits: [hardware/syn/zp_end.md](hardware/syn/zp_end.md).
+
 ## BCQ keys: the starting point of the fit
 
 Not an extension, but a check of the paper's key quantizer. BCQ fits the scales of each key channel with Algorithm 1, which starts from a greedy guess.
@@ -540,9 +572,6 @@ The default stays the paper's greedy start. Options `bcq_init: greedy | uniform 
   `e6_tokens: 0`; configs `software/configs/e6v_*_opt1.3b.yaml`.
 * **Dropping the key zero point in Q·Kᵀ is exact**: the term q·z is the same for every
   token, so softmax cancels it and the LGU need not add it (`k_drop_zp`).
-* **Zero point added at the end** (`ZP_END`, off by default): 8 table entries on every plane, the zero point's sum added once per
-  output. Same run time, core −9.8 %, energy of the 8K run −3.0 % (Synopsys values in the simulator):
-  [hardware/syn/zp_end.md](hardware/syn/zp_end.md).
 
 ## Tried, didn't work
 

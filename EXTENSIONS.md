@@ -461,6 +461,7 @@ tables too, otherwise Q·Kᵀ and P·V:
 | Model | Setting | FP16 tables (the paper's) | 24-bit integers (E3) |
 |---|---|---:|---:|
 | OPT-1.3B | KV4 | 14.725 | 14.727 |
+| OPT-1.3B | KV3 + E1 + E2 | 14.975 | 14.977 |
 | OPT-1.3B | W4 + KV4 | 15.121 | 15.117 |
 | OPT-1.3B | W4 + KV3 + E1 + E2 | 15.366 | 15.358 |
 | OPT-6.7B | KV4 | 10.919 | 10.917 |
@@ -470,8 +471,8 @@ tables too, otherwise Q·Kᵀ and P·V:
 | LLaMA2-7B | KV3 + E1 + E2 | 5.682 | 5.682 |
 | LLaMA2-7B | W4 + KV4 | 5.743 | 5.743 |
 
-The row OPT-1.3B, KV3 + E1 + E2 with FP16 weights is still open. The difference is at most 0.06 %. No accumulator overflowed, but the largest sum needed 31 of the 32 bits. Sums of P·V can grow with the context,
-so 32 bits are only shown to be enough at 2K tokens.
+The difference is at most 0.06 %. No accumulator overflowed, but the largest sum needed 31 of the 32 bits.
+Sums of P·V can grow with the context, so 32 bits are only shown to be enough at 2K tokens.
 
 We also compared other number formats for the table entries (block floating point, mini-floats,
 power-of-two values, other rules for the grid). None was clearly better, so E3 keeps 24-bit integers:

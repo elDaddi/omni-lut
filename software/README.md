@@ -151,7 +151,7 @@ python software/scripts/e3_exit_stats.py                                        
 # E3 integer LUT (e4): error on real tensors
 python software/scripts/e4_accuracy.py
 python software/scripts/ppl.py --config software/configs/e4_ppl_opt1.3b.yaml  # E3: perplexity with FP16 and integer tables, about 1 h per row on a laptop GPU
-python software/scripts/ppl.py --config software/configs/hpc18_opt67_e3.yaml  # the same on OPT-6.7B, with and without E1 + E2 (hpc18_llama_e3: LLaMA2-7B)
+python software/scripts/ppl.py --config software/configs/hpc18_opt67_e3.yaml  # the same on OPT-6.7B, with and without E1 + E2 (hpc18_llama_e3: LLaMA2-7B; hpc18_opt13_e3: E1 + E2 on OPT-1.3B)
 python software/scripts/ppl.py --config software/configs/hpc18_opt67_w4.yaml  # the same with W4 weights, weight layers on the tables too (hpc18_opt13_w4, hpc18_llama_w4)
 python software/scripts/e3_lut_formats.py                                                # other formats for the entries
 python software/scripts/e3_lut_stats.py                                                  # size of the entries

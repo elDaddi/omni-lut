@@ -1,9 +1,11 @@
-# Prajna batch 18, one L40S (lane 439309), FP16, 2026-12-26/27. Configs software/configs/hpc18_*.yaml.
+# Prajna batch 18, FP16, one L40S (lane 439309), 2026-12-26/27; E1+E2 on OPT-1.3B with FP16 weights: one A40 (job 1753), 2027-01-01. Configs software/configs/hpc18_*.yaml.
 # WikiText-2 test PPL, seqlen 2048 (OPT 140 chunks, LLaMA2-7B 166). BCQ keys AS-Bit 25%, BC-UQ values one head per group, LLaMA keys after RoPE.
 # E1 = KV3 + first token 8 planes + newest 64 tokens 4 planes. E2 = tau 8 (code e3_*). E3 = 24-bit integer tables (code e4_lut int24).
-# OPEN: opt13_e3 (E1+E2+E3 on OPT-1.3B, W FP16) has not run yet (in the queue on 2026-12-31).
 # columns: ppl | model | setting | tables | V rows skipped | K planes read/tier | dropped attention mean, max | accumulator bits | seconds
 # --- E3, weights FP16 (Q.K^T and P.V on the tables)
+RESULT ppl 14.9750 | opt-1.3b  | E1+E2    | fp16  | 0.3779 | 3.6308/4.0664 | 0.000868, 0.0904 | -  | 4320.5
+RESULT ppl 14.9772 | opt-1.3b  | E1+E2    | int24 | 0.3779 | 3.6308/4.0664 | 0.000869, 0.0784 | 30 | 4273.3
+RESULT ppl 14.9686 | opt-1.3b  | E1+E2    | exact | 0.3779 | 3.6307/4.0664 | 0.000867, 0.0851 | -  | 1545.7
 RESULT ppl 10.9187 | opt-6.7b  | KV4      | fp16  | -      | -             | -                | -  | 2029.7
 RESULT ppl 10.9170 | opt-6.7b  | KV4      | int24 | -      | -             | -                | 30 | 1075.3
 RESULT ppl 11.0346 | opt-6.7b  | E1+E2    | fp16  | 0.3328 | 3.6631/4.0664 | 0.000635, 0.0727 | -  | 4037.4

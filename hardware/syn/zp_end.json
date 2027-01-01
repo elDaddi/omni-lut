@@ -1,10 +1,17 @@
 {
- "tools": "Yosys 0.33 + ABC (sized), OpenSTA, ASAP7 RVT TT; gate-level simulation with gate delays, same inputs for both designs",
- "pe_energy_ratio": 0.918,
- "pe_energy_ratio_weights": 0.948,
- "pe_energy_ratio_pv": 0.855,
- "lgu_energy_ratio": 0.750,
- "z_term_ratio": 0.21,
- "area_um2": {"pe_32_racs_old_extrapolated": 7195, "pe_32_racs_new_extrapolated": 6231, "lgu_old": 2504, "lgu_new_with_z_chain": 1917,
-              "accumulator_column_old": 5722, "accumulator_column_new": 6068}
+ "tools": "Design Compiler R-2020.09, VCS, PrimeTime PX, ASAP7 RVT TT, 2 ns; lab run of 1 Jan 2027 (kit fix15)",
+ "area_um2": {"pe": 4860.5, "pe_zp_end": 4374.4, "lgu": 1963.7, "lgu_zp_end": 1306.0, "zp_chain": 118.5,
+              "acc_bank_with_operand_registers": 4118.2, "acc_bank_zp_end": 4201.1},
+ "pj_per_table": {
+  "prefill_w":    {"pe": 27.201, "pe_zp_end": 26.054, "lgu": 13.817, "lgu_zp_end": 11.120, "zp_chain": 0.202},
+  "prefill_pv":   {"pe": 26.742, "pe_zp_end": 23.563, "lgu": 13.503, "lgu_zp_end": 10.290, "zp_chain": 0.162},
+  "decode_w":     {"pe": 35.452, "pe_zp_end": 27.540, "lgu": 9.147, "lgu_zp_end": 11.729, "zp_chain": 0.260},
+  "decode_plane_order": {"pe": 31.112, "lgu": 14.830}
+ },
+ "pj_per_table_no_delays": {
+  "prefill_w":    {"pe": 12.361, "pe_zp_end": 11.624, "lgu": 4.266, "lgu_zp_end": 2.867, "zp_chain": 0.098},
+  "prefill_pv":   {"pe": 12.430, "pe_zp_end": 11.414, "lgu": 4.273, "lgu_zp_end": 2.883, "zp_chain": 0.095},
+  "decode_w":     {"pe": 10.268, "pe_zp_end": 9.351, "lgu": 3.269, "lgu_zp_end": 3.247, "zp_chain": 0.150},
+  "decode_plane_order": {"pe": 10.148, "lgu": 4.909}
+ }
 }

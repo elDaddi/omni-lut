@@ -27,38 +27,45 @@ The result is not bit-identical to the default, because the additions round in a
 still equal for all keys, since the zero points belong to the channel; the E2 bound rule changed 2 of 7,600 decisions, the simple version none.
 Perplexity was not run.
 
-## Area and energy (estimate)
+## Area and energy (Synopsys)
 
-Both designs through the open-source flow, same recorded inputs, gate delays included. The ratios scale the Synopsys values of the default
-design. **The new blocks have not been through Synopsys.**
+Design Compiler, VCS and PrimeTime PX as for all other blocks, 2 ns, glitches included. Old and new blocks got the same recorded inputs, and
+every netlist gave the expected bits. Values: `zp_end.json`.
 
-| | Open tools, default | `ZP_END` | Change |
+| | Default | `ZP_END` | Change |
 |---|---:|---:|---:|
-| PE area, 32 RACs (extrapolated from 4 and 8 RACs) | 7,195 µm² | 6,231 µm² | −13 % |
-| LGU area, with the row's z adder | 2,504 µm² | 1,917 µm² | −23 % |
-| Accumulator, per column, with operand registers | 5,722 µm² | 6,068 µm² | +6 % |
-| PE energy, prefill (8 RACs, 12 pairs of windows) | | | −8 % (weights −5 %, P·V −14 %) |
-| LGU energy per table without the z term | 13.9 pJ | 10.4 pJ | −25 % |
-| z term: dot product + running sum | | 2.9 pJ | |
+| PE, 32 RACs | 4,860 µm² | 4,374 µm² | −10 % |
+| LGU, with the row's z adder | 1,964 µm² | 1,425 µm² | −27 % |
+| Accumulator adders of one column, with operand registers | 4,118 µm² | 4,201 µm² | +2 % |
+| **Core** (128 PEs, 32 LGUs, 4 accumulators change) | **0.805 mm²** | **0.725 mm²** | **−9.8 %** |
 
-Core: 0.80 → about 0.71 mm² (−12 %), without the buffers and the 4-byte word per token that Z needs.
+Not in the core area: the 4-byte word per token that Z needs, and the buffers. Every block meets 2 ns with about zero slack, in both designs:
+the tool makes a block smaller until it just meets the clock. Wires are not included.
 
-OPT-6.7B, 8,192 input and 512 output tokens (`python hardware/scripts/zp_end_energy.py`):
+| pJ per table | PE, default | PE, `ZP_END` | LGU, default | LGU + z adder, `ZP_END` |
+|---|---:|---:|---:|---:|
+| Prefill, weights | 27.2 | 26.1 (−4 %) | 13.8 | 11.3 (−18 %) |
+| Prefill, P·V | 26.7 | 23.6 (−12 %) | 13.5 | 10.5 (−23 %) |
+| Decode, weights | 35.5 | 27.5 (−22 %) | 9.1 | 12.0 (+31 %) |
+| Decode, default design in plane order | 31.1 | | 14.8 | |
+
+* **The LGU needs more energy in decode** because of the plane order: its activations change with every table instead of every fourth one.
+  The default LGU in the same order needs 14.8 pJ. In decode one LGU serves all 128 PEs, so this is 0.02 J of the run.
+* **About half of the PE's decode saving comes from the plane order alone** (35.5 to 31.1 pJ). The default design could use it too: about 0.7 J of the run.
+
+OPT-6.7B, 8,192 input and 512 output tokens (`python hardware/scripts/zp_end_energy.py`; Synopsys ratios new / old in the simulator):
 
 | | Default | `ZP_END` | Saved |
 |---|---:|---:|---:|
-| Prefill | 88.3 J | 81.6 J | 7.6 % |
-| Decode | 94.0 J | 93.5 J | 0.5 % |
-| Total | 182.3 J | 175.1 J | 4.0 % |
+| Prefill | 88.3 J | 84.1 J | 4.8 % |
+| Decode | 94.0 J | 92.7 J | 1.3 % |
+| Total | 182.3 J | 176.8 J | 3.0 % |
 
-With the PE saving of weights alone (−5 %) the total saves 2.8 %, with that of P·V (−14 %) 6.4 %. In decode DRAM takes over 90 %.
-
-The plane-by-plane order alone lowers the PE energy in decode by about 20 % (open tools), also in the default design. That is about 1 J of the run
-and not counted above.
+Without glitches (`--no-delays`) the total saves 1.8 %. In decode DRAM takes over 90 %.
+Q·Kᵀ was not recorded; it uses the ratio of the weights. Leaving Z out there is not counted as a saving.
 
 ## Limits
 
 * Not built together with E1/E2 (`E12`) or E3 (`INT_LUT`).
-* 8 RACs per PE were measured, not 32.
 
 Tests: `python hardware/scripts/run_zp_end_tests.py [--full]`, golden model `software/omnilut/lut/golden_model/zp_end.py`.

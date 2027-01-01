@@ -541,7 +541,7 @@ The default stays the paper's greedy start. Options `bcq_init: greedy | uniform 
 * **Dropping the key zero point in Q·Kᵀ is exact**: the term q·z is the same for every
   token, so softmax cancels it and the LGU need not add it (`k_drop_zp`).
 * **Zero point added at the end** (`ZP_END`, off by default): 8 table entries on every plane, the zero point's sum added once per
-  output. Same run time, core about −12 %, energy of the 8K run about −4 % (estimate from the open-source tools):
+  output. Same run time, core −9.8 %, energy of the 8K run −3.0 % (Synopsys values in the simulator):
   [hardware/syn/zp_end.md](hardware/syn/zp_end.md).
 
 ## Tried, didn't work

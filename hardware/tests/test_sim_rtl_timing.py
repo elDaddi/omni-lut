@@ -62,3 +62,15 @@ def test_zp_end_keeps_the_run_time():
     assert opt.hardware.lut_entries_zp == 16 and rtl_timing.ws_cycles(256, 256, 128, zp_end=True, zp_groups=64) == 2667
     # 4 tokens, all steps of 2 folds carry a zero point: one fold more so that Z is ready
     assert rtl_timing.ws_cycles(64, 64, 128, zp_end=True, zp_groups=64) == 3 * (64 + 64 + 13) + 3
+
+
+def test_zp_end_energy_of_the_8k_run():
+    """hardware/syn/zp_end.md: Synopsys ratios of the new blocks in the simulator."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(CFG), "scripts", "zp_end_energy.py")
+    spec = importlib.util.spec_from_file_location("zp_end_energy", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _, (old, new) = mod.run_pair()
+    assert old.total.energy_j == pytest.approx(182.3, abs=0.1)
+    assert new.total.energy_j == pytest.approx(176.8, abs=0.1)

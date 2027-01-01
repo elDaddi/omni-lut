@@ -1,9 +1,9 @@
-# energy_synth_asap7_mem_clk.yaml for the option zp_end. ESTIMATE: Synopsys values x energy ratios of the open-source flow.
-# Written by hardware/scripts/zp_end_energy.py. pJ per event, static and background in mW.
+# energy_synth_asap7_mem_clk.yaml for the option zp_end: PE and LGU x the mean Synopsys ratios of prefill.
+# Written by hardware/scripts/zp_end_energy.py, which itself uses a ratio per operation.
 placeholder: false
 fp16_add: 0.315
 fp16_mul: 0.3596
-lgu_zp_extra: 2.113
+lgu_zp_extra: 0
 accum_add: 0.7033
 static_power_mw: 0.6273
 compare: 0.005
@@ -16,16 +16,16 @@ dram_write_bit: 2.843
 dram_background_mw: 287.3
 dram_extra_8gb_mw: 138.4
 dram_bit: 4.003
-rac_lookup: 0.6911
-lut_entry_move: 0.8158
-lgu_lut_build: 7.055
+rac_lookup: 0.6922
+lut_entry_move: 0.8171
+lgu_lut_build: 7.494
 fifo_bit: 0.001248
 bqu_vector: 252.5
 fp_mac: 1.519
 figlut_lut_build: 4.098
-pe_clock: 1.73
+pe_clock: 1.733
 fp_pe_clock: 0.09792
-lgu_clock: 0.4902
+lgu_clock: 0.5207
 figlut_lgu_clock: 0.3329
 fifo_clock: 1.267
 bqu_clock: 45

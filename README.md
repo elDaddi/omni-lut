@@ -91,9 +91,9 @@ There a simpler skip rule (a design choice) skips 74–96 % of the value rows on
 All results, including the ideas that did not work:
 **[EXTENSIONS.md](EXTENSIONS.md)**. Hardware cost of each extension: [hardware/REFERENCE.md, section 14](hardware/REFERENCE.md#14-what-the-extensions-e1-to-e4-add-in-hardware).
 
-**Improvement to the base design:** adding the zero point once at the end instead of inside the first table makes the core 9.8 % smaller and saves 3.0 % of the
-energy at 8K context, at the same speed. It is an option, not the default and not one of E1 to E4:
-[EXTENSIONS.md](EXTENSIONS.md#improvement-to-the-base-design).
+**Improvements to the base design:** five changes outside E1 to E4, none of them in the default. The largest change to the hardware adds the zero point once at the
+end instead of inside the first table: the core gets 9.8 % smaller and the 8K run needs 3.0 % less energy, at the same speed. List with limits:
+[EXTENSIONS.md](EXTENSIONS.md#improvements-to-the-base-design).
 
 ## Results
 
@@ -211,7 +211,7 @@ EXTENSIONS.md        what E1 to E4 do, all their results, and what did not work
 | Document | Content |
 |---|---|
 | [hardware/REFERENCE.md](hardware/REFERENCE.md) | **start here for hardware numbers**: every block, the cycle formulas, a worked example, the paper's claims checked, questions and answers |
-| [EXTENSIONS.md](EXTENSIONS.md) | the extensions and the improvement to the base design: ideas, results, combinations, failed ideas, names used in the code |
+| [EXTENSIONS.md](EXTENSIONS.md) | the extensions and the improvements to the base design: ideas, results, combinations, failed ideas, names used in the code |
 | [ASSUMPTIONS.md](ASSUMPTIONS.md) | everything the paper does not state: what we assumed, why, what changes if it is wrong |
 | [software/README.md](software/README.md) | how to run the software, all accuracy tables, the weight fit |
 | [software/omnilut/quant/](software/omnilut/quant/README.md), [lut/](software/omnilut/lut/README.md) | the quantizers; the golden model and its number formats |

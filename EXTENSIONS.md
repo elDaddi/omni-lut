@@ -4,7 +4,7 @@
 
 Beyond reproducing the paper, we tried about a dozen ideas on top of it. **Two are our
 contributions (E1 and E2). Two more are design choices that make the hardware cheaper or
-faster (E3 and E4). One improves the base design itself, and one is a free calibration tweak.** The rest did not pay off and
+faster (E3 and E4). Five smaller ones [improve the base design itself](#improvements-to-the-base-design).** The rest did not pay off and
 are listed at the end. Every extension is an option that is off by default, so the
 default path gives exactly the `main` results.
 
@@ -38,8 +38,8 @@ cycles, area and energy of the E1 and E2 logic.
 | E2 simple version | Final-score skipping (design choice, useful for longer context) | Replaces E2's rule: compares final scores instead of using the bound. With E1, decode speed over KV4 goes from 1.13× to 1.19× at 8K and from 1.33× to 1.51× at 32K, and the E1 + E2 logic shrinks from 7.9 % to 1.6 % of the core. On five newer models it skips 74–96 % of the value rows on top of E1 (E2: 7–49 %). At 32K it needs τ = 11 on Llama-3.1-8B. Not novel and not the default ([details](#e2-simple-version-useful-for-longer-context)). |
 | E3 | Integer LUT datapath (design choice) | 32×4 core area **0.805 → 0.431 mm² (−46 %)**, core power **1.90 → 0.74 W (−61 %)**, glitches included (−29 % without them); total energy −29 % (8K context, one request), between −7 % (no glitches) and −29 % (all glitches); −4 % with the old assumed energies. Perplexity within 0.06 % of the paper's FP16 tables on three models. |
 | E4 | Batched decode in WS mode (design choice) | Decode throughput **2.3× / 6.3× / 8.9×** at batch 4 / 16 / 64 and **2.8× / 5.7× / 7.1× less energy per token** (OPT-6.7B, 1K context). At long contexts it needs a large memory: with 16 requests at 32K, E4 alone uses **36 % more** energy. Hardware: the WS mode with overlapped folds (RTL option `WS_OVERLAP`, about 1 % core area, estimated). |
-| — | Zero point added at the end (improvement to the base design) | Core area **−9.8 %**, total energy **−3.0 %** at 8K context, same run time. Not combined with E1 to E3, not the default ([details](#improvement-to-the-base-design)). |
-| — | Wider key range (calibration tweak) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. |
+| — | Zero point added at the end ([improvement to the base design](#improvements-to-the-base-design)) | Core area **−9.8 %**, total energy **−3.0 %** at 8K context, same run time. Not combined with E1 to E3, not the default ([details](#zero-point-added-at-the-end)). |
+| — | Wider key range ([improvement to the base design](#improvements-to-the-base-design)) | Every offline key scale × 1.15 at KV3: PPL **15.27 → 15.06** (C4 17.06 → 16.88); × 1.05 at KV4: 14.73 → 14.69. Free: folds into the stored scales. OPT-1.3B only. |
 
 ## Combining the extensions
 
@@ -503,12 +503,22 @@ Code: `hardware/scripts/e2_m5_batch_dataflow.py`, `plot_e2_m5.py`,
 `hardware/scripts/e2_head_parallel.py`; simulator options `workload.batch`,
 `*_dataflow: auto`, `per_row_heads` (working names "M5" and "E2").
 
-## Improvement to the base design
+## Improvements to the base design
+
+These are not extensions like E1 to E4. They change details of the paper's own design. None is in the default, and no other result of this
+repository uses them unless it says so. They were tested one at a time, so their gains must not be added up.
+
+| Improvement | What it gives | Limits | How to use it |
+|---|---|---|---|
+| [Zero point added at the end](#zero-point-added-at-the-end) | core area −9.8 %, total energy −3.0 % at 8K context, same run time | not built together with E1, E2 or E3; perplexity not measured | Verilog option `ZP_END` |
+| [Key zero point left out](#key-zero-point-left-out) | in Q·Kᵀ the keys' zero points need not be added | exact, but no energy saving was measured | `k_drop_zp`; in Verilog `zp_on = 0` with `ZP_END` |
+| [Register before the FP32 adder](#register-before-the-fp32-adder) | total energy −9 %, one lookup and add −31 % | helps the baselines too, so the saving against FPE falls from 44 % to 41 %; about +3 % core area | a Synopsys check, not an option in the Verilog |
+| [Wider key range](#wider-key-range) | PPL 15.27 → 15.06 at KV3, 14.73 → 14.69 at KV4 | tested on OPT-1.3B only | `e6_fixed` |
+| [Uniform start of the BCQ fit](#uniform-start-of-the-bcq-fit) | better PPL than the paper's start on 7 of 9 models | worse on both Qwen3 models; at KV3 plain uniform scales are still better on 7 of 9 | `bcq_init: uniform` |
 
 ### Zero point added at the end
 
-Not one of E1 to E4: it changes the base hardware itself, and it is not built together with E1, E2 or E3, so its savings must not be
-added to theirs. Option `ZP_END`, off by default.
+It is not built together with E1, E2 or E3, so its savings must not be added to theirs. Option `ZP_END`, off by default.
 
 **Problem.** The paper adds the zero point's part z to every entry of the first bit-plane's table, and reads half of the entries by flipping the
 sign. A flip would also flip z, so our default stores all 16 entries on that plane, and 8 on the others ([assumption](ASSUMPTIONS.md#where-the-paper-is-unclear-or-contradicts-itself)).
@@ -533,6 +543,32 @@ its golden model bit for bit. The results differ from the default only in roundi
 **Why it is not the default.** The paper puts z into the table, and all E1 to E4 results are built on that design.
 
 Details, tests and limits: [hardware/syn/zp_end.md](hardware/syn/zp_end.md).
+
+### Key zero point left out
+
+In Q·Kᵀ the term q·z is the same for every token, so softmax cancels it and the LGU need not add it. The attention output is exact without it, also with E1
+(tested in software, `k_drop_zp`). In the Verilog this is `zp_on = 0` together with `ZP_END`. We did not measure an energy saving for it, and the numbers
+above count none.
+
+### Register before the FP32 adder
+
+The table read and the FP32 adder work in the same cycle, so the adder sees many glitches. A register between them cuts one lookup and add from
+0.81 to 0.56 pJ and the total energy of the 8K run from 182 to 165 J (Synopsys energies, simulated run). The results are the same, one cycle later.
+It helps the baselines as well: with it in all designs the saving is 41 % against FPE (44 % without) and 33 % against FIGLUT (32 %). The paper does
+not say whether its PEs have this register, so we leave it out. Table: [hardware/syn/README.md](hardware/syn/README.md#check-a-register-before-the-fp32-adder).
+
+### Wider key range
+
+Multiplying every offline BCQ key scale by one fixed factor, picked on the validation split, improves the test PPL: KV3 × 1.15 gives
+**15.06** (WikiText-2) / **16.88** (C4) vs 15.27 / 17.06; KV4 × 1.05 gives 14.69 / 16.59 vs 14.73 / 16.65. It folds into the stored scales, so it needs
+no hardware and no run time. Tested on OPT-1.3B only; another model needs its own factor from validation. Options `e6_fixed` with `e6_tokens: 0`;
+configs `software/configs/e6v_*_opt1.3b.yaml`.
+
+### Uniform start of the BCQ fit
+
+The paper's fit of the key scales starts from a greedy guess. Starting it from the uniform scales gives a better PPL on 7 of 9 models, for example
+11.72 → 10.56 on OPT-13B at KV3. It needs no hardware. It does not make BCQ better than plain uniform scales in general. All numbers are in the
+[next section](#bcq-keys-the-starting-point-of-the-fit).
 
 ## BCQ keys: the starting point of the fit
 
@@ -561,17 +597,6 @@ from the uniform scales. WikiText-2 PPL, 2K tokens, AS-Bit 25 %, BC-UQ values, F
 
 The default stays the paper's greedy start. Options `bcq_init: greedy | uniform | best | best_bea`; configs `software/configs/bcq_start_*.yaml`;
 `software/scripts/key_start_stats.py`; log `results/extensions/hpc22_bcq_start_prajna.log`.
-
-## Free details
-
-* **Wider key range.** Multiplying every offline BCQ key scale by one fixed factor,
-  picked on the validation split, improves the test PPL: KV3 × 1.15 gives
-  **15.06** (WikiText-2) / **16.88** (C4) vs 15.27 / 17.06; KV4 × 1.05 gives 14.69 /
-  16.59 vs 14.73 / 16.65. It folds into the stored scales (no hardware, no run-time
-  cost). Off by default and off in every result above. Options `e6_fixed` with
-  `e6_tokens: 0`; configs `software/configs/e6v_*_opt1.3b.yaml`.
-* **Dropping the key zero point in Q·Kᵀ is exact**: the term q·z is the same for every
-  token, so softmax cancels it and the LGU need not add it (`k_drop_zp`).
 
 ## Tried, didn't work
 
